@@ -1,8 +1,10 @@
 #include "mod_state.h"
+#include "edge_timer_shaders.h"
 #include <d3d9.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -14,6 +16,13 @@ struct TimerVert3D {
     D3DCOLOR diffuse;
 };
 constexpr DWORD kTimer3DFvf = D3DFVF_XYZ | D3DFVF_DIFFUSE;
+
+struct TimerVert3DAA {
+    float    x, y, z;
+    D3DCOLOR diffuse;
+    float    u, v;
+    float    atlasX, gw, gh;
+};
 
 struct TimerVert2D {
     float    x, y, z, rhw;
@@ -53,24 +62,139 @@ struct Edge3DSlotState {
 };
 
 Edge3DSlotState g_slotState[2]{};
-double g_last3DRenderSec = 0.0;
 
-static double GetQpcSec() {
-    static LARGE_INTEGER s_freq{};
-    if (s_freq.QuadPart == 0) {
-        QueryPerformanceFrequency(&s_freq);
+template <typename T>
+static void SafeReleaseEt(T*& ptr) {
+    if (ptr != nullptr) {
+        ptr->Release();
+        ptr = nullptr;
     }
-    LARGE_INTEGER now{};
-    QueryPerformanceCounter(&now);
-    return (s_freq.QuadPart > 0)
-        ? (static_cast<double>(now.QuadPart) / static_cast<double>(s_freq.QuadPart))
-        : 0.0;
+}
+
+struct EdgeTimer3DResources {
+    IDirect3DDevice9*            dev        = nullptr;
+    IDirect3DTexture9*           glyphTex   = nullptr;
+    IDirect3DVertexDeclaration9* vertDecl   = nullptr;
+    IDirect3DVertexShader9*      vs         = nullptr;
+    IDirect3DPixelShader9*       ps         = nullptr;
+    bool                         initFailed = false;
+
+    void ReleaseAll() {
+        SafeReleaseEt(ps);
+        SafeReleaseEt(vs);
+        SafeReleaseEt(vertDecl);
+        SafeReleaseEt(glyphTex);
+        dev = nullptr;
+        initFailed = false;
+    }
+};
+
+EdgeTimer3DResources s_etRes{};
+
+static D3DMATRIX MulMat4Et(const D3DMATRIX& a, const D3DMATRIX& b) {
+    D3DMATRIX r{};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            r.m[i][j] =
+                a.m[i][0] * b.m[0][j] +
+                a.m[i][1] * b.m[1][j] +
+                a.m[i][2] * b.m[2][j] +
+                a.m[i][3] * b.m[3][j];
+        }
+    }
+    return r;
+}
+
+static bool EnsureEdgeTimer3DResources(IDirect3DDevice9* dev) {
+    if (dev == nullptr) return false;
+    if (s_etRes.dev == dev) {
+        return !s_etRes.initFailed;
+    }
+
+    s_etRes.ReleaseAll();
+    s_etRes.dev = dev;
+
+    IDirect3D9* d3d9 = nullptr;
+    if (FAILED(dev->GetDirect3D(&d3d9)) || d3d9 == nullptr) {
+        s_etRes.initFailed = true;
+        return false;
+    }
+
+    D3DCAPS9 caps{};
+    D3DDEVICE_CREATION_PARAMETERS cp{};
+    HRESULT hrCp = dev->GetCreationParameters(&cp);
+    UINT adapter = SUCCEEDED(hrCp) ? cp.AdapterOrdinal : 0u;
+    D3DDEVTYPE devType = SUCCEEDED(hrCp) ? cp.DeviceType : D3DDEVTYPE_HAL;
+    HRESULT hrCaps = d3d9->GetDeviceCaps(adapter, devType, &caps);
+    d3d9->Release();
+
+    bool sm3Ok = SUCCEEDED(hrCaps) &&
+                 caps.VertexShaderVersion >= D3DVS_VERSION(3, 0) &&
+                 caps.PixelShaderVersion >= D3DPS_VERSION(3, 0);
+    if (!sm3Ok) {
+        s_etRes.initFailed = true;
+        return false;
+    }
+
+    auto failInit = [&]() {
+        s_etRes.ReleaseAll();
+        s_etRes.dev = dev;
+        s_etRes.initFailed = true;
+        return false;
+    };
+
+    if (FAILED(dev->CreateTexture(64u, 8u, 1u, 0u, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &s_etRes.glyphTex, nullptr)) ||
+        s_etRes.glyphTex == nullptr) {
+        return failInit();
+    }
+
+    D3DLOCKED_RECT lr{};
+    if (FAILED(s_etRes.glyphTex->LockRect(0u, &lr, nullptr, 0u)) || lr.pBits == nullptr) {
+        return failInit();
+    }
+    uint8_t* base = static_cast<uint8_t*>(lr.pBits);
+    for (int y = 0; y < 8; ++y) {
+        std::memset(base + y * lr.Pitch, 0, 64u * 4u);
+    }
+    auto setTexel = [&](int x, int y) {
+        if (x >= 0 && x < 64 && y >= 0 && y < 8) {
+            reinterpret_cast<uint32_t*>(base + y * lr.Pitch)[x] = 0xFFFFFFFFu;
+        }
+    };
+    for (int g = 0; g <= 10; ++g) {
+        int cnt = kGlyphRectCounts[g];
+        for (int i = 0; i < cnt; ++i) {
+            const GlyphRect& r = kGlyphRects[g][i];
+            for (int dy = 0; dy < r.h; ++dy) {
+                for (int dx = 0; dx < r.w; ++dx) {
+                    setTexel(g * 4 + r.x + dx, r.y + dy);
+                }
+            }
+        }
+    }
+    // Glyph 11: decimal dot '.' (1x1 cell)
+    setTexel(11 * 4, 0);
+    s_etRes.glyphTex->UnlockRect(0u);
+
+    static const D3DVERTEXELEMENT9 kVertElements[] = {
+        {0,  0, D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
+        {0, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR,    0},
+        {0, 16, D3DDECLTYPE_FLOAT2,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0},
+        {0, 24, D3DDECLTYPE_FLOAT3,   D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 1},
+        D3DDECL_END()
+    };
+    if (FAILED(dev->CreateVertexDeclaration(kVertElements, &s_etRes.vertDecl)) ||
+        FAILED(dev->CreateVertexShader(reinterpret_cast<const DWORD*>(shaders::kVsEdgeTimer3D), &s_etRes.vs)) ||
+        FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(shaders::kPsEdgeTimer3D), &s_etRes.ps))) {
+        return failInit();
+    }
+
+    return true;
 }
 
 static void ResetEdge3DState() {
     g_slotState[0].active = false;
     g_slotState[1].active = false;
-    g_last3DRenderSec = 0.0;
 }
 
 struct ScopedEdgeTimer3DD3DState {
@@ -81,7 +205,9 @@ struct ScopedEdgeTimer3DD3DState {
     DWORD rsFog = 0, rsSpecular = 0, rsColorVert = 0, rsDiffuseSrc = 0, rsShadeMode = 0;
     DWORD tss0ColorOp = 0, tss0ColorArg1 = 0, tss0AlphaOp = 0, tss0AlphaArg1 = 0;
     DWORD tss1ColorOp = 0, tss1AlphaOp = 0;
+    DWORD samp0Min = 0, samp0Mag = 0, samp0Mip = 0, samp0AddrU = 0, samp0AddrV = 0, samp0Srgb = 0;
     DWORD savedFvf = 0;
+    IDirect3DVertexDeclaration9* savedDecl = nullptr;
     IDirect3DBaseTexture9* savedTex0 = nullptr;
     IDirect3DVertexShader9* savedVs = nullptr;
     IDirect3DPixelShader9* savedPs = nullptr;
@@ -109,7 +235,14 @@ struct ScopedEdgeTimer3DD3DState {
         dev->GetTextureStageState(0, D3DTSS_ALPHAARG1, &tss0AlphaArg1);
         dev->GetTextureStageState(1, D3DTSS_COLOROP, &tss1ColorOp);
         dev->GetTextureStageState(1, D3DTSS_ALPHAOP, &tss1AlphaOp);
+        dev->GetSamplerState(0, D3DSAMP_MINFILTER, &samp0Min);
+        dev->GetSamplerState(0, D3DSAMP_MAGFILTER, &samp0Mag);
+        dev->GetSamplerState(0, D3DSAMP_MIPFILTER, &samp0Mip);
+        dev->GetSamplerState(0, D3DSAMP_ADDRESSU, &samp0AddrU);
+        dev->GetSamplerState(0, D3DSAMP_ADDRESSV, &samp0AddrV);
+        dev->GetSamplerState(0, D3DSAMP_SRGBTEXTURE, &samp0Srgb);
         dev->GetFVF(&savedFvf);
+        dev->GetVertexDeclaration(&savedDecl);
         dev->GetTexture(0, &savedTex0);
         dev->GetVertexShader(&savedVs);
         dev->GetPixelShader(&savedPs);
@@ -165,7 +298,18 @@ struct ScopedEdgeTimer3DD3DState {
         dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, tss0AlphaArg1);
         dev->SetTextureStageState(1, D3DTSS_COLOROP, tss1ColorOp);
         dev->SetTextureStageState(1, D3DTSS_ALPHAOP, tss1AlphaOp);
-        dev->SetFVF(savedFvf);
+        dev->SetSamplerState(0, D3DSAMP_MINFILTER, samp0Min);
+        dev->SetSamplerState(0, D3DSAMP_MAGFILTER, samp0Mag);
+        dev->SetSamplerState(0, D3DSAMP_MIPFILTER, samp0Mip);
+        dev->SetSamplerState(0, D3DSAMP_ADDRESSU, samp0AddrU);
+        dev->SetSamplerState(0, D3DSAMP_ADDRESSV, samp0AddrV);
+        dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, samp0Srgb);
+        if (savedFvf != 0) {
+            dev->SetFVF(savedFvf);
+        } else if (savedDecl != nullptr) {
+            dev->SetVertexDeclaration(savedDecl);
+        }
+        if (savedDecl != nullptr) savedDecl->Release();
         dev->SetTexture(0, savedTex0);
         if (savedTex0 != nullptr) savedTex0->Release();
         dev->SetVertexShader(savedVs);
@@ -245,6 +389,50 @@ static void EmitGlyph3D(
         EmitLocalRect3D(shadowOut, st, rx + 2.0f, ry + 2.0f, rw, rh, shadowCol);
         EmitLocalRect3D(fgOut,     st, rx,        ry,        rw, rh, fgCol);
     }
+}
+
+static void EmitGlyphQuad3D(
+    std::vector<TimerVert3DAA>& out,
+    const Edge3DSlotState& st,
+    int glyphIdx, float gx, float gy, float scale,
+    D3DCOLOR col
+) {
+    if (glyphIdx < 0 || glyphIdx > 11 || scale <= 0.0f) return;
+    float gw = (glyphIdx == 11) ? 1.0f : 3.0f;
+    float gh = (glyphIdx == 10) ? 6.0f : ((glyphIdx == 11) ? 1.0f : 5.0f);
+    float atlasX = static_cast<float>(glyphIdx * 4);
+
+    float padLocal = (scale * 0.5f > 3.0f) ? (scale * 0.5f) : 3.0f;
+    float padCell = padLocal / scale;
+    float x0 = gx - padLocal;
+    float y0 = gy - padLocal;
+    float x1 = gx + gw * scale + padLocal;
+    float y1 = gy + gh * scale + padLocal;
+    float u0 = -padCell;
+    float v0 = -padCell;
+    float u1 = gw + padCell;
+    float v1 = gh + padCell;
+
+    auto emitVert = [&](float px, float py, float u, float v) {
+        constexpr float kScale3D = 0.7f;
+        float wy = st.smoothY - kScale3D * py;
+        float wx, wz;
+        if (st.dirCode == 2u || st.dirCode == 3u) {
+            wx = st.smoothX + kScale3D * px;
+            wz = st.smoothZ;
+        } else {
+            wx = st.smoothX;
+            wz = st.smoothZ - kScale3D * px;
+        }
+        out.push_back({wx, wy, wz, col, u, v, atlasX, gw, gh});
+    };
+
+    emitVert(x0, y0, u0, v0);
+    emitVert(x1, y0, u1, v0);
+    emitVert(x1, y1, u1, v1);
+    emitVert(x0, y0, u0, v0);
+    emitVert(x1, y1, u1, v1);
+    emitVert(x0, y1, u0, v1);
 }
 
 static const uint8_t* GetRenderCam(const uint8_t* sm) {
@@ -563,21 +751,22 @@ void __cdecl RenderEdgeTimer3D() {
         return;
     }
 
-    uint8_t* sm = GetScreenMgr();
-    bool isPaused = (sm != nullptr && *reinterpret_cast<uint32_t*>(sm + 0x50) == 0x12u);
+    D3DMATRIX view{}, proj{};
+    bool useAA = EnsureEdgeTimer3DResources(dev) &&
+                 SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &view)) &&
+                 SUCCEEDED(dev->GetTransform(D3DTS_PROJECTION, &proj));
 
-    double nowSec = GetQpcSec();
-    float dt = 0.0f;
-    if (!isPaused && g_last3DRenderSec > 0.0 && nowSec > g_last3DRenderSec) {
-        dt = static_cast<float>(nowSec - g_last3DRenderSec);
-        if (dt > 0.1f) dt = 0.1f;
-    }
-    g_last3DRenderSec = nowSec;
-
+    std::vector<TimerVert3DAA> shadowVertsAA;
+    std::vector<TimerVert3DAA> fgVertsAA;
     std::vector<TimerVert3D> shadowVerts;
     std::vector<TimerVert3D> fgVerts;
-    shadowVerts.reserve(256);
-    fgVerts.reserve(256);
+    if (useAA) {
+        shadowVertsAA.reserve(64);
+        fgVertsAA.reserve(64);
+    } else {
+        shadowVerts.reserve(256);
+        fgVerts.reserve(256);
+    }
 
     for (int32_t slot = 0; slot < 2; ++slot) {
         Edge3DSlotState& st = g_slotState[slot];
@@ -608,25 +797,10 @@ void __cdecl RenderEdgeTimer3D() {
         uint32_t rgb = 0xffffffu;
         GetEdgeTimerSmoothState(ws, slot, &effTicks, &effRise, &rgb);
 
-        float tx = cubePos[0];
-        float ty = cubePos[1] + effRise - 15.0f;
-        float tz = cubePos[2];
-
-        float dx = tx - st.smoothX;
-        float dy = ty - st.smoothY;
-        float dz = tz - st.smoothZ;
-        float distSq = dx * dx + dy * dy + dz * dz;
-        if (!st.active || distSq > 120.0f * 120.0f) {
-            st.smoothX = tx;
-            st.smoothY = ty;
-            st.smoothZ = tz;
-            st.active = true;
-        } else if (!isPaused && dt > 0.0f) {
-            float k = 1.0f - std::pow(0.5f, dt * 30.0f);
-            st.smoothX += dx * k;
-            st.smoothY += dy * k;
-            st.smoothZ += dz * k;
-        }
+        st.smoothX = cubePos[0];
+        st.smoothY = cubePos[1] + effRise - 15.0f;
+        st.smoothZ = cubePos[2];
+        st.active = true;
 
         bool isNormal = (*reinterpret_cast<const int32_t*>(cube + 0x138) == 1);
         float originX = (st.dirCode == 1u || st.dirCode == 2u)
@@ -660,25 +834,81 @@ void __cdecl RenderEdgeTimer3D() {
         float digitStep = 3.0f * bounceF;
         float digitY = originY - 5.0f * bounceF + 20.0f;
 
-        EmitGlyph3D(shadowVerts, fgVerts, st, sec % 10, originX - 2.0f - digitStep, digitY, bounceF, shadowCol, fgCol);
-        if (sec >= 10) {
-            EmitGlyph3D(shadowVerts, fgVerts, st, (sec / 10) % 10, originX - 4.0f - 2.0f * digitStep, digitY, bounceF, shadowCol, fgCol);
-        }
-        if (sec >= 100) {
-            EmitGlyph3D(shadowVerts, fgVerts, st, (sec / 100) % 10, originX - 6.0f - 3.0f * digitStep, digitY, bounceF, shadowCol, fgCol);
-        }
-
-        if (g_timeFmt != 0) {
-            float dotX = originX + 1.0f;
-            float dotY = originY + 17.0f; // baseline (0,4,1,1) * 4 at originY + 1 -> y = originY + 17, size 4x4
-            EmitLocalRect3D(shadowVerts, st, dotX + 2.0f, dotY + 2.0f, 4.0f, 4.0f, shadowCol);
-            EmitLocalRect3D(fgVerts,     st, dotX,        dotY,        4.0f, 4.0f, fgCol);
+        if (useAA) {
+            auto emitPairAA = [&](int glyphIdx, float gx, float gy, float scale) {
+                EmitGlyphQuad3D(shadowVertsAA, st, glyphIdx, gx + 2.0f, gy + 2.0f, scale, shadowCol);
+                EmitGlyphQuad3D(fgVertsAA,     st, glyphIdx, gx,        gy,        scale, fgCol);
+            };
+            emitPairAA(sec % 10, originX - 2.0f - digitStep, digitY, bounceF);
+            if (sec >= 10) {
+                emitPairAA((sec / 10) % 10, originX - 4.0f - 2.0f * digitStep, digitY, bounceF);
+            }
+            if (sec >= 100) {
+                emitPairAA((sec / 100) % 10, originX - 6.0f - 3.0f * digitStep, digitY, bounceF);
+            }
+            if (g_timeFmt != 0) {
+                emitPairAA(11, originX + 1.0f, originY + 17.0f, 4.0f);
+            } else {
+                emitPairAA(10, originX, originY, 1.0f);
+            }
+            emitPairAA(cs / 10, originX + 6.0f,  originY + 1.0f, 4.0f);
+            emitPairAA(cs % 10, originX + 21.0f, originY + 1.0f, 4.0f);
         } else {
-            EmitGlyph3D(shadowVerts, fgVerts, st, 10, originX, originY, 1.0f, shadowCol, fgCol);
-        }
+            EmitGlyph3D(shadowVerts, fgVerts, st, sec % 10, originX - 2.0f - digitStep, digitY, bounceF, shadowCol, fgCol);
+            if (sec >= 10) {
+                EmitGlyph3D(shadowVerts, fgVerts, st, (sec / 10) % 10, originX - 4.0f - 2.0f * digitStep, digitY, bounceF, shadowCol, fgCol);
+            }
+            if (sec >= 100) {
+                EmitGlyph3D(shadowVerts, fgVerts, st, (sec / 100) % 10, originX - 6.0f - 3.0f * digitStep, digitY, bounceF, shadowCol, fgCol);
+            }
 
-        EmitGlyph3D(shadowVerts, fgVerts, st, cs / 10, originX + 6.0f,  originY + 1.0f, 4.0f, shadowCol, fgCol);
-        EmitGlyph3D(shadowVerts, fgVerts, st, cs % 10, originX + 21.0f, originY + 1.0f, 4.0f, shadowCol, fgCol);
+            if (g_timeFmt != 0) {
+                float dotX = originX + 1.0f;
+                float dotY = originY + 17.0f; // baseline (0,4,1,1) * 4 at originY + 1 -> y = originY + 17, size 4x4
+                EmitLocalRect3D(shadowVerts, st, dotX + 2.0f, dotY + 2.0f, 4.0f, 4.0f, shadowCol);
+                EmitLocalRect3D(fgVerts,     st, dotX,        dotY,        4.0f, 4.0f, fgCol);
+            } else {
+                EmitGlyph3D(shadowVerts, fgVerts, st, 10, originX, originY, 1.0f, shadowCol, fgCol);
+            }
+
+            EmitGlyph3D(shadowVerts, fgVerts, st, cs / 10, originX + 6.0f,  originY + 1.0f, 4.0f, shadowCol, fgCol);
+            EmitGlyph3D(shadowVerts, fgVerts, st, cs % 10, originX + 21.0f, originY + 1.0f, 4.0f, shadowCol, fgCol);
+        }
+    }
+
+    if (useAA) {
+        if (shadowVertsAA.empty() && fgVertsAA.empty()) return;
+
+        ScopedEdgeTimer3DD3DState guard(dev);
+        D3DMATRIX vp = MulMat4Et(view, proj);
+        dev->SetVertexDeclaration(s_etRes.vertDecl);
+        dev->SetVertexShader(s_etRes.vs);
+        dev->SetPixelShader(s_etRes.ps);
+        dev->SetVertexShaderConstantF(0, &vp._11, 4);
+        dev->SetTexture(0, s_etRes.glyphTex);
+        dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+        dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, 0);
+        if (!shadowVertsAA.empty()) {
+            dev->DrawPrimitiveUP(
+                D3DPT_TRIANGLELIST,
+                static_cast<UINT>(shadowVertsAA.size() / 3u),
+                shadowVertsAA.data(),
+                sizeof(TimerVert3DAA)
+            );
+        }
+        if (!fgVertsAA.empty()) {
+            dev->DrawPrimitiveUP(
+                D3DPT_TRIANGLELIST,
+                static_cast<UINT>(fgVertsAA.size() / 3u),
+                fgVertsAA.data(),
+                sizeof(TimerVert3DAA)
+            );
+        }
+        return;
     }
 
     if (shadowVerts.empty() && fgVerts.empty()) return;
@@ -700,6 +930,10 @@ void __cdecl RenderEdgeTimer3D() {
             sizeof(TimerVert3D)
         );
     }
+}
+
+void __cdecl ReleaseEdgeTimer3DResources() {
+    s_etRes.ReleaseAll();
 }
 
 } // namespace edgemod

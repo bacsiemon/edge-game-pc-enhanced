@@ -977,6 +977,7 @@ static void __declspec(naked) hk_onLostDevice() {
     __asm {
         push ecx
         call ReleaseMotionBlurResources
+        call ReleaseEdgeTimer3DResources
         pop ecx
         mov eax, 0x406150
         jmp eax
@@ -988,6 +989,7 @@ static void __declspec(naked) hk_onDestroyDevice() {
     __asm {
         push ecx
         call ReleaseMotionBlurResources
+        call ReleaseEdgeTimer3DResources
         pop ecx
         mov eax, 0x408450
         jmp eax

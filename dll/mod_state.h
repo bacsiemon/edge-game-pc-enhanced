@@ -386,6 +386,8 @@ int32_t     __cdecl GetCustomCategoryLevelCount(int32_t levelType);
 std::vector<std::pair<std::string, std::vector<std::string>>> GetCustomCategoriesForPlaylist();
 void        __cdecl SetPendingCustomLevelSelectType(int32_t levelType);
 void        __cdecl SetPendingCustomScoresType(int32_t levelType);
+int32_t     __cdecl GetPendingCustomLevelSelectType();
+int32_t     __cdecl GetPendingCustomScoresType();
 int32_t     __cdecl GetNormalCustomLastPlayedType();
 int32_t     __cdecl GetNormalCustomLastPlayedIdx(int32_t levelType);
 void        __cdecl SetNormalCustomLastPlayed(int32_t levelType, int32_t levelIdx, bool save);

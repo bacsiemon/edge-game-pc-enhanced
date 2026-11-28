@@ -685,6 +685,8 @@ static const CustomCategoryData* GetCustomCategoryPtr(int32_t levelType) {
 
 static void __cdecl ClearCustomCategories_Impl() {
     g_customCategories.clear();
+    g_pendingCustomLevelSelectType = -1;
+    g_pendingCustomScoresType = -1;
 }
 
 static void __cdecl PostLevelListLoad_Impl(const uint8_t* levelList) {
@@ -891,6 +893,7 @@ static void __cdecl PrepareLevelSelectMenuForEntry_Impl(uint8_t* ls) {
     int32_t targetType = (g_pendingCustomLevelSelectType >= 3 && IsCustomLevelType(g_pendingCustomLevelSelectType))
         ? g_pendingCustomLevelSelectType
         : 2;
+    g_pendingCustomLevelSelectType = targetType;
 
     uint8_t* sm = GetScreenMgr();
     int32_t newCount = 0;
@@ -952,6 +955,7 @@ static void __cdecl PrepareScoresMenuForEntry_Impl(uint8_t* scoresMenu) {
     int32_t targetType = (g_pendingCustomScoresType >= 3 && IsCustomLevelType(g_pendingCustomScoresType))
         ? g_pendingCustomScoresType
         : 2;
+    g_pendingCustomScoresType = targetType;
 
     uint8_t* sm = GetScreenMgr();
     int32_t newCount = 0;
@@ -1835,6 +1839,14 @@ void __cdecl SetPendingCustomLevelSelectType(int32_t levelType) {
 
 void __cdecl SetPendingCustomScoresType(int32_t levelType) {
     g_pendingCustomScoresType = (levelType >= 3 && IsCustomLevelType(levelType)) ? levelType : 2;
+}
+
+int32_t __cdecl GetPendingCustomLevelSelectType() {
+    return g_pendingCustomLevelSelectType;
+}
+
+int32_t __cdecl GetPendingCustomScoresType() {
+    return g_pendingCustomScoresType;
 }
 
 int32_t __cdecl GetNormalCustomLastPlayedType() {

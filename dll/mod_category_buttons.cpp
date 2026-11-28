@@ -313,7 +313,7 @@ static void AdvanceCatScrollRenderY(CatScrollState& st, float maxScroll) {
     }
 }
 
-static void EnsureCategoryRowVisible(bool isScores, int selRow) {
+static void EnsureCategoryRowVisible(bool isScores, int selRow, bool snapRender = false) {
     int basePt[2] = {0, 0};
     reinterpret_cast<void(__cdecl*)(int*)>(0x496030)(basePt);
     int panelH = reinterpret_cast<int32_t(__cdecl*)()>(0x496060)();
@@ -322,7 +322,19 @@ static void EnsureCategoryRowVisible(bool isScores, int selRow) {
     CatScrollState& st = GetCatScrollState(isScores);
     CatScrollMetrics m{};
     ComputeCatLayoutMetrics(isScores, basePt[0], basePt[1], panelH, menuW, st.targetY, &m);
-    if (!m.scrollable || m.maxScroll <= 0.5f) return;
+    st.maxScroll = m.maxScroll;
+    if (!m.scrollable || m.maxScroll <= 0.5f) {
+        st.targetY = 0.0f;
+        if (snapRender) {
+            if (std::fabs(st.renderY) > 0.001f) {
+                ++st.revision;
+            }
+            st.renderY = 0.0f;
+        }
+        return;
+    }
+
+    st.targetY = std::clamp(st.targetY, 0.0f, m.maxScroll);
 
     const int customCnt = GetCustomCategoryCount();
     int k = -1;
@@ -331,18 +343,25 @@ static void EnsureCategoryRowVisible(bool isScores, int selRow) {
     } else {
         if (selRow >= 0 && selRow <= 2 + customCnt) k = selRow;
     }
-    if (k < 0) return;
-
-    float rowTop = static_cast<float>(k * m.stride);
-    float rowBot = rowTop + static_cast<float>(m.cardH);
-    if (rowTop < st.targetY) {
-        st.targetY = rowTop;
-        ++st.revision;
-    } else if (rowBot > st.targetY + static_cast<float>(m.viewH)) {
-        st.targetY = rowBot - static_cast<float>(m.viewH);
-        ++st.revision;
+    if (k >= 0) {
+        float rowTop = static_cast<float>(k * m.stride);
+        float rowBot = rowTop + static_cast<float>(m.cardH);
+        if (rowTop < st.targetY) {
+            st.targetY = rowTop;
+            ++st.revision;
+        } else if (rowBot > st.targetY + static_cast<float>(m.viewH)) {
+            st.targetY = rowBot - static_cast<float>(m.viewH);
+            ++st.revision;
+        }
+        st.targetY = std::clamp(st.targetY, 0.0f, m.maxScroll);
     }
-    st.targetY = std::clamp(st.targetY, 0.0f, m.maxScroll);
+
+    if (snapRender) {
+        if (std::fabs(st.renderY - st.targetY) > 0.001f) {
+            ++st.revision;
+        }
+        st.renderY = st.targetY;
+    }
 }
 
 static bool HandleCatScrollInput(bool isScores, uint8_t* menu, const CatScrollMetrics& m) {
@@ -983,8 +1002,9 @@ static void DrawMorphingCardHeader(
         const int textX     = lerpI(bx + 0x1e, r.x + 14);
         const int textY     = lerpI(startY + startH / 2, r.y + 2 + titleOffY);
         const int textScale = lerpI(0x2000, 0x1800);
+        const int textMaxW  = lerpI(330, r.w - 28);
         SetTextRgb(textRgb);
-        DrawTextAutoFit(titleWs, textX, textY, textScale, textScale, 0, 0, 0x06, drawW - 28);
+        DrawTextAutoFit(titleWs, textX, textY, textScale, textScale, 0, 0, 0x06, textMaxW);
     } else {
         const int drawY = static_cast<int>(std::lrint(
             static_cast<float>(by + 2) + static_cast<float>(r.y - (by + 2)) * t
@@ -1458,6 +1478,64 @@ static void __cdecl ModeSelectActivate_Impl(uint8_t* menu) {
     }
 }
 
+static void __cdecl ModeSelectOnEnterPost_Impl(uint8_t* menu) {
+    if (menu == nullptr) return;
+    uint8_t* sm = GetScreenMgr();
+    const int32_t prevScr = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x54) : 2;
+    int32_t sel = 0;
+    if (prevScr == 4) {
+        sel = 1;
+    } else if (prevScr == 6) {
+        sel = 2;
+    } else if (prevScr == 5) {
+        int32_t pending = GetPendingCustomLevelSelectType();
+        sel = (pending >= 3 && IsCustomLevelType(pending)) ? (4 + (pending - 3)) : 3;
+    } else if (prevScr == 7) {
+        sel = 3;
+    } else if (prevScr == 8) {
+        sel = 4;
+    }
+
+    const int customCnt = GetCustomCategoryCount();
+    const int count     = GetModeSelectRowCount();
+    if (menu[0x14] == 0 && sel >= 1 && sel <= 3 + customCnt) {
+        sel = 0;
+    }
+    if (sel < 0 || sel >= count) {
+        sel = 0;
+    }
+    *reinterpret_cast<int32_t*>(menu + 0x10) = sel;
+
+    g_msScroll.lastMenuPtr = menu;
+    ResetScrollState(g_msScroll, prevScr == 2);
+    EnsureCategoryRowVisible(false, sel, true);
+}
+
+static void __cdecl ScoresSelectOnEnterPost_Impl(uint8_t* menu) {
+    if (menu == nullptr) return;
+    uint8_t* sm = GetScreenMgr();
+    const int32_t prevScr = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x54) : 2;
+    int32_t sel = 0;
+    if (prevScr == 0xc) {
+        sel = 0;
+    } else if (prevScr == 0xe) {
+        sel = 1;
+    } else if (prevScr == 0xd) {
+        int32_t pending = GetPendingCustomScoresType();
+        sel = (pending >= 3 && IsCustomLevelType(pending)) ? (3 + (pending - 3)) : 2;
+    }
+
+    const int count = GetScoresSelectRowCount();
+    if (sel < 0 || sel >= count) {
+        sel = 0;
+    }
+    *reinterpret_cast<int32_t*>(menu + 0x10) = sel;
+
+    g_ssScroll.lastMenuPtr = menu;
+    ResetScrollState(g_ssScroll, prevScr == 2);
+    EnsureCategoryRowVisible(true, sel, true);
+}
+
 static void __cdecl ModeSelectUpdate_Impl(uint8_t* menu, float dt) {
     if (menu == nullptr) return;
     int32_t& enterFrames = *reinterpret_cast<int32_t*>(menu + 4);
@@ -1473,7 +1551,7 @@ static void __cdecl ModeSelectUpdate_Impl(uint8_t* menu, float dt) {
         const int32_t prevScr = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x54) : 2;
         g_msScroll.lastMenuPtr = menu;
         ResetScrollState(g_msScroll, prevScr == 2);
-        EnsureCategoryRowVisible(false, sel);
+        EnsureCategoryRowVisible(false, sel, true);
     }
 
     if (enterFrames >= 8 && exitTimer < 0 && sm != nullptr) {
@@ -1532,7 +1610,7 @@ static void __cdecl ScoresSelectUpdate_Impl(uint8_t* menu, float dt) {
         const int32_t prevScr = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x54) : 2;
         g_ssScroll.lastMenuPtr = menu;
         ResetScrollState(g_ssScroll, prevScr == 2);
-        EnsureCategoryRowVisible(true, sel);
+        EnsureCategoryRowVisible(true, sel, true);
     }
 
     if (enterFrames >= 8 && exitTimer < 0 && sm != nullptr) {
@@ -1715,6 +1793,26 @@ static void __declspec(naked) hk_scoresSelectActivate() {
     }
 }
 
+static void __declspec(naked) hk_modeSelectOnEnterSel() {
+    __asm {
+        push esi
+        call ModeSelectOnEnterPost_Impl
+        add esp, 4
+        pop esi
+        ret
+    }
+}
+
+static void __declspec(naked) hk_scoresSelectOnEnterSel() {
+    __asm {
+        push esi
+        call ScoresSelectOnEnterPost_Impl
+        add esp, 4
+        pop esi
+        ret
+    }
+}
+
 } // namespace
 
 void RegisterCategoryButtons() {
@@ -1749,6 +1847,13 @@ void RegisterCategoryButtons() {
 
     static const uint8_t exSsAct[8] = {0x8b, 0x46, 0x10, 0x83, 0xf8, 0x04, 0x0f, 0x87};
     RegRelJmp(0x4b23e3, exSsAct, 8, 5, &hk_scoresSelectActivate, 0x90, 0x4b23ef);
+
+    // 6b. ModeSelect::onEnter (0x4b8a5e) & ScoresSelect::onEnter (0x4b1938) selection + scroll snap
+    static const uint8_t exMsEnterSel[8] = {0xa1, 0x80, 0x90, 0x5f, 0x00, 0x8b, 0x40, 0x54};
+    RegRelJmp(0x4b8a5e, exMsEnterSel, sizeof(exMsEnterSel), sizeof(exMsEnterSel), &hk_modeSelectOnEnterSel, 0x90);
+
+    static const uint8_t exSsEnterSel[8] = {0xa1, 0x80, 0x90, 0x5f, 0x00, 0x8b, 0x40, 0x54};
+    RegRelJmp(0x4b1938, exSsEnterSel, sizeof(exSsEnterSel), sizeof(exSsEnterSel), &hk_scoresSelectOnEnterSel, 0x90);
 
     // 7. Replace "level" label calls with "turbo" while g_turboMode != 0 (Debrief, Pause, ScoresMenu, LevelSelect)
     static const uint8_t exDebLbl[5] = {0xe8, 0xc3, 0x61, 0xff, 0xff};

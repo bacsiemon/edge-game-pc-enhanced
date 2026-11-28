@@ -744,16 +744,17 @@ static void BuildContinueSubtitle(wchar_t* outBuf, size_t cap) {
         ? GetCustomCategoryShortNameW(mode)
         : kModeNames[std::clamp(mode, 0, 2)];
 
+    const int32_t dispNum = GetDisplayLevelNumber(mode, idx);
     const uint8_t* lvlInfo = (count > 0) ? getInfo(sm + 0x24c, mode, idx) : nullptr;
     if (lvlInfo != nullptr) {
         const EdgeWString* nameWs = reinterpret_cast<const EdgeWString*>(lvlInfo + 0x40);
         const wchar_t* lvlName = GetWStrPtr(nameWs);
         if (lvlName[0] != L'\0') {
-            std::swprintf(outBuf, cap, L"%ls %02d: %ls", modeLabel, idx + 1, lvlName);
+            std::swprintf(outBuf, cap, L"%ls %02d: %ls", modeLabel, dispNum, lvlName);
             return;
         }
     }
-    std::swprintf(outBuf, cap, L"%ls %02d", modeLabel, idx + 1);
+    std::swprintf(outBuf, cap, L"%ls %02d", modeLabel, dispNum);
 }
 
 static void DrawCategoryProgressBar(

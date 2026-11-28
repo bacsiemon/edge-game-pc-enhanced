@@ -383,6 +383,7 @@ const wchar_t* __cdecl GetCustomCategoryShortNameW(int32_t levelType);
 std::string GetCustomCategoryNameUtf8(int32_t levelType);
 int32_t     __cdecl FindCustomCategoryTypeByNameUtf8(const std::string& name);
 int32_t     __cdecl GetCustomCategoryLevelCount(int32_t levelType);
+int32_t     __cdecl GetDisplayLevelNumber(int32_t levelType, int32_t levelIdx);
 std::vector<std::pair<std::string, std::vector<std::string>>> GetCustomCategoriesForPlaylist();
 void        __cdecl SetPendingCustomLevelSelectType(int32_t levelType);
 void        __cdecl SetPendingCustomScoresType(int32_t levelType);

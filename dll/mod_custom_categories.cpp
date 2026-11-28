@@ -74,9 +74,14 @@ struct CustomCategoryData {
 struct RawXmlLevel {
     std::string filename;
     std::string nameSfx;
-    int32_t     explicitId = -1;
-    int32_t     levelNo    = -1;
+    int32_t     explicitId   = -1;
+    int32_t     levelNo      = -1;
     std::string levelComplete;
+    bool        hasPos       = false;
+    int32_t     pos          = 0;
+    std::string before;
+    std::string after;
+    uint32_t    placementSeq = 0;
 };
 
 struct RawXmlCategory {
@@ -86,9 +91,15 @@ struct RawXmlCategory {
     std::vector<RawXmlLevel> levels;
 };
 
+struct RawVanillaCategory {
+    std::string              levelComplete;
+    std::vector<RawXmlLevel> levels;
+};
+
 static std::vector<CustomCategoryData> g_customCategories;
 static std::vector<int32_t>            g_vanillaLevelNos[3];
 static std::vector<std::string>        g_vanillaLevelCompletes[3];
+static std::vector<std::string>        g_vanillaFilenamesForPlaylist[3];
 static std::string  g_vanillaCatComplete[3];
 static std::string  g_pendingCustomEndingLevel;
 static bool         g_pendingEndingUseCustomAllPrisms = false;
@@ -357,6 +368,169 @@ static bool ParsePositiveInt32(const std::string& s, int32_t* out) {
     return true;
 }
 
+static bool ParseSignedInt32(const std::string& s, int32_t* out) {
+    std::string t = TrimAscii(s);
+    if (t.empty()) return false;
+    size_t i = 0;
+    bool neg = false;
+    if (t[i] == '-') {
+        neg = true;
+        ++i;
+    } else if (t[i] == '+') {
+        ++i;
+    }
+    if (i >= t.size()) return false;
+    int64_t val = 0;
+    const int64_t limit = neg ? 0x80000000LL : 0x7fffffffLL;
+    for (; i < t.size(); ++i) {
+        char c = t[i];
+        if (c < '0' || c > '9') return false;
+        val = val * 10 + (c - '0');
+        if (val > limit) return false;
+    }
+    *out = neg ? static_cast<int32_t>(-val) : static_cast<int32_t>(val);
+    return true;
+}
+
+static std::string NormalizeTargetFilename(const std::string& raw) {
+    std::string low = ToLowerAscii(TrimAscii(raw));
+    if (low.size() > 4 && low.compare(low.size() - 4, 4, ".bin") == 0) {
+        low.resize(low.size() - 4);
+    }
+    return low;
+}
+
+static bool HasExplicitPlacement(const RawXmlLevel& rl) {
+    return rl.hasPos || !rl.before.empty() || !rl.after.empty();
+}
+
+static size_t ResolvePosIndex(int32_t pos, size_t curSize) {
+    if (pos < 0) {
+        int64_t idx = static_cast<int64_t>(curSize) + 1 + static_cast<int64_t>(pos);
+        if (idx < 0) return 0;
+        if (idx > static_cast<int64_t>(curSize)) return curSize;
+        return static_cast<size_t>(idx);
+    }
+    if (pos <= 1) return 0;
+    size_t idx = static_cast<size_t>(pos - 1);
+    return (idx < curSize) ? idx : curSize;
+}
+
+struct PlacementItem {
+    std::string lowerFn;
+    bool        hasPos = false;
+    int32_t     pos = 0;
+    std::string beforeLower;
+    std::string afterLower;
+    uint32_t    placementSeq = 0;
+};
+
+static std::vector<size_t> ResolveCategoryOrder(const std::vector<PlacementItem>& items) {
+    const size_t n = items.size();
+    std::vector<size_t> result;
+    result.reserve(n);
+    std::vector<size_t> pending;
+    for (size_t i = 0; i < n; ++i) {
+        const auto& it = items[i];
+        if (!it.hasPos && it.beforeLower.empty() && it.afterLower.empty()) {
+            result.push_back(i);
+        } else {
+            pending.push_back(i);
+        }
+    }
+    if (pending.empty()) return result;
+
+    std::stable_sort(pending.begin(), pending.end(), [&](size_t a, size_t b) {
+        return items[a].placementSeq < items[b].placementSeq;
+    });
+
+    std::vector<uint8_t> placed(pending.size(), 0);
+    size_t remaining = pending.size();
+    std::unordered_map<std::string, std::string> afterAnchorTail;
+
+    auto findInResult = [&](const std::string& fn) -> ptrdiff_t {
+        for (size_t k = 0; k < result.size(); ++k) {
+            if (items[result[k]].lowerFn == fn) return static_cast<ptrdiff_t>(k);
+        }
+        return -1;
+    };
+    auto isPendingUnplaced = [&](const std::string& fn, size_t skipPos) -> bool {
+        for (size_t j = 0; j < pending.size(); ++j) {
+            if (j != skipPos && !placed[j] && items[pending[j]].lowerFn == fn) return true;
+        }
+        return false;
+    };
+
+    while (remaining > 0) {
+        bool progressed = false;
+        for (size_t p = 0; p < pending.size(); ++p) {
+            if (placed[p]) continue;
+            const size_t itemIdx = pending[p];
+            const auto& it = items[itemIdx];
+
+            if (!it.beforeLower.empty()) {
+                ptrdiff_t idx = findInResult(it.beforeLower);
+                if (idx >= 0) {
+                    result.insert(result.begin() + idx, itemIdx);
+                    placed[p] = 1;
+                    --remaining;
+                    progressed = true;
+                    continue;
+                }
+                if (isPendingUnplaced(it.beforeLower, p)) continue;
+            }
+
+            if (!it.afterLower.empty()) {
+                ptrdiff_t anchorIdx = findInResult(it.afterLower);
+                if (anchorIdx >= 0) {
+                    size_t insertIdx = static_cast<size_t>(anchorIdx) + 1;
+                    auto tailIt = afterAnchorTail.find(it.afterLower);
+                    if (tailIt != afterAnchorTail.end()) {
+                        ptrdiff_t tailIdx = findInResult(tailIt->second);
+                        if (tailIdx >= 0) insertIdx = static_cast<size_t>(tailIdx) + 1;
+                    }
+                    result.insert(result.begin() + static_cast<ptrdiff_t>(insertIdx), itemIdx);
+                    afterAnchorTail[it.afterLower] = it.lowerFn;
+                    placed[p] = 1;
+                    --remaining;
+                    progressed = true;
+                    continue;
+                }
+                if (isPendingUnplaced(it.afterLower, p)) continue;
+            }
+
+            if (it.hasPos) {
+                size_t insertIdx = ResolvePosIndex(it.pos, result.size());
+                result.insert(result.begin() + static_cast<ptrdiff_t>(insertIdx), itemIdx);
+            } else {
+                result.push_back(itemIdx);
+            }
+            placed[p] = 1;
+            --remaining;
+            progressed = true;
+        }
+
+        if (!progressed) {
+            for (size_t p = 0; p < pending.size(); ++p) {
+                if (placed[p]) continue;
+                const size_t itemIdx = pending[p];
+                const auto& it = items[itemIdx];
+                if (it.hasPos) {
+                    size_t insertIdx = ResolvePosIndex(it.pos, result.size());
+                    result.insert(result.begin() + static_cast<ptrdiff_t>(insertIdx), itemIdx);
+                } else {
+                    result.push_back(itemIdx);
+                }
+                placed[p] = 1;
+                --remaining;
+                break;
+            }
+        }
+    }
+
+    return result;
+}
+
 static bool IsTagPrefix(const std::string& lowerXml, size_t pos, const char* tag) {
     size_t len = std::strlen(tag);
     if (pos + len > lowerXml.size()) return false;
@@ -380,7 +554,51 @@ static size_t FindTagCloseQuoteAware(const std::string& s, size_t start) {
     return std::string::npos;
 }
 
-static void ParseCustomCategoriesFromXmlText(const std::string& rawXml, std::vector<RawXmlCategory>* outCats) {
+static bool ParseLevelTagIntoRaw(
+    const std::vector<std::pair<std::string, std::string>>& lvlAttrs,
+    uint32_t* nextPlacementSeq,
+    RawXmlLevel* outLvl
+) {
+    const std::string* pFn = FindAttr(lvlAttrs, "filename");
+    std::string fn = (pFn != nullptr) ? TrimAscii(*pFn) : std::string();
+    if (fn.empty()) return false;
+
+    const std::string* pSfx    = FindAttr(lvlAttrs, "name_sfx");
+    const std::string* pId     = FindAttr(lvlAttrs, "id");
+    const std::string* pNo     = FindAttr(lvlAttrs, "levelno");
+    const std::string* pLC     = FindAttr(lvlAttrs, "levelcomplete");
+    const std::string* pPos    = FindAttr(lvlAttrs, "pos");
+    const std::string* pBefore = FindAttr(lvlAttrs, "before");
+    const std::string* pAfter  = FindAttr(lvlAttrs, "after");
+
+    RawXmlLevel lvl{};
+    lvl.filename = std::move(fn);
+    if (pSfx != nullptr) lvl.nameSfx = TrimAscii(*pSfx);
+    if (pId != nullptr) ParsePositiveInt32(*pId, &lvl.explicitId);
+    if (pNo != nullptr) ParseNonNegativeInt32(*pNo, &lvl.levelNo);
+    if (pLC != nullptr) lvl.levelComplete = TrimAscii(*pLC);
+    if (pPos != nullptr) {
+        int32_t parsedPos = 0;
+        if (ParseSignedInt32(*pPos, &parsedPos)) {
+            lvl.hasPos = true;
+            lvl.pos    = parsedPos;
+        }
+    }
+    if (pBefore != nullptr) lvl.before = NormalizeTargetFilename(*pBefore);
+    if (pAfter != nullptr)  lvl.after  = NormalizeTargetFilename(*pAfter);
+    if (HasExplicitPlacement(lvl) && nextPlacementSeq != nullptr) {
+        lvl.placementSeq = ++(*nextPlacementSeq);
+    }
+
+    *outLvl = std::move(lvl);
+    return true;
+}
+
+static void ParseCustomCategoriesFromXmlText(
+    const std::string& rawXml,
+    std::vector<RawXmlCategory>* outCats,
+    uint32_t* nextPlacementSeq
+) {
     std::string xml = StripXmlComments(rawXml);
     std::string lowerXml = ToLowerAscii(xml);
 
@@ -462,20 +680,8 @@ static void ParseCustomCategoriesFromXmlText(const std::string& rawXml, std::vec
                 std::vector<std::pair<std::string, std::string>> lvlAttrs;
                 ParseXmlAttributes(xml.substr(lStart + 6, lEnd - (lStart + 6)), &lvlAttrs);
 
-                const std::string* pFn   = FindAttr(lvlAttrs, "filename");
-                const std::string* pSfx  = FindAttr(lvlAttrs, "name_sfx");
-                const std::string* pId   = FindAttr(lvlAttrs, "id");
-                const std::string* pNo   = FindAttr(lvlAttrs, "levelno");
-                const std::string* pLC   = FindAttr(lvlAttrs, "levelcomplete");
-
-                std::string fn = (pFn != nullptr) ? TrimAscii(*pFn) : std::string();
-                if (!fn.empty()) {
-                    RawXmlLevel lvl{};
-                    lvl.filename = std::move(fn);
-                    if (pSfx != nullptr) lvl.nameSfx = TrimAscii(*pSfx);
-                    if (pId != nullptr) ParsePositiveInt32(*pId, &lvl.explicitId);
-                    if (pNo != nullptr) ParseNonNegativeInt32(*pNo, &lvl.levelNo);
-                    if (pLC != nullptr) lvl.levelComplete = TrimAscii(*pLC);
+                RawXmlLevel lvl{};
+                if (ParseLevelTagIntoRaw(lvlAttrs, nextPlacementSeq, &lvl)) {
                     target->levels.push_back(std::move(lvl));
                 }
                 innerPos = lEnd + 1;
@@ -485,8 +691,12 @@ static void ParseCustomCategoriesFromXmlText(const std::string& rawXml, std::vec
     }
 }
 
-static void ParseVanillaCategoryMetadataFromXmlText(const std::string& rawXml, const uint8_t* levelList) {
-    if (levelList == nullptr || rawXml.empty()) return;
+static void ParseVanillaCategoriesFromXmlText(
+    const std::string& rawXml,
+    RawVanillaCategory outVanilla[3],
+    uint32_t* nextPlacementSeq
+) {
+    if (rawXml.empty()) return;
     std::string xml = StripXmlComments(rawXml);
     std::string lowerXml = ToLowerAscii(xml);
 
@@ -496,7 +706,6 @@ static void ParseVanillaCategoryMetadataFromXmlText(const std::string& rawXml, c
     for (int type = 0; type <= 2; ++type) {
         size_t tagLen = std::strlen(kOpenTags[type]);
         size_t pos = 0;
-        std::unordered_map<std::string, std::pair<int32_t, std::string>> metaByFn;
 
         while (pos < xml.size()) {
             size_t lt = lowerXml.find(kOpenTags[type], pos);
@@ -507,6 +716,19 @@ static void ParseVanillaCategoryMetadataFromXmlText(const std::string& rawXml, c
             }
             size_t gt = FindTagCloseQuoteAware(xml, lt + tagLen);
             if (gt == std::string::npos) break;
+
+            bool selfClosing = false;
+            for (size_t k = gt; k > lt + tagLen; --k) {
+                char c = xml[k - 1];
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+                if (c == '/') selfClosing = true;
+                break;
+            }
+            if (selfClosing) {
+                pos = gt + 1;
+                continue;
+            }
+
             size_t closeTag = lowerXml.find(kCloseTags[type], gt + 1);
             if (closeTag == std::string::npos) break;
 
@@ -515,7 +737,7 @@ static void ParseVanillaCategoryMetadataFromXmlText(const std::string& rawXml, c
             const std::string* pCatComplete = FindAttr(catAttrs, "levelcomplete");
             if (pCatComplete != nullptr) {
                 std::string cc = TrimAscii(*pCatComplete);
-                if (!cc.empty()) g_vanillaCatComplete[type] = std::move(cc);
+                if (!cc.empty()) outVanilla[type].levelComplete = std::move(cc);
             }
 
             size_t innerPos = gt + 1;
@@ -531,42 +753,14 @@ static void ParseVanillaCategoryMetadataFromXmlText(const std::string& rawXml, c
 
                 std::vector<std::pair<std::string, std::string>> lvlAttrs;
                 ParseXmlAttributes(xml.substr(lStart + 6, lEnd - (lStart + 6)), &lvlAttrs);
-                const std::string* pFn = FindAttr(lvlAttrs, "filename");
-                if (pFn != nullptr) {
-                    std::string lowerFn = ToLowerAscii(TrimAscii(*pFn));
-                    if (!lowerFn.empty()) {
-                        int32_t levelNo = -1;
-                        std::string lc;
-                        const std::string* pNo = FindAttr(lvlAttrs, "levelno");
-                        const std::string* pLC = FindAttr(lvlAttrs, "levelcomplete");
-                        if (pNo != nullptr) ParseNonNegativeInt32(*pNo, &levelNo);
-                        if (pLC != nullptr) lc = TrimAscii(*pLC);
-                        if (levelNo >= 0 || !lc.empty()) {
-                            metaByFn[lowerFn] = {levelNo, std::move(lc)};
-                        }
-                    }
+
+                RawXmlLevel lvl{};
+                if (ParseLevelTagIntoRaw(lvlAttrs, nextPlacementSeq, &lvl)) {
+                    outVanilla[type].levels.push_back(std::move(lvl));
                 }
                 innerPos = lEnd + 1;
             }
             pos = closeTag + std::strlen(kCloseTags[type]);
-        }
-
-        const auto* beginPtr = *reinterpret_cast<const EdgeLevelInfo* const*>(levelList + 0x4 + type * 16);
-        const auto* endPtr   = *reinterpret_cast<const EdgeLevelInfo* const*>(levelList + 0x8 + type * 16);
-        if (beginPtr == nullptr || endPtr == nullptr || endPtr < beginPtr) continue;
-        size_t cnt = static_cast<size_t>(endPtr - beginPtr);
-        g_vanillaLevelNos[type].assign(cnt, -1);
-        g_vanillaLevelCompletes[type].assign(cnt, std::string());
-        if (metaByFn.empty()) continue;
-
-        for (size_t i = 0; i < cnt; ++i) {
-            const char* fn = beginPtr[i].filename.c_str();
-            if (fn == nullptr || fn[0] == '\0') continue;
-            auto it = metaByFn.find(ToLowerAscii(fn));
-            if (it != metaByFn.end()) {
-                g_vanillaLevelNos[type][i]       = it->second.first;
-                g_vanillaLevelCompletes[type][i] = it->second.second;
-            }
         }
     }
 }
@@ -670,11 +864,12 @@ static void SaveCustomIdsToIni() {
     WriteWholeFileAtomicW(iniPath, out);
 }
 
-static void LoadCustomCategoriesFromDisk(const uint8_t* levelList) {
+static void LoadCustomCategoriesFromDisk(uint8_t* levelList) {
     g_customCategories.clear();
     for (int t = 0; t < 3; ++t) {
         g_vanillaLevelNos[t].clear();
         g_vanillaLevelCompletes[t].clear();
+        g_vanillaFilenamesForPlaylist[t].clear();
         g_vanillaCatComplete[t].clear();
     }
     ClearPendingEndingState();
@@ -684,19 +879,19 @@ static void LoadCustomCategoriesFromDisk(const uint8_t* levelList) {
 
     std::wstring exeDir = GetExeDirW();
     std::vector<RawXmlCategory> rawCats;
+    RawVanillaCategory rawVanilla[3]{};
+    uint32_t nextPlacementSeq = 0;
 
-    auto tryParseXmlFile = [&](const std::wstring& path, bool isMappingXml) {
+    auto tryParseXmlFile = [&](const std::wstring& path) {
         std::string xmlUtf8;
         if (ReadXmlFileToUtf8(path, &xmlUtf8)) {
-            if (isMappingXml) {
-                ParseVanillaCategoryMetadataFromXmlText(xmlUtf8, levelList);
-            }
-            ParseCustomCategoriesFromXmlText(xmlUtf8, &rawCats);
+            ParseVanillaCategoriesFromXmlText(xmlUtf8, rawVanilla, &nextPlacementSeq);
+            ParseCustomCategoriesFromXmlText(xmlUtf8, &rawCats, &nextPlacementSeq);
         }
     };
 
-    tryParseXmlFile(exeDir + L"\\levels\\mapping.xml", true);
-    tryParseXmlFile(exeDir + L"\\levels\\mapping_customlevels.xml", false);
+    tryParseXmlFile(exeDir + L"\\levels\\mapping.xml");
+    tryParseXmlFile(exeDir + L"\\levels\\mapping_customlevels.xml");
 
     std::vector<std::wstring> extraFiles;
     WIN32_FIND_DATAW fd{};
@@ -714,10 +909,8 @@ static void LoadCustomCategoriesFromDisk(const uint8_t* levelList) {
         return _wcsicmp(a.c_str(), b.c_str()) < 0;
     });
     for (const auto& fn : extraFiles) {
-        tryParseXmlFile(exeDir + L"\\levels\\custom\\" + fn, false);
+        tryParseXmlFile(exeDir + L"\\levels\\custom\\" + fn);
     }
-
-    if (rawCats.empty()) return;
 
     // Collect all vanilla level IDs (types 0..2) mapped to their owning filename so
     // distinct .bin files never share an ID, while the same filename across categories can.
@@ -740,7 +933,201 @@ static void LoadCustomCategoriesFromDisk(const uint8_t* levelList) {
     std::uniform_int_distribution<int32_t> idDist(100000000, 999999999);
 
     auto loadBinHeader = reinterpret_cast<uint8_t(__cdecl*)(EdgeString*, EdgeLevelInfo*)>(0x475270);
+    auto vecPushBack   = reinterpret_cast<void(__thiscall*)(void*, const EdgeLevelInfo*)>(0x4a5550);
     bool idsDirty = false;
+
+    auto resolveLevelId = [&](const std::string& catLowerName,
+                              const std::string& lowerFn,
+                              const RawXmlLevel& rl,
+                              int32_t binHeaderId,
+                              const std::unordered_set<int32_t>& catUsedIds) -> int32_t {
+        auto canUseId = [&](int32_t id) -> bool {
+            if (id <= 0 || catUsedIds.count(id) != 0) return false;
+            auto ownerIt = idOwnerFilename.find(id);
+            return (ownerIt == idOwnerFilename.end() || ownerIt->second == lowerFn);
+        };
+
+        int32_t chosenId = -1;
+        if (canUseId(rl.explicitId)) {
+            chosenId = rl.explicitId;
+        } else if (canUseId(binHeaderId)) {
+            chosenId = binHeaderId;
+        } else {
+            std::string catKey = catLowerName + "|" + lowerFn;
+            auto catSavedIt = g_savedCustomIds.find(catKey);
+            auto legSavedIt = g_savedCustomIds.find(lowerFn);
+            if (catSavedIt != g_savedCustomIds.end() && canUseId(catSavedIt->second)) {
+                chosenId = catSavedIt->second;
+            } else if (legSavedIt != g_savedCustomIds.end() && canUseId(legSavedIt->second)) {
+                chosenId = legSavedIt->second;
+            } else {
+                for (int attempt = 0; attempt < 256; ++attempt) {
+                    int32_t cand = idDist(rng);
+                    if (idOwnerFilename.count(cand) == 0 && catUsedIds.count(cand) == 0) {
+                        chosenId = cand;
+                        break;
+                    }
+                }
+                if (chosenId > 0) {
+                    std::string storeKey = (g_savedCustomIds.count(lowerFn) == 0) ? lowerFn : catKey;
+                    g_savedCustomIds[storeKey] = chosenId;
+                    idsDirty = true;
+                }
+            }
+        }
+        return chosenId;
+    };
+
+    static const char* const kVanillaCatKeys[3] = {"standard", "extended", "bonus"};
+    struct VanillaEntryMeta {
+        size_t      vecIdx = 0;
+        std::string filename;
+        std::string lowerFn;
+        int32_t     levelNo = -1;
+        std::string levelComplete;
+        bool        hasPos = false;
+        int32_t     pos = 0;
+        std::string beforeLower;
+        std::string afterLower;
+        uint32_t    placementSeq = 0;
+    };
+
+    for (int type = 0; type <= 2; ++type) {
+        g_vanillaCatComplete[type] = rawVanilla[type].levelComplete;
+        uint8_t* vecPtr = levelList + 0x4 + type * 16;
+        EdgeLevelInfo* beginPtr = *reinterpret_cast<EdgeLevelInfo**>(vecPtr);
+        EdgeLevelInfo* endPtr   = *reinterpret_cast<EdgeLevelInfo**>(vecPtr + 0x4);
+        size_t curCount = (beginPtr != nullptr && endPtr != nullptr && endPtr >= beginPtr)
+            ? static_cast<size_t>(endPtr - beginPtr)
+            : 0;
+
+        std::vector<VanillaEntryMeta> metaList;
+        metaList.reserve(curCount + rawVanilla[type].levels.size());
+        std::unordered_map<std::string, size_t> metaIdxByFn;
+        std::unordered_set<int32_t> catUsedIds;
+
+        for (size_t i = 0; i < curCount; ++i) {
+            const char* rawFn = beginPtr[i].filename.c_str();
+            std::string fnStr = (rawFn != nullptr) ? std::string(rawFn) : std::string();
+            std::string lowerFn = ToLowerAscii(fnStr);
+            if (beginPtr[i].levelId > 0) {
+                catUsedIds.insert(beginPtr[i].levelId);
+            }
+            VanillaEntryMeta m{};
+            m.vecIdx   = i;
+            m.filename = std::move(fnStr);
+            m.lowerFn  = lowerFn;
+            if (!lowerFn.empty()) {
+                metaIdxByFn.emplace(std::move(lowerFn), metaList.size());
+            }
+            metaList.push_back(std::move(m));
+        }
+
+        for (const auto& rl : rawVanilla[type].levels) {
+            std::string lowerFn = ToLowerAscii(rl.filename);
+            if (lowerFn.empty()) continue;
+
+            auto existingIt = metaIdxByFn.find(lowerFn);
+            if (existingIt != metaIdxByFn.end()) {
+                VanillaEntryMeta& m = metaList[existingIt->second];
+                if (rl.levelNo >= 0) m.levelNo = rl.levelNo;
+                if (!rl.levelComplete.empty()) m.levelComplete = rl.levelComplete;
+                if (HasExplicitPlacement(rl)) {
+                    m.hasPos       = rl.hasPos;
+                    m.pos          = rl.pos;
+                    m.beforeLower  = rl.before;
+                    m.afterLower   = rl.after;
+                    m.placementSeq = rl.placementSeq;
+                }
+                continue;
+            }
+
+            EdgeLevelInfoPtr info(new EdgeLevelInfo());
+            InitEdgeLevelInfo(info.get());
+            AssignEdgeString(&info->filename, rl.filename);
+            if (!rl.nameSfx.empty()) {
+                AssignEdgeString(&info->nameSfx, rl.nameSfx);
+            }
+            if (loadBinHeader(&info->filename, info.get()) == 0) {
+                continue;
+            }
+
+            int32_t chosenId = resolveLevelId(kVanillaCatKeys[type], lowerFn, rl, info->levelId, catUsedIds);
+            if (chosenId <= 0) continue;
+
+            info->levelId       = chosenId;
+            info->leaderboardId = -1;
+            vecPushBack(vecPtr, info.get());
+
+            catUsedIds.insert(chosenId);
+            idOwnerFilename.emplace(chosenId, lowerFn);
+
+            VanillaEntryMeta m{};
+            m.vecIdx        = curCount++;
+            m.filename      = rl.filename;
+            m.lowerFn       = lowerFn;
+            m.levelNo       = rl.levelNo;
+            m.levelComplete = rl.levelComplete;
+            m.hasPos        = rl.hasPos;
+            m.pos           = rl.pos;
+            m.beforeLower   = rl.before;
+            m.afterLower    = rl.after;
+            m.placementSeq  = rl.placementSeq;
+            metaIdxByFn.emplace(std::move(lowerFn), metaList.size());
+            metaList.push_back(std::move(m));
+        }
+
+        beginPtr = *reinterpret_cast<EdgeLevelInfo**>(vecPtr);
+        endPtr   = *reinterpret_cast<EdgeLevelInfo**>(vecPtr + 0x4);
+        size_t finalCount = (beginPtr != nullptr && endPtr != nullptr && endPtr >= beginPtr)
+            ? static_cast<size_t>(endPtr - beginPtr)
+            : 0;
+        if (finalCount == 0 || finalCount != metaList.size()) continue;
+
+        std::vector<PlacementItem> placements;
+        placements.reserve(finalCount);
+        for (const auto& m : metaList) {
+            PlacementItem pi{};
+            pi.lowerFn      = m.lowerFn;
+            pi.hasPos       = m.hasPos;
+            pi.pos          = m.pos;
+            pi.beforeLower  = m.beforeLower;
+            pi.afterLower   = m.afterLower;
+            pi.placementSeq = m.placementSeq;
+            placements.push_back(std::move(pi));
+        }
+
+        std::vector<size_t> order = ResolveCategoryOrder(placements);
+        if (order.size() != finalCount) continue;
+
+        bool changed = false;
+        for (size_t i = 0; i < finalCount; ++i) {
+            if (metaList[order[i]].vecIdx != i) {
+                changed = true;
+                break;
+            }
+        }
+        if (changed) {
+            std::vector<uint8_t> tmp(finalCount * sizeof(EdgeLevelInfo));
+            for (size_t i = 0; i < finalCount; ++i) {
+                const size_t srcIdx = metaList[order[i]].vecIdx;
+                std::memcpy(tmp.data() + i * sizeof(EdgeLevelInfo), &beginPtr[srcIdx], sizeof(EdgeLevelInfo));
+            }
+            std::memcpy(beginPtr, tmp.data(), finalCount * sizeof(EdgeLevelInfo));
+        }
+
+        g_vanillaLevelNos[type].reserve(finalCount);
+        g_vanillaLevelCompletes[type].reserve(finalCount);
+        g_vanillaFilenamesForPlaylist[type].reserve(finalCount);
+        for (size_t i = 0; i < finalCount; ++i) {
+            const auto& m = metaList[order[i]];
+            g_vanillaLevelNos[type].push_back(m.levelNo);
+            g_vanillaLevelCompletes[type].push_back(m.levelComplete);
+            if (!m.filename.empty()) {
+                g_vanillaFilenamesForPlaylist[type].push_back(m.filename);
+            }
+        }
+    }
 
     for (const auto& rc : rawCats) {
         CustomCategoryData cat{};
@@ -751,12 +1138,42 @@ static void LoadCustomCategoriesFromDisk(const uint8_t* levelList) {
         cat.levelComplete = rc.levelComplete;
         if (cat.nameW.empty()) continue;
 
-        std::unordered_set<std::string> catUsedFilenames;
-        std::unordered_set<int32_t>     catUsedIds;
-
+        std::vector<RawXmlLevel> mergedLevels;
+        mergedLevels.reserve(rc.levels.size());
+        std::unordered_map<std::string, size_t> mergedIdxByFn;
         for (const auto& rl : rc.levels) {
             std::string lowerFn = ToLowerAscii(rl.filename);
-            if (lowerFn.empty() || catUsedFilenames.count(lowerFn) != 0) continue;
+            if (lowerFn.empty()) continue;
+            auto it = mergedIdxByFn.find(lowerFn);
+            if (it != mergedIdxByFn.end()) {
+                RawXmlLevel& dst = mergedLevels[it->second];
+                if (!rl.nameSfx.empty()) dst.nameSfx = rl.nameSfx;
+                if (rl.explicitId > 0) dst.explicitId = rl.explicitId;
+                if (rl.levelNo >= 0) dst.levelNo = rl.levelNo;
+                if (!rl.levelComplete.empty()) dst.levelComplete = rl.levelComplete;
+                if (HasExplicitPlacement(rl)) {
+                    dst.hasPos       = rl.hasPos;
+                    dst.pos          = rl.pos;
+                    dst.before       = rl.before;
+                    dst.after        = rl.after;
+                    dst.placementSeq = rl.placementSeq;
+                }
+            } else {
+                mergedIdxByFn.emplace(std::move(lowerFn), mergedLevels.size());
+                mergedLevels.push_back(rl);
+            }
+        }
+
+        std::unordered_set<int32_t> catUsedIds;
+        std::vector<EdgeLevelInfoPtr>   loadedInfos;
+        std::vector<const RawXmlLevel*> loadedMeta;
+        std::vector<PlacementItem>      placements;
+        loadedInfos.reserve(mergedLevels.size());
+        loadedMeta.reserve(mergedLevels.size());
+        placements.reserve(mergedLevels.size());
+
+        for (const auto& rl : mergedLevels) {
+            std::string lowerFn = ToLowerAscii(rl.filename);
 
             EdgeLevelInfoPtr info(new EdgeLevelInfo());
             InitEdgeLevelInfo(info.get());
@@ -769,57 +1186,41 @@ static void LoadCustomCategoriesFromDisk(const uint8_t* levelList) {
                 continue;
             }
 
-            auto canUseId = [&](int32_t id) -> bool {
-                if (id <= 0 || catUsedIds.count(id) != 0) return false;
-                auto ownerIt = idOwnerFilename.find(id);
-                return (ownerIt == idOwnerFilename.end() || ownerIt->second == lowerFn);
-            };
-
-            int32_t chosenId = -1;
-            if (canUseId(rl.explicitId)) {
-                chosenId = rl.explicitId;
-            } else if (canUseId(info->levelId)) {
-                chosenId = info->levelId;
-            } else {
-                std::string catKey = cat.lowerName + "|" + lowerFn;
-                auto catSavedIt = g_savedCustomIds.find(catKey);
-                auto legSavedIt = g_savedCustomIds.find(lowerFn);
-                if (catSavedIt != g_savedCustomIds.end() && canUseId(catSavedIt->second)) {
-                    chosenId = catSavedIt->second;
-                } else if (legSavedIt != g_savedCustomIds.end() && canUseId(legSavedIt->second)) {
-                    chosenId = legSavedIt->second;
-                } else {
-                    for (int attempt = 0; attempt < 256; ++attempt) {
-                        int32_t cand = idDist(rng);
-                        if (idOwnerFilename.count(cand) == 0 && catUsedIds.count(cand) == 0) {
-                            chosenId = cand;
-                            break;
-                        }
-                    }
-                    if (chosenId > 0) {
-                        std::string storeKey = (g_savedCustomIds.count(lowerFn) == 0) ? lowerFn : catKey;
-                        g_savedCustomIds[storeKey] = chosenId;
-                        idsDirty = true;
-                    }
-                }
-            }
-
+            int32_t chosenId = resolveLevelId(cat.lowerName, lowerFn, rl, info->levelId, catUsedIds);
             if (chosenId <= 0) continue;
 
             info->levelId       = chosenId;
             info->leaderboardId = -1;
-            catUsedFilenames.insert(lowerFn);
             catUsedIds.insert(chosenId);
             idOwnerFilename.emplace(chosenId, lowerFn);
-            cat.totalPrisms += static_cast<int32_t>(info->prismCount);
-            cat.levels.push_back(std::move(info));
-            cat.levelNos.push_back(rl.levelNo);
-            cat.levelCompletes.push_back(rl.levelComplete);
+
+            PlacementItem pi{};
+            pi.lowerFn      = std::move(lowerFn);
+            pi.hasPos       = rl.hasPos;
+            pi.pos          = rl.pos;
+            pi.beforeLower  = rl.before;
+            pi.afterLower   = rl.after;
+            pi.placementSeq = rl.placementSeq;
+
+            loadedInfos.push_back(std::move(info));
+            loadedMeta.push_back(&rl);
+            placements.push_back(std::move(pi));
         }
 
-        if (!cat.levels.empty()) {
-            g_customCategories.push_back(std::move(cat));
+        if (loadedInfos.empty()) continue;
+
+        std::vector<size_t> order = ResolveCategoryOrder(placements);
+        cat.levels.reserve(order.size());
+        cat.levelNos.reserve(order.size());
+        cat.levelCompletes.reserve(order.size());
+        for (size_t idx : order) {
+            cat.totalPrisms += static_cast<int32_t>(loadedInfos[idx]->prismCount);
+            cat.levels.push_back(std::move(loadedInfos[idx]));
+            cat.levelNos.push_back(loadedMeta[idx]->levelNo);
+            cat.levelCompletes.push_back(loadedMeta[idx]->levelComplete);
         }
+
+        g_customCategories.push_back(std::move(cat));
     }
 
     if (idsDirty) {
@@ -839,6 +1240,7 @@ static void __cdecl ClearCustomCategories_Impl() {
     for (int t = 0; t < 3; ++t) {
         g_vanillaLevelNos[t].clear();
         g_vanillaLevelCompletes[t].clear();
+        g_vanillaFilenamesForPlaylist[t].clear();
         g_vanillaCatComplete[t].clear();
     }
     ClearPendingEndingState();
@@ -846,7 +1248,7 @@ static void __cdecl ClearCustomCategories_Impl() {
     g_pendingCustomScoresType = -1;
 }
 
-static void __cdecl PostLevelListLoad_Impl(const uint8_t* levelList) {
+static void __cdecl PostLevelListLoad_Impl(uint8_t* levelList) {
     LoadCustomCategoriesFromDisk(levelList);
 }
 
@@ -2364,6 +2766,11 @@ std::vector<std::pair<std::string, std::vector<std::string>>> GetCustomCategorie
         }
     }
     return out;
+}
+
+std::vector<std::string> GetVanillaCategoryForPlaylist(int32_t levelType) {
+    if (levelType < 0 || levelType > 2) return {};
+    return g_vanillaFilenamesForPlaylist[levelType];
 }
 
 void __cdecl SetPendingCustomLevelSelectType(int32_t levelType) {

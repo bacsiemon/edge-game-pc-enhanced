@@ -385,6 +385,7 @@ int32_t     __cdecl FindCustomCategoryTypeByNameUtf8(const std::string& name);
 int32_t     __cdecl GetCustomCategoryLevelCount(int32_t levelType);
 int32_t     __cdecl GetDisplayLevelNumber(int32_t levelType, int32_t levelIdx);
 std::vector<std::pair<std::string, std::vector<std::string>>> GetCustomCategoriesForPlaylist();
+std::vector<std::string> GetVanillaCategoryForPlaylist(int32_t levelType);
 void        __cdecl SetPendingCustomLevelSelectType(int32_t levelType);
 void        __cdecl SetPendingCustomScoresType(int32_t levelType);
 int32_t     __cdecl GetPendingCustomLevelSelectType();

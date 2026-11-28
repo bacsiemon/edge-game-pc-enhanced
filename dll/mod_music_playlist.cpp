@@ -821,14 +821,17 @@ static void GenerateFullPlaylistXml() {
     g_levelEntries.clear();
     g_levelIndex.clear();
 
-    std::string mappingXml;
-    ReadWholeFile(JoinExePath("levels\\mapping.xml"), &mappingXml);
-
-    std::vector<std::string> stdNames, bonusNames, extNames;
-    if (!mappingXml.empty()) {
-        ExtractMappingCategory(mappingXml, "<standard", "</standard>", &stdNames);
-        ExtractMappingCategory(mappingXml, "<bonus",    "</bonus>",    &bonusNames);
-        ExtractMappingCategory(mappingXml, "<extended", "</extended>", &extNames);
+    std::vector<std::string> stdNames   = GetVanillaCategoryForPlaylist(0);
+    std::vector<std::string> bonusNames = GetVanillaCategoryForPlaylist(2);
+    std::vector<std::string> extNames   = GetVanillaCategoryForPlaylist(1);
+    if (stdNames.empty() || bonusNames.empty() || extNames.empty()) {
+        std::string mappingXml;
+        ReadWholeFile(JoinExePath("levels\\mapping.xml"), &mappingXml);
+        if (!mappingXml.empty()) {
+            if (stdNames.empty())   ExtractMappingCategory(mappingXml, "<standard", "</standard>", &stdNames);
+            if (bonusNames.empty()) ExtractMappingCategory(mappingXml, "<bonus",    "</bonus>",    &bonusNames);
+            if (extNames.empty())   ExtractMappingCategory(mappingXml, "<extended", "</extended>", &extNames);
+        }
     }
 
     std::vector<std::pair<std::string, std::vector<PlaylistLevelEntry>>> grouped = {

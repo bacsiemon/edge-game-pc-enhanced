@@ -2,6 +2,8 @@
 
 #include "patch_utils.h"
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace edgemod {
 
@@ -371,6 +373,28 @@ int32_t __cdecl GetDebriefButtonCount();
 void __cdecl EnsureTurboScoresLoaded();
 void __cdecl SaveTurboScores();
 void __cdecl ResetTurboScores();
+void __cdecl OnTurboCustomLevelStart(int32_t levelType, int32_t levelIdx);
+
+// Custom level categories (mod_custom_categories.cpp)
+int32_t     __cdecl GetCustomCategoryCount();
+bool        __cdecl IsCustomLevelType(int32_t levelType);
+const wchar_t* __cdecl GetCustomCategoryNameW(int32_t levelType);
+const wchar_t* __cdecl GetCustomCategoryShortNameW(int32_t levelType);
+std::string GetCustomCategoryNameUtf8(int32_t levelType);
+int32_t     __cdecl FindCustomCategoryTypeByNameUtf8(const std::string& name);
+int32_t     __cdecl GetCustomCategoryLevelCount(int32_t levelType);
+std::vector<std::pair<std::string, std::vector<std::string>>> GetCustomCategoriesForPlaylist();
+void        __cdecl SetPendingCustomLevelSelectType(int32_t levelType);
+void        __cdecl SetPendingCustomScoresType(int32_t levelType);
+int32_t     __cdecl GetNormalCustomLastPlayedType();
+int32_t     __cdecl GetNormalCustomLastPlayedIdx(int32_t levelType);
+void        __cdecl SetNormalCustomLastPlayed(int32_t levelType, int32_t levelIdx, bool save);
+void        __cdecl ClearNormalCustomLastPlayedType(bool save);
+void        __cdecl ResetNormalCustomLastPlayed(bool save);
+void        __cdecl CustomCatIni_ResetLoaded();
+void        __cdecl CustomCatIni_SetLastCat(const char* val, size_t len);
+void        __cdecl CustomCatIni_SetLastIdx(const char* catName, size_t catLen, int32_t idx);
+void        __cdecl CustomCatIni_AppendToIni(std::string* outIni);
 
 // Custom 3-state Display Mode & resizable windowed mode (mod_display_mode.cpp)
 enum DisplayMode : uint8_t {
@@ -378,6 +402,8 @@ enum DisplayMode : uint8_t {
     DISPLAY_MODE_WINDOWED   = 1,
     DISPLAY_MODE_BORDERLESS = 2,
 };
+
+bool __cdecl IsGameAudioMutedByFocus();
 
 extern uint8_t g_displayMode;
 extern int32_t g_customWinW;
@@ -431,5 +457,12 @@ int32_t     __cdecl GetEffectiveLastPlayedType();
 int32_t     __cdecl GetSmoothSubmenuFadePct(const uint8_t* sub, int32_t mode);
 void        __cdecl GetSmoothSubmenuCounters(const uint8_t* sub, float* outSm4, float* outSm8);
 bool        __cdecl IsMenuRenderForceWhite();
+void        __cdecl OnCategoryButtonsMouseWheel(int32_t wheelDelta);
+bool        __cdecl IsCategoryButtonsScrollbarDragging(uint32_t vtbl);
+bool        __cdecl IsModeSelectRowVisible(const uint8_t* menu, int row);
+bool        __cdecl DrawHoveredCategoryMenuBorder(const uint8_t* menu, uint32_t vtbl, int sel, int frame);
+uint32_t    __cdecl GetCategoryButtonsScrollRevision(uint32_t vtbl);
+int32_t     __cdecl HitTestCategoryMenuSlot(const uint8_t* menu, uint32_t vtbl, int mx, int my);
+void        __cdecl ResetCategoryButtonsScroll(uint32_t vtbl);
 
 } // namespace edgemod

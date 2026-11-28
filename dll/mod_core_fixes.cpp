@@ -513,6 +513,7 @@ static LRESULT CALLBACK hk_GameWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         break;
     case WM_MOUSEWHEEL:
         OnOptionsMouseWheel(static_cast<int32_t>(GET_WHEEL_DELTA_WPARAM(wParam)));
+        OnCategoryButtonsMouseWheel(static_cast<int32_t>(GET_WHEEL_DELTA_WPARAM(wParam)));
         break;
     default:
         break;
@@ -629,6 +630,10 @@ void SyncFocusAudioMute() {
     } else {
         reinterpret_cast<void(__thiscall*)(void*, int, float)>(0x474480)(ap, 1, 0.0f);
     }
+}
+
+bool __cdecl IsGameAudioMutedByFocus() {
+    return IsAudioMutedByFocus();
 }
 
 } // namespace edgemod

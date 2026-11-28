@@ -1266,6 +1266,7 @@ static void SaveModSettings() {
     writeInt("window_height_ini", (g_lastIniWinH >= 0) ? g_lastIniWinH : -1);
     writeInt("motion_blur", (g_motionBlur <= 3u) ? g_motionBlur : 0);
     writeInt("blur_mode", (g_blurMode <= 2u) ? g_blurMode : 2);
+    CustomCatIni_AppendToIni(&out);
 
     wchar_t tmpPath[MAX_PATH + 16]{};
     if (std::swprintf(tmpPath, MAX_PATH + 16, L"%ls.tmp", iniPath) <= 0) return;
@@ -1377,7 +1378,9 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
         pos = 3;
     }
 
-    bool inEdgeModSec = false;
+    enum ModIniSec { MOD_INI_NONE = 0, MOD_INI_EDGEMOD, MOD_INI_CUSTOM_LAST_IDX };
+    ModIniSec curSec = MOD_INI_NONE;
+    CustomCatIni_ResetLoaded();
     int32_t schemaVer = 0;
     uint64_t seenMask = 0;
     uint64_t seenMask2 = 0;
@@ -1402,12 +1405,14 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 const char* secP = p + 1;
                 const char* secE = close;
                 TrimAsciiInPlace(secP, secE);
-                inEdgeModSec = AsciiEqIc(secP, secE, "edgemod");
+                if (AsciiEqIc(secP, secE, "edgemod")) curSec = MOD_INI_EDGEMOD;
+                else if (AsciiEqIc(secP, secE, "custom_last_idx")) curSec = MOD_INI_CUSTOM_LAST_IDX;
+                else curSec = MOD_INI_NONE;
             }
             continue;
         }
 
-        if (!inEdgeModSec) continue;
+        if (curSec == MOD_INI_NONE) continue;
 
         const char* eq = static_cast<const char*>(std::memchr(p, '=', static_cast<size_t>(end - p)));
         if (eq == nullptr) continue;
@@ -1420,9 +1425,21 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
         TrimAsciiInPlace(vP, vE);
         if (kP >= kE) continue;
 
+        if (curSec == MOD_INI_CUSTOM_LAST_IDX) {
+            int32_t iv = 0;
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                CustomCatIni_SetLastIdx(kP, static_cast<size_t>(kE - kP), iv);
+            }
+            continue;
+        }
+
         double dv = 0.0;
         int32_t iv = 0;
 
+        if (AsciiEqIc(kP, kE, "last_custom_cat")) {
+            CustomCatIni_SetLastCat(vP, static_cast<size_t>(vE - vP));
+            continue;
+        }
         if (AsciiEqIc(kP, kE, "schema_version")) {
             if (ParseAsciiInt(vP, vE, &iv)) schemaVer = iv;
         } else if (AsciiEqIc(kP, kE, "ui_scale")) {
@@ -6785,6 +6802,7 @@ static void ResetNormalScores_Impl() {
     *reinterpret_cast<int32_t*>(saveData + 0x34) = 0; // lastPlayedLevelIndex[extended]
     *reinterpret_cast<int32_t*>(saveData + 0x38) = 0; // lastPlayedLevelIndex[bonus]
     Game_SaveUserSettings(saveData);
+    ResetNormalCustomLastPlayed(true);
 }
 
 static int __cdecl MainMenuRowStrId_Impl(int row) {
@@ -6959,6 +6977,44 @@ static void __declspec(naked) hk_drawButtonText() {
     }
 }
 
+static int __cdecl DrawMenuCategoryHeaderText_Impl(
+    const uint8_t* menuObj,
+    const EdgeWString* ws, int x, int y, int scaleX, int scaleY,
+    int extraX, int extraY, int alignFlags
+) {
+    if (menuObj != nullptr) {
+        int32_t levelType = *reinterpret_cast<const int32_t*>(menuObj + 0x14);
+        if (levelType >= 3 && IsCustomLevelType(levelType)) {
+            const wchar_t* customName = GetCustomCategoryNameW(levelType);
+            if (customName != nullptr && customName[0] != L'\0') {
+                EdgeWString customWs{};
+                customWs.set_literal(customName, static_cast<uint32_t>(std::wcslen(customName)));
+                return DrawTextAutoFit(&customWs, x, y, scaleX, scaleY, extraX, extraY, alignFlags, 330);
+            }
+        }
+    }
+    return DrawTextAutoFit(ws, x, y, scaleX, scaleY, extraX, extraY, alignFlags, 330);
+}
+
+static void __declspec(naked) hk_categoryHeaderDraw330() {
+    // At 0x4b7fcc (LevelSelectMenu) and 0x4afabc (ScoresMenu): edi = menu this, stack has 8 Font::drawText args
+    __asm {
+        lea eax, [esp + 4]
+        push DWORD PTR [eax + 0x1c]
+        push DWORD PTR [eax + 0x18]
+        push DWORD PTR [eax + 0x14]
+        push DWORD PTR [eax + 0x10]
+        push DWORD PTR [eax + 0x0c]
+        push DWORD PTR [eax + 0x08]
+        push DWORD PTR [eax + 0x04]
+        push DWORD PTR [eax + 0x00]
+        push edi
+        call DrawMenuCategoryHeaderText_Impl
+        add esp, 36
+        ret
+    }
+}
+
 static uint32_t __cdecl ModeSelectRow0StrId_Impl() {
     uint8_t* sm = GetScreenMgr();
     if (sm != nullptr) {
@@ -6967,6 +7023,12 @@ static uint32_t __cdecl ModeSelectRow0StrId_Impl() {
         auto fn = reinterpret_cast<HasAnyFn>(0x494450);
         if (fn(pm, 0) != 0 || fn(pm, 1) != 0 || fn(pm, 2) != 0) {
             return 2; // "continue"
+        }
+        int32_t customCnt = GetCustomCategoryCount();
+        for (int32_t c = 0; c < customCnt; ++c) {
+            if (fn(pm, 3 + c) != 0) {
+                return 2; // "continue"
+            }
         }
     }
     return 7; // "new game"
@@ -6999,7 +7061,7 @@ static uint8_t __stdcall LevelSelectTileFlag_Impl(int mode, int idx) {
 
 static uint8_t __stdcall LevelSelectTileDotCount_Impl(int mode, int idx) {
     uint8_t* sm = GetScreenMgr();
-    if (sm == nullptr || mode < 0 || mode > 2) return 0;
+    if (sm == nullptr || mode < 0 || (mode > 2 && !IsCustomLevelType(mode))) return 0;
     if (!reinterpret_cast<uint8_t(__thiscall*)(void*, int, int)>(0x4a45d0)(sm + 0x24c, mode, idx)) return 0;
     const uint8_t* lvlInfo = reinterpret_cast<const uint8_t*(__thiscall*)(void*, int, int)>(0x4a4620)(sm + 0x24c, mode, idx);
     if (lvlInfo == nullptr) return 0;
@@ -8645,7 +8707,7 @@ void RegisterMenuCameraOptions() {
             {0x4b214c, {0xe8, 0x2f, 0x4b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
             {0x4a936d, {0xe8, 0x0e, 0xd9, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
             {0x4a948f, {0xe8, 0xec, 0xd7, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
-            {0x4b7fcc, {0xe8, 0xaf, 0xec, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
+            {0x4b7fcc, {0xe8, 0xaf, 0xec, 0xfe, 0xff}, reinterpret_cast<void*>(&hk_categoryHeaderDraw330)},
             {0x4b8659, {0xe8, 0x22, 0xe6, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<256>)},
             {0x4ad41d, {0xe8, 0x5e, 0x98, 0xff, 0xff}, reinterpret_cast<void*>(&hk_pauseP0DrawRowText)},
             {0x4ae0d0, {0xe8, 0xab, 0x8b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<334>)},
@@ -8655,7 +8717,7 @@ void RegisterMenuCameraOptions() {
             {0x4a9fa2, {0xe8, 0xd9, 0xcc, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<286>)},
             {0x4aa358, {0xe8, 0x23, 0xc9, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<286>)},
             {0x4abe08, {0xe8, 0x73, 0xae, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<338>)},
-            {0x4afabc, {0xe8, 0xbf, 0x71, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
+            {0x4afabc, {0xe8, 0xbf, 0x71, 0xff, 0xff}, reinterpret_cast<void*>(&hk_categoryHeaderDraw330)},
             {0x4b41ec, {0xe8, 0x8f, 0x2a, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
             {0x4b5aeb, {0xe8, 0x90, 0x11, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
         };

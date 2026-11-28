@@ -774,7 +774,7 @@ static void ExtractMappingCategory(
 }
 
 static std::string BuildPlaylistXmlText(
-    const std::vector<std::pair<const char*, std::vector<PlaylistLevelEntry>>>* grouped
+    const std::vector<std::pair<std::string, std::vector<PlaylistLevelEntry>>>* grouped
 ) {
     std::string out;
     out.reserve(16384);
@@ -831,12 +831,17 @@ static void GenerateFullPlaylistXml() {
         ExtractMappingCategory(mappingXml, "<extended", "</extended>", &extNames);
     }
 
-    std::vector<std::pair<const char*, std::vector<PlaylistLevelEntry>>> grouped = {
+    std::vector<std::pair<std::string, std::vector<PlaylistLevelEntry>>> grouped = {
         {"Standard", {}},
         {"Bonus", {}},
         {"Extended", {}},
-        {"Other", {}},
     };
+    auto customCats = GetCustomCategoriesForPlaylist();
+    for (const auto& cc : customCats) {
+        grouped.emplace_back(cc.first, std::vector<PlaylistLevelEntry>{});
+    }
+    const size_t otherGroupIdx = grouped.size();
+    grouped.emplace_back("Other", std::vector<PlaylistLevelEntry>{});
 
     auto addUnique = [&](const std::string& name, size_t groupIdx) {
         if (name.empty()) return;
@@ -857,6 +862,11 @@ static void GenerateFullPlaylistXml() {
     for (const auto& n : stdNames)   addUnique(n, 0);
     for (const auto& n : bonusNames) addUnique(n, 1);
     for (const auto& n : extNames)   addUnique(n, 2);
+    for (size_t c = 0; c < customCats.size(); ++c) {
+        for (const auto& n : customCats[c].second) {
+            addUnique(n, 3 + c);
+        }
+    }
 
     std::vector<std::string> diskBins;
     WIN32_FIND_DATAA fd{};
@@ -875,7 +885,7 @@ static void GenerateFullPlaylistXml() {
         return _stricmp(a.c_str(), b.c_str()) < 0;
     });
     for (const auto& n : diskBins) {
-        addUnique(n, 3);
+        addUnique(n, otherGroupIdx);
     }
 
     std::string xml = BuildPlaylistXmlText(&grouped);

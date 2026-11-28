@@ -27,7 +27,7 @@ int32_t  g_wsPrevTotalEdge = 0;
 int32_t  g_wsPrevBuffTicks = 0;
 float    g_etRemTmp    = 0.0f;
 float    g_etTicksTmp  = 0.0f;
-uint8_t  g_lsFlashPrev[64]{};
+uint8_t  g_lsFlashPrev[256]{};
 uint32_t g_hudMatOrig[16]{};
 const uint8_t* g_creditsActiveObj = nullptr;
 float    g_creditsSubFracY = 0.0f;
@@ -47,7 +47,7 @@ static void SnapSubState(uint8_t* sub, uint32_t vt) {
         uint8_t* flashArr = *reinterpret_cast<uint8_t**>(sub + 0x2c);
         if (flashArr != nullptr) {
             uint32_t cnt = *reinterpret_cast<uint32_t*>(sub + 0x18);
-            if (cnt > 64) cnt = 64;
+            if (cnt > 256) cnt = 256;
             for (uint32_t i = 0; i < cnt; ++i) {
                 g_lsFlashPrev[i] = static_cast<uint8_t>(reinterpret_cast<uint32_t*>(flashArr)[i]);
             }
@@ -492,7 +492,7 @@ static void __declspec(naked) hk_lsThumbEcx() {
 static int32_t __cdecl LsTileFlashPct_Impl(const uint8_t* ls, int32_t curTimer, uint32_t tileIdx, int32_t* outPct) {
     if (*reinterpret_cast<const int32_t*>(ls + 0x8) >= 0) return 0;
     float eff = static_cast<float>(curTimer);
-    if (g_extSubPtr == ls && tileIdx < 64) {
+    if (g_extSubPtr == ls && tileIdx < 256) {
         int32_t prev = g_lsFlashPrev[tileIdx];
         if (curTimer <= prev) {
             eff = static_cast<float>(prev) + static_cast<float>(curTimer - prev) * g_uiAlpha;

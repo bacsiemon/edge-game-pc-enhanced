@@ -26,7 +26,17 @@ static_assert(sizeof(TurboLevelSaveInfo) == 16, "TurboLevelSaveInfo must be 16 b
 static std::unordered_map<int32_t, TurboLevelSaveInfo> g_turboScores;
 static int32_t g_turboLastPlayedType = 0;
 static int32_t g_turboLastPlayedIdx[3] = {0, 0, 0};
+static std::string g_turboLastCustomCat;
+static std::unordered_map<std::string, int32_t> g_turboCustomLastIdx;
 static bool    g_turboScoresLoaded = false;
+
+static std::string ToLowerTurboAscii(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c | 0x20);
+    }
+    return out;
+}
 
 static bool GetTurboScoresPathW(wchar_t* outPath, size_t cap, bool createDirs) {
     if (outPath == nullptr || cap == 0) return false;
@@ -282,25 +292,43 @@ static TurboLevelSaveInfo* __cdecl GetTurboLevelSaveInfo_Impl(int32_t levelId) {
 
 static int32_t __cdecl GetTurboLastPlayedIdx_Impl(uint32_t mode) {
     EnsureTurboScoresLoaded();
-    return (mode <= 2u) ? g_turboLastPlayedIdx[mode] : 0;
+    if (mode <= 2u) return g_turboLastPlayedIdx[mode];
+    int32_t m = static_cast<int32_t>(mode);
+    if (IsCustomLevelType(m)) {
+        std::string key = ToLowerTurboAscii(GetCustomCategoryNameUtf8(m));
+        auto it = g_turboCustomLastIdx.find(key);
+        if (it != g_turboCustomLastIdx.end()) {
+            int32_t cnt = GetCustomCategoryLevelCount(m);
+            return (cnt > 0) ? std::clamp(it->second, 0, cnt - 1) : 0;
+        }
+    }
+    return 0;
 }
 
 static void __cdecl SetTurboLastPlayedIdx_Impl(uint32_t mode, int32_t idx) {
     EnsureTurboScoresLoaded();
     if (mode <= 2u) {
         g_turboLastPlayedIdx[mode] = (idx >= 0) ? idx : 0;
+    } else {
+        int32_t m = static_cast<int32_t>(mode);
+        if (IsCustomLevelType(m)) {
+            std::string key = ToLowerTurboAscii(GetCustomCategoryNameUtf8(m));
+            if (!key.empty()) {
+                g_turboCustomLastIdx[key] = (idx >= 0) ? idx : 0;
+            }
+        }
     }
 }
 
-static int32_t __cdecl GetTurboLastPlayedType_Impl() {
-    EnsureTurboScoresLoaded();
-    return std::clamp(g_turboLastPlayedType, 0, 2);
+static void __cdecl SetNormalCustomLastPlayedNoSave_Impl(int32_t mode, int32_t idx) {
+    SetNormalCustomLastPlayed(mode, idx, false);
 }
 
 static void __cdecl OnTurboLevelLoad_Impl(uint32_t mode, int32_t levelIdx) {
     EnsureTurboScoresLoaded();
     if (IsGraphicsPreviewActive()) return;
     if (mode <= 2u) {
+        g_turboLastCustomCat.clear();
         g_turboLastPlayedType = static_cast<int32_t>(mode);
         g_turboLastPlayedIdx[mode] = (levelIdx >= 0) ? levelIdx : 0;
         SaveTurboScores();
@@ -351,11 +379,19 @@ static void __declspec(naked) hk_userSettingsGetLastPlayedIdx() {
     __asm {
         cmp BYTE PTR g_turboMode, 0
         jne turbo_get_idx
+        mov eax, DWORD PTR [esp + 4]
+        cmp eax, 3
+        jae norm_custom_get_idx
         push ebp
         mov ebp, esp
         mov eax, DWORD PTR [ebp + 8]
         push 0x492066
         ret
+    norm_custom_get_idx:
+        push eax
+        call GetNormalCustomLastPlayedIdx
+        add esp, 4
+        ret 4
     turbo_get_idx:
         mov eax, DWORD PTR [esp + 4]
         push eax
@@ -369,11 +405,20 @@ static void __declspec(naked) hk_userSettingsSetLastPlayedIdx() {
     __asm {
         cmp BYTE PTR g_turboMode, 0
         jne turbo_set_idx
+        mov eax, DWORD PTR [esp + 4]
+        cmp eax, 3
+        jae norm_custom_set_idx
         push ebp
         mov ebp, esp
         mov eax, DWORD PTR [ebp + 8]
         push 0x492086
         ret
+    norm_custom_set_idx:
+        push DWORD PTR [esp + 8]
+        push eax
+        call SetNormalCustomLastPlayedNoSave_Impl
+        add esp, 8
+        ret 8
     turbo_set_idx:
         mov edx, DWORD PTR [esp + 8]
         mov eax, DWORD PTR [esp + 4]
@@ -382,28 +427,6 @@ static void __declspec(naked) hk_userSettingsSetLastPlayedIdx() {
         call SetTurboLastPlayedIdx_Impl
         add esp, 8
         ret 8
-    }
-}
-
-static void __declspec(naked) hk_modeSelectGetLastPlayedType() {
-    // At 0x4b8c37: eax = ScreenMgr*, replaces `mov edi, DWORD PTR [eax + 0x2c4]` (6B)
-    __asm {
-        cmp BYTE PTR g_turboMode, 0
-        jne turbo_ms_type
-        mov edi, DWORD PTR [eax + 0x2c4]
-        push 0x4b8c3d
-        ret
-    turbo_ms_type:
-        push eax
-        push ecx
-        push edx
-        call GetTurboLastPlayedType_Impl
-        mov edi, eax
-        pop edx
-        pop ecx
-        pop eax
-        push 0x4b8c3d
-        ret
     }
 }
 
@@ -509,6 +532,8 @@ void __cdecl EnsureTurboScoresLoaded() {
     g_turboLastPlayedIdx[0] = 0;
     g_turboLastPlayedIdx[1] = 0;
     g_turboLastPlayedIdx[2] = 0;
+    g_turboLastCustomCat.clear();
+    g_turboCustomLastIdx.clear();
 
     wchar_t iniPath[MAX_PATH]{};
     if (!GetTurboScoresPathW(iniPath, MAX_PATH, false)) return;
@@ -544,7 +569,7 @@ void __cdecl EnsureTurboScoresLoaded() {
         pos = 3;
     }
 
-    enum Section { SEC_NONE = 0, SEC_META, SEC_LEVELS };
+    enum Section { SEC_NONE = 0, SEC_META, SEC_LEVELS, SEC_CUSTOM_LAST };
     Section sec = SEC_NONE;
 
     while (pos < data.size()) {
@@ -565,6 +590,7 @@ void __cdecl EnsureTurboScoresLoaded() {
                 TrimSpan(secP, secE);
                 if (EqIc(secP, secE, "meta")) sec = SEC_META;
                 else if (EqIc(secP, secE, "levels")) sec = SEC_LEVELS;
+                else if (EqIc(secP, secE, "custom_last_idx")) sec = SEC_CUSTOM_LAST;
                 else sec = SEC_NONE;
             }
             continue;
@@ -581,12 +607,21 @@ void __cdecl EnsureTurboScoresLoaded() {
         TrimSpan(vP, vE);
 
         if (sec == SEC_META) {
+            if (EqIc(kP, kE, "last_custom_cat")) {
+                g_turboLastCustomCat = ToLowerTurboAscii(std::string(vP, static_cast<size_t>(vE - vP)));
+                continue;
+            }
             int32_t iv = 0;
             if (!ParseInt32Span(vP, vE, &iv)) continue;
             if (EqIc(kP, kE, "last_type")) g_turboLastPlayedType = std::clamp(iv, 0, 2);
             else if (EqIc(kP, kE, "last_idx_0")) g_turboLastPlayedIdx[0] = (iv >= 0) ? iv : 0;
             else if (EqIc(kP, kE, "last_idx_1")) g_turboLastPlayedIdx[1] = (iv >= 0) ? iv : 0;
             else if (EqIc(kP, kE, "last_idx_2")) g_turboLastPlayedIdx[2] = (iv >= 0) ? iv : 0;
+        } else if (sec == SEC_CUSTOM_LAST) {
+            int32_t iv = 0;
+            if (kP < kE && ParseInt32Span(vP, vE, &iv)) {
+                g_turboCustomLastIdx[ToLowerTurboAscii(std::string(kP, static_cast<size_t>(kE - kP)))] = (iv >= 0) ? iv : 0;
+            }
         } else if (sec == SEC_LEVELS) {
             int32_t levelId = 0;
             TurboLevelSaveInfo info{};
@@ -610,13 +645,34 @@ void __cdecl SaveTurboScores() {
     char buf[128]{};
     std::snprintf(
         buf, sizeof(buf),
-        "schema_version = 1\r\nlast_type = %d\r\nlast_idx_0 = %d\r\nlast_idx_1 = %d\r\nlast_idx_2 = %d\r\n\r\n[levels]\r\n",
+        "schema_version = 1\r\nlast_type = %d\r\nlast_idx_0 = %d\r\nlast_idx_1 = %d\r\nlast_idx_2 = %d\r\n",
         std::clamp(g_turboLastPlayedType, 0, 2),
         g_turboLastPlayedIdx[0],
         g_turboLastPlayedIdx[1],
         g_turboLastPlayedIdx[2]
     );
     out += buf;
+    out += "last_custom_cat = ";
+    out += g_turboLastCustomCat;
+    out += "\r\n";
+
+    if (!g_turboCustomLastIdx.empty()) {
+        std::vector<std::pair<std::string, int32_t>> customIdxList(
+            g_turboCustomLastIdx.begin(), g_turboCustomLastIdx.end()
+        );
+        std::sort(customIdxList.begin(), customIdxList.end(), [](const auto& a, const auto& b) {
+            return a.first < b.first;
+        });
+        out += "\r\n[custom_last_idx]\r\n";
+        for (const auto& kv : customIdxList) {
+            std::snprintf(buf, sizeof(buf), "%d", kv.second);
+            out += kv.first;
+            out += " = ";
+            out += buf;
+            out += "\r\n";
+        }
+    }
+    out += "\r\n[levels]\r\n";
 
     std::vector<int32_t> ids;
     ids.reserve(g_turboScores.size());
@@ -692,14 +748,33 @@ void __cdecl ResetTurboScores() {
     g_turboLastPlayedIdx[0] = 0;
     g_turboLastPlayedIdx[1] = 0;
     g_turboLastPlayedIdx[2] = 0;
+    g_turboLastCustomCat.clear();
+    g_turboCustomLastIdx.clear();
+    SaveTurboScores();
+}
+
+void __cdecl OnTurboCustomLevelStart(int32_t levelType, int32_t levelIdx) {
+    EnsureTurboScoresLoaded();
+    if (IsGraphicsPreviewActive()) return;
+    if (!IsCustomLevelType(levelType)) return;
+    std::string key = ToLowerTurboAscii(GetCustomCategoryNameUtf8(levelType));
+    if (key.empty()) return;
+    g_turboLastCustomCat = key;
+    g_turboCustomLastIdx[key] = (levelIdx >= 0) ? levelIdx : 0;
     SaveTurboScores();
 }
 
 int32_t __cdecl GetEffectiveLastPlayedType() {
     if (g_turboMode != 0) {
         EnsureTurboScoresLoaded();
+        if (!g_turboLastCustomCat.empty()) {
+            int32_t ct = FindCustomCategoryTypeByNameUtf8(g_turboLastCustomCat);
+            if (ct >= 3) return ct;
+        }
         return std::clamp(g_turboLastPlayedType, 0, 2);
     }
+    int32_t normCustom = GetNormalCustomLastPlayedType();
+    if (normCustom >= 3) return normCustom;
     uint8_t* sm = GetScreenMgr();
     return sm ? std::clamp(*reinterpret_cast<const int32_t*>(sm + 0x2c4), 0, 2) : 0;
 }
@@ -737,11 +812,7 @@ void RegisterTurboMode() {
     static const uint8_t exSetLastIdx[6] = {0x55, 0x8b, 0xec, 0x8b, 0x45, 0x08};
     RegRelJmp(0x492080, exSetLastIdx, sizeof(exSetLastIdx), sizeof(exSetLastIdx), &hk_userSettingsSetLastPlayedIdx, 0x90);
 
-    // 8. ModeSelect::activate lastPlayedLevelType (0x4b8c37)
-    static const uint8_t exMsType[6] = {0x8b, 0xb8, 0xc4, 0x02, 0x00, 0x00};
-    RegRelJmp(0x4b8c37, exMsType, sizeof(exMsType), sizeof(exMsType), &hk_modeSelectGetLastPlayedType, 0x90);
-
-    // 9. ProgressMgr::onLevelLoad tail (0x4947b6): Keep Normal lastPlayed & ttsav untouched in Turbo Mode
+    // 8. ProgressMgr::onLevelLoad tail (0x4947b6): Keep Normal lastPlayed & ttsav untouched in Turbo Mode
     static const uint8_t exOnLoad[22] = {
         0x89, 0xbe, 0xc4, 0x02, 0x00, 0x00,
         0xe8, 0xbf, 0xd8, 0xff, 0xff,

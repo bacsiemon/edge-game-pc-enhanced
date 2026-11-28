@@ -76,6 +76,7 @@ void RegisterAllPatchesOnce() {
     RegisterTurboMode();
     RegisterDisplayMode();
     RegisterMotionBlur();
+    RegisterCustomCategories();
     RegisterCategoryButtons();
 }
 

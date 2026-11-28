@@ -228,3 +228,4 @@ void RegisterTurboMode();
 void RegisterDisplayMode();
 void RegisterMotionBlur();
 void RegisterCategoryButtons();
+void RegisterCustomCategories();

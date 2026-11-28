@@ -123,28 +123,8 @@ static int HitTestMenuSlot(const uint8_t* menu, uint32_t vtbl, int pausePage, in
         return -1;
     }
 
-    if (vtbl == kVtblModeSel) {
-        if (mx < bx || mx >= bx + menuW) return -1;
-        int panelH = GetMenuPanelH();
-        const int count = GetModeSelectRowCount();
-        for (int i = 0; i < count; ++i) {
-            bool visible = (i < 1 || i > 3 || menu[0x14] != 0);
-            if (!visible) continue;
-            MenuRowRect r = GetModeSelectRowRect(i, bx, by, panelH, menuW);
-            if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) return i;
-        }
-        return -1;
-    }
-
-    if (vtbl == kVtblScoresSel) {
-        if (mx < bx || mx >= bx + menuW) return -1;
-        int panelH = GetMenuPanelH();
-        const int count = GetScoresSelectRowCount();
-        for (int i = 0; i < count; ++i) {
-            MenuRowRect r = GetScoresSelectRowRect(i, bx, by, panelH, menuW);
-            if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) return i;
-        }
-        return -1;
+    if (vtbl == kVtblModeSel || vtbl == kVtblScoresSel) {
+        return HitTestCategoryMenuSlot(menu, vtbl, mx, my);
     }
 
     if (vtbl == kVtblOptions) {
@@ -262,18 +242,8 @@ static void DrawHoveredSlotBorder(const uint8_t* menu, uint32_t vtbl, int pauseP
         if (sel < 6) {
             Game_DrawRainbowRectBorder(frame, bx + 2, by + 0x51 + sel * 0x32, menuW - 4, 0x32, 2, 255);
         }
-    } else if (vtbl == kVtblModeSel) {
-        if (sel < GetModeSelectRowCount() && (sel < 1 || sel > 3 || menu[0x14] != 0)) {
-            int panelH = GetMenuPanelH();
-            MenuRowRect r = GetModeSelectRowRect(sel, bx, by, panelH, menuW);
-            Game_DrawRainbowRectBorder(frame, r.x, r.y, r.w, r.h, 2, 255);
-        }
-    } else if (vtbl == kVtblScoresSel) {
-        if (sel < GetScoresSelectRowCount()) {
-            int panelH = GetMenuPanelH();
-            MenuRowRect r = GetScoresSelectRowRect(sel, bx, by, panelH, menuW);
-            Game_DrawRainbowRectBorder(frame, r.x, r.y, r.w, r.h, 2, 255);
-        }
+    } else if (vtbl == kVtblModeSel || vtbl == kVtblScoresSel) {
+        DrawHoveredCategoryMenuBorder(menu, vtbl, sel, frame);
     } else if (vtbl == kVtblConfirmExit) {
         if (sel == 0) {
             Game_DrawRainbowRectBorder(frame, bx + 0x24, by + 0x2e, 0x76, 0x3f, 2, 255);
@@ -428,7 +398,10 @@ static void __cdecl MenuSubUpdate_Impl(uint8_t* submenu, float dt) {
             g_hover.lsPrevPlayedTile = -1;
         }
         bool inOptsInit = (vtbl == kVtblOptions) || (vtbl == kVtblPause && pausePage == 1);
-        g_hover.optPrevScrollRev = inOptsInit ? GetOptionsScrollRevision(vtbl == kVtblPause && pausePage == 1) : 0u;
+        bool inCatInit  = (vtbl == kVtblModeSel) || (vtbl == kVtblScoresSel);
+        g_hover.optPrevScrollRev = inOptsInit
+            ? GetOptionsScrollRevision(vtbl == kVtblPause && pausePage == 1)
+            : (inCatInit ? GetCategoryButtonsScrollRevision(vtbl) : 0u);
         if (g_hover.lastInputMode == HoverInputMode::Mouse) {
             g_hover.needsInitialSync = true;
             g_hover.slotVisible = false;
@@ -443,6 +416,7 @@ static void __cdecl MenuSubUpdate_Impl(uint8_t* submenu, float dt) {
         bool ready = IsStandardSlotMenuReady(submenu, vtbl, pausePage);
         bool inOpts = (vtbl == kVtblOptions) || (vtbl == kVtblPause && pausePage == 1);
         bool inPauseOpts = (vtbl == kVtblPause && pausePage == 1);
+        bool inCatScroll = (vtbl == kVtblModeSel || vtbl == kVtblScoresSel);
 
         if (inOpts && IsOptionsSliderDragging(inPauseOpts)) {
             g_hover.slotVisible = true;
@@ -453,7 +427,8 @@ static void __cdecl MenuSubUpdate_Impl(uint8_t* submenu, float dt) {
             return;
         }
 
-        if (inOpts && IsOptionsScrollbarDragging(inPauseOpts)) {
+        if ((inOpts && IsOptionsScrollbarDragging(inPauseOpts)) ||
+            (inCatScroll && IsCategoryButtonsScrollbarDragging(vtbl))) {
             g_hover.prevScrollbarDrag = true;
             g_hover.slotVisible = false;
             g_hover.slotPressed = false;
@@ -506,8 +481,10 @@ static void __cdecl MenuSubUpdate_Impl(uint8_t* submenu, float dt) {
                 return;
             }
 
-            uint32_t curOptScrollRev = inOpts ? GetOptionsScrollRevision(inPauseOpts) : 0u;
-            bool optScrollChanged = inOpts && (curOptScrollRev != g_hover.optPrevScrollRev);
+            uint32_t curOptScrollRev = inOpts
+                ? GetOptionsScrollRevision(inPauseOpts)
+                : (inCatScroll ? GetCategoryButtonsScrollRevision(vtbl) : 0u);
+            bool optScrollChanged = (inOpts || inCatScroll) && (curOptScrollRev != g_hover.optPrevScrollRev);
             g_hover.optPrevScrollRev = curOptScrollRev;
 
             if (sm[0xc8] != 0) {

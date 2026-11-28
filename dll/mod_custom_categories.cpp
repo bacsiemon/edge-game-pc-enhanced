@@ -714,6 +714,21 @@ static EdgeLevelInfo* __cdecl GetCustomEntry_Impl(int32_t levelType, int32_t idx
     return cat->levels[static_cast<size_t>(idx)].get();
 }
 
+static void __cdecl AppendCustomLevelIdsToSet_Impl(void* idSet) {
+    if (idSet == nullptr) return;
+    using SetInsertFn = void*(__thiscall*)(void*, void*, const int32_t*, uint8_t);
+    auto setInsert = reinterpret_cast<SetInsertFn>(0x4a50b0);
+    uint32_t dummyPair[2] = {};
+    for (const auto& cat : g_customCategories) {
+        for (const auto& lv : cat.levels) {
+            if (lv && lv->levelId > 0) {
+                int32_t lid = lv->levelId;
+                setInsert(idSet, dummyPair, &lid, 0);
+            }
+        }
+    }
+}
+
 static uint8_t __cdecl CustomHasAllPrisms_Impl(int32_t levelType) {
     const auto* cat = GetCustomCategoryPtr(levelType);
     uint8_t* sm = GetScreenMgr();
@@ -801,6 +816,10 @@ static void __cdecl RecordCustomLevelCompletion_Impl(
     int32_t levelId = cat->levels[static_cast<size_t>(levelIdx)]->levelId;
     auto getSaveMut = reinterpret_cast<uint8_t*(__thiscall*)(void*, int32_t)>(0x4920a0);
     uint8_t* saveInfo = getSaveMut(sm + 0x298, levelId);
+    if (saveInfo == nullptr && g_turboMode == 0) {
+        auto mapOpBracket = reinterpret_cast<uint8_t*(__thiscall*)(void*, const int32_t*)>(0x494190);
+        saveInfo = mapOpBracket(sm + 0x298 + 0x4, &levelId);
+    }
     if (saveInfo == nullptr) return;
 
     bool dirty = false;
@@ -1097,6 +1116,22 @@ static void __declspec(naked) hk_levelListGetEntry() {
         mov ebp, esp
         mov eax, DWORD PTR [ebp + 8]
         mov edx, 0x4a4626
+        jmp edx
+    }
+}
+
+static void __declspec(naked) hk_levelListGetAllIds() {
+    // At 0x4a48c7: edi = out std::set<int32_t>*.
+    // Original 5 bytes (8b c7 5f 5e 5b): mov eax, edi; pop edi; pop esi; pop ebx; falls through to 0x4a48cc.
+    __asm {
+        push edi
+        call AppendCustomLevelIdsToSet_Impl
+        add esp, 4
+        mov eax, edi
+        pop edi
+        pop esi
+        pop ebx
+        mov edx, 0x4a48cc
         jmp edx
     }
 }
@@ -1912,6 +1947,9 @@ void RegisterCustomCategories() {
 
     static const uint8_t exLlEnt[6] = {0x55, 0x8b, 0xec, 0x8b, 0x45, 0x08};
     RegRelJmp(0x4a4620, exLlEnt, sizeof(exLlEnt), sizeof(exLlEnt), &hk_levelListGetEntry, 0x90);
+
+    static const uint8_t exLlAllIds[5] = {0x8b, 0xc7, 0x5f, 0x5e, 0x5b};
+    RegRelJmp(0x4a48c7, exLlAllIds, sizeof(exLlAllIds), sizeof(exLlAllIds), &hk_levelListGetAllIds, 0x90);
 
     // 3. ProgressMgr queries & completion (0x494330, 0x4943d0, 0x494450, 0x4944d0, 0x494560, 0x494780, 0x494990, 0x494a50, 0x495150)
     static const uint8_t exPmHap[7] = {0x55, 0x8b, 0xec, 0x83, 0xec, 0x08, 0x57};

@@ -56,7 +56,7 @@ struct CustomThemeSettings {
     uint8_t terrain;          // 0=pc, 1=mobile, 2=java
     uint8_t wallGradient;     // 0=pc/java (4-tile), 1=mobile (full-level)
     uint8_t planets;          // 0=pc, 1=mobile, 2=java
-    uint8_t stars;            // 0=pc/mobile, 1=java
+    uint8_t stars;            // 0=pc, 1=mobile/java
     uint8_t playerCube;       // 0=pc, 1=mobile, 2=java
     uint8_t darkCube;         // 0=pc, 1=mobile, 2=java
     uint8_t cubeDistortion;   // 0=off, 1=on
@@ -81,6 +81,7 @@ CustomThemeSettings MakePresetThemeSettings(uint8_t preset);
 CustomThemeSettings ClampCustomThemeSettings(CustomThemeSettings s);
 CustomThemeSettings GetEffectiveTheme();
 void SyncEffectiveThemeGlobals();
+void __cdecl RenderThemedSkybox(const uint8_t* renderer, void (__cdecl* origRender)(const uint8_t*));
 extern uint8_t g_timerMode;   // 0=off, 1=level, 2=rank, 3=both
 extern float   g_timerSize;   // 0.25..2.0 (presets: 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2)
 extern uint8_t g_timerPos;    // 0=TL, 1=TR, 2=BL, 3=BR

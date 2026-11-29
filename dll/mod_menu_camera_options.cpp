@@ -481,7 +481,7 @@ EDGE_STATIC_WSTR(g_wstrThemeWallGrad,  "wall gradient");
 EDGE_STATIC_WSTR(g_wstrThemePcJava,    "pc/java");
 EDGE_STATIC_WSTR(g_wstrThemePlanets,   "planets");
 EDGE_STATIC_WSTR(g_wstrThemeStars,     "stars");
-EDGE_STATIC_WSTR(g_wstrThemePcMobile,  "pc/mobile");
+EDGE_STATIC_WSTR(g_wstrThemeMobileJava,"mobile/java");
 EDGE_STATIC_WSTR(g_wstrThemePlayerCube,"player cube");
 EDGE_STATIC_WSTR(g_wstrThemeDarkCube,  "dark cube");
 EDGE_STATIC_WSTR(g_wstrThemePrisms,    "prisms");
@@ -4112,7 +4112,7 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
     case OPT_THEME_WALL_GRADIENT:
         return g_customTheme.wallGradient ? &g_wstrMobile : &g_wstrThemePcJava;
     case OPT_THEME_STARS:
-        return g_customTheme.stars ? &g_wstrJava : &g_wstrThemePcMobile;
+        return g_customTheme.stars ? &g_wstrThemeMobileJava : &g_wstrPc;
     case OPT_CUBE_DISTORTION:
         Game_GetLocalizedWString(tmp, g_customTheme.cubeDistortion ? 0xb : 0xc);
         *outFreeHeap = true;
@@ -6523,14 +6523,14 @@ static void __cdecl SkyboxProjWrap_Impl(const uint8_t* renderer, void (__cdecl* 
     }
     uint8_t* cam = *reinterpret_cast<uint8_t* const*>(renderer + 0x48);
     if (cam == nullptr || *reinterpret_cast<uint32_t*>(cam + 0x2b0) != 1) {
-        origRender(renderer);
+        RenderThemedSkybox(renderer, origRender);
         return;
     }
     float fovy = *reinterpret_cast<float*>(cam + 0x1c0);
     float zn   = *reinterpret_cast<float*>(cam + 0x1c4);
     float zf   = *reinterpret_cast<float*>(cam + 0x1c8);
     if (fovy >= kRad22 && zn <= 500.0f && zf >= 2000.0f) {
-        origRender(renderer);
+        RenderThemedSkybox(renderer, origRender);
         return;
     }
 
@@ -6546,7 +6546,7 @@ static void __cdecl SkyboxProjWrap_Impl(const uint8_t* renderer, void (__cdecl* 
     *reinterpret_cast<float*>(cam + 0x310) = 8000.0f;
     *reinterpret_cast<float*>(cam + 0x314) = 100.0f;
 
-    origRender(renderer);
+    RenderThemedSkybox(renderer, origRender);
 
     std::memcpy(cam + 0x30c, savedFrustum, 16);
     void* origProjMat = *reinterpret_cast<void**>(cam + 0x304);

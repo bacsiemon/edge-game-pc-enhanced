@@ -19,7 +19,7 @@ CustomThemeSettings MakePresetThemeSettings(uint8_t preset) {
         s.terrain          = 1;
         s.wallGradient     = 1;
         s.planets          = 1;
-        s.stars            = 0;
+        s.stars            = 1;
         s.playerCube       = 1;
         s.darkCube         = 1;
         s.cubeDistortion   = 0;
@@ -339,9 +339,11 @@ static const Rgb8 kJavaHoloSwitchColors[4] = {
     {0x78, 0xa8, 0xe8}, {0x40, 0xfc, 0x8c}, {0xfc, 0xc0, 0x60}, {0xfc, 0x88, 0xd0}
 };
 
-// Exact Java star.spr dim slate tint ([0]=themes 0..2, [1]=theme 3)
-static const Rgb8 kJavaStarColors[2] = {
-    {0x55, 0x58, 0x60}, {0x3f, 0x42, 0x4a}
+// Android (StarField::DrawStars) & Java (e.aP / a.aQ) theme-independent neutral grayscale stars (#A5A5A5 peak):
+// [0] = lit per-level flickering_star (D3DTOP_MODULATE2X 2x -> 2 * 0x52 = 0xA4 ≈ #A5A5A5)
+// [1] = unlit skybox Sub[1] stars (D3DTOP_SELECTARG1 1x -> #909090 distant starfield)
+static const Rgb8 kMobileJavaStarColors[2] = {
+    {0x52, 0x52, 0x52}, {0x90, 0x90, 0x90}
 };
 
 enum TargetTexKind : uint8_t {
@@ -383,10 +385,11 @@ static IDirect3DTexture9* g_javaMovingPlatTex[4] = {};
 static IDirect3DTexture9* g_javaBumperTex[4] = {};
 static IDirect3DTexture9* g_platEdgeTex[2][4] = {};
 static IDirect3DTexture9* g_holoSwitchTex[3] = {};
-static IDirect3DTexture9* g_javaStarTex[2] = {};
+static IDirect3DTexture9* g_mobileJavaStarTex[2] = {};
 static IDirect3DTexture9* g_mobileFallingTex[4][16] = {};
 static void*              g_pcLevelWallSp[4][2] = {};
 static void*              g_pcPlanetSp[4][2] = {};
+static bool               g_inSkyboxStarRender = false;
 enum WallDrawTarget : uint8_t {
     WALL_TARGET_TERRAIN     = 0,
     WALL_TARGET_MOVING_PLAT = 1,
@@ -523,7 +526,7 @@ static IDirect3DTexture9* CreateHorizontalCycleTexture(
     return tex;
 }
 
-static IDirect3DTexture9* CreateJavaTintedStarTexture(
+static IDirect3DTexture9* CreateTintedStarTexture(
     IDirect3DDevice9* dev, IDirect3DTexture9* srcTex, Rgb8 tint
 ) {
     if (dev == nullptr || srcTex == nullptr) return nullptr;
@@ -745,9 +748,9 @@ static void ReleaseCachedTexturesOnDeviceChange(IDirect3DDevice9* d3dDev) {
         }
     }
     for (int i = 0; i < 2; ++i) {
-        if (g_javaStarTex[i] != nullptr) {
-            g_javaStarTex[i]->Release();
-            g_javaStarTex[i] = nullptr;
+        if (g_mobileJavaStarTex[i] != nullptr) {
+            g_mobileJavaStarTex[i]->Release();
+            g_mobileJavaStarTex[i] = nullptr;
         }
     }
     g_cachedDev = d3dDev;
@@ -764,8 +767,8 @@ static void* __cdecl ResolveD3DTextureForApply(const uint8_t* texObj, IDirect3DD
     uint8_t* lvl = GetLevel();
     bool isHolo = (g_inHoloSwitchRender && hash0 == kRainbowCubeHash);
     bool isPlatEdge = (g_inMovingPlatEdgeRender && hash0 == kRainbowCubeHash);
-    bool isJavaStar = (eff.stars != 0u && hash0 == kFlickeringStarHash && lvl != nullptr);
-    bool isCustom = isPlatEdge || isHolo || isJavaStar;
+    bool isMobileJavaStar = (eff.stars != 0u && hash0 == kFlickeringStarHash && lvl != nullptr);
+    bool isCustom = isPlatEdge || isHolo || isMobileJavaStar;
 
     int slot = -1;
     if (!isCustom) {
@@ -806,15 +809,14 @@ static void* __cdecl ResolveD3DTextureForApply(const uint8_t* texObj, IDirect3DD
             }
         }
         return g_holoSwitchTex[mode] != nullptr ? static_cast<void*>(g_holoSwitchTex[mode]) : defaultTex;
-    } else if (isJavaStar) {
-        uint8_t themeIdx = lvl[0x6c] & 3u;
-        int idx = (themeIdx == 3u) ? 1 : 0;
-        if (g_javaStarTex[idx] == nullptr) {
-            g_javaStarTex[idx] = CreateJavaTintedStarTexture(
-                d3dDev, reinterpret_cast<IDirect3DTexture9*>(defaultTex), kJavaStarColors[idx]
+    } else if (isMobileJavaStar) {
+        int idx = g_inSkyboxStarRender ? 1 : 0;
+        if (g_mobileJavaStarTex[idx] == nullptr) {
+            g_mobileJavaStarTex[idx] = CreateTintedStarTexture(
+                d3dDev, reinterpret_cast<IDirect3DTexture9*>(defaultTex), kMobileJavaStarColors[idx]
             );
         }
-        return g_javaStarTex[idx] != nullptr ? static_cast<void*>(g_javaStarTex[idx]) : defaultTex;
+        return g_mobileJavaStarTex[idx] != nullptr ? static_cast<void*>(g_mobileJavaStarTex[idx]) : defaultTex;
     }
 
     bool remapPreviewTerrainWall = IsGraphicsPreviewActive()
@@ -3413,6 +3415,113 @@ uint32_t __fastcall RenderPlayerCubeWithColorTheme(void* cube) {
         ret = reinterpret_cast<OrigFn>(0x48c630)(cube);
     }
     return ret;
+}
+
+static bool SubMeshBindsFlickeringStar(const uint8_t* sm) {
+    if (sm == nullptr) return false;
+    const uint8_t* mat = *reinterpret_cast<const uint8_t* const*>(sm + 0x04);
+    if (mat == nullptr) return false;
+    uint8_t* const* texBegin = *reinterpret_cast<uint8_t* const* const*>(mat + 0x0c);
+    uint8_t* const* texEnd   = *reinterpret_cast<uint8_t* const* const*>(mat + 0x10);
+    if (texBegin == nullptr || texBegin >= texEnd || texBegin[0] == nullptr) return false;
+    const uint8_t* tex = texBegin[0];
+    return (*reinterpret_cast<const uint32_t*>(tex + 0x08) == kTexturesFolderHash)
+        && (*reinterpret_cast<const uint32_t*>(tex + 0x04) == kFlickeringStarHash);
+}
+
+struct SkyboxSavedMesh {
+    uint8_t*  meshObj;
+    uint8_t*  origSmBegin;
+    uint32_t* stageColorOpPtr;
+    uint32_t  origColorOp;
+};
+
+static void CollectSkyboxMeshes(const uint8_t* nodePtr, SkyboxSavedMesh* out, int* count, int maxCount) {
+    if (nodePtr == nullptr || out == nullptr || count == nullptr || *count >= maxCount) return;
+    const uint8_t* node = *reinterpret_cast<const uint8_t* const*>(nodePtr);
+    while (node != nullptr && *count < maxCount) {
+        using GetMeshFn = uint8_t*(__thiscall*)(const void*);
+        uint8_t* meshObj = (*reinterpret_cast<GetMeshFn* const*>(node))[1](node);
+        if (meshObj != nullptr) {
+            uint8_t* smBegin = *reinterpret_cast<uint8_t**>(meshObj + 0x1d0);
+            uint8_t* smEnd   = *reinterpret_cast<uint8_t**>(meshObj + 0x1d4);
+            if (smBegin != nullptr && smEnd == smBegin + 2u * 0xa8u
+                && SubMeshBindsFlickeringStar(smBegin)
+                && SubMeshBindsFlickeringStar(smBegin + 0xa8u)) {
+                SkyboxSavedMesh saved{};
+                saved.meshObj = meshObj;
+                saved.origSmBegin = smBegin;
+                uint8_t* sub1 = smBegin + 0xa8u;
+                uint8_t* mat = *reinterpret_cast<uint8_t**>(sub1 + 0x04);
+                if (mat != nullptr) {
+                    uint8_t* stages    = *reinterpret_cast<uint8_t**>(mat + 0x1c);
+                    uint8_t* stagesEnd = *reinterpret_cast<uint8_t**>(mat + 0x20);
+                    if (stages != nullptr && stagesEnd >= stages + 0x10u) {
+                        saved.stageColorOpPtr = reinterpret_cast<uint32_t*>(stages + 0x08);
+                        saved.origColorOp = *saved.stageColorOpPtr;
+                    }
+                }
+                out[*count] = saved;
+                (*count)++;
+            }
+        }
+        CollectSkyboxMeshes(node + 0xec, out, count, maxCount);
+        node = *reinterpret_cast<const uint8_t* const*>(node + 0xf4);
+    }
+}
+
+void __cdecl RenderThemedSkybox(const uint8_t* renderer, void (__cdecl* origRender)(const uint8_t*)) {
+    if (origRender == nullptr) return;
+    if (renderer == nullptr) {
+        origRender(renderer);
+        return;
+    }
+    const CustomThemeSettings eff = GetEffectiveTheme();
+    if (eff.stars == 0u) {
+        origRender(renderer);
+        return;
+    }
+
+    const uint8_t* skyModel = *reinterpret_cast<const uint8_t* const*>(renderer + 0x58);
+    if (skyModel == nullptr) {
+        origRender(renderer);
+        return;
+    }
+
+    SkyboxSavedMesh saved[4]{};
+    int savedCount = 0;
+    CollectSkyboxMeshes(skyModel, saved, &savedCount, 4);
+
+    for (int i = 0; i < savedCount; ++i) {
+        *reinterpret_cast<uint8_t**>(saved[i].meshObj + 0x1d0) = saved[i].origSmBegin + 0xa8u;
+        if (saved[i].stageColorOpPtr != nullptr) {
+            *saved[i].stageColorOpPtr = 2u; // D3DTOP_SELECTARG1 (texture only, ignores Sub[1] dark/black vertex colors)
+        }
+    }
+
+    IDirect3DDevice9* d3dDev = *reinterpret_cast<IDirect3DDevice9* const*>(renderer + 0xcc);
+    DWORD savedColorArg1 = D3DTA_TEXTURE;
+    bool hasColorArg1 = false;
+    if (d3dDev != nullptr) {
+        hasColorArg1 = SUCCEEDED(d3dDev->GetTextureStageState(0, D3DTSS_COLORARG1, &savedColorArg1));
+        d3dDev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    }
+
+    g_inSkyboxStarRender = true;
+    OnColorThemeChanged();
+    origRender(renderer);
+    g_inSkyboxStarRender = false;
+    OnColorThemeChanged();
+
+    if (d3dDev != nullptr && hasColorArg1) {
+        d3dDev->SetTextureStageState(0, D3DTSS_COLORARG1, savedColorArg1);
+    }
+    for (int i = 0; i < savedCount; ++i) {
+        if (saved[i].stageColorOpPtr != nullptr) {
+            *saved[i].stageColorOpPtr = saved[i].origColorOp;
+        }
+        *reinterpret_cast<uint8_t**>(saved[i].meshObj + 0x1d0) = saved[i].origSmBegin;
+    }
 }
 
 } // namespace edgemod

@@ -531,13 +531,23 @@ static std::vector<size_t> ResolveCategoryOrder(const std::vector<PlacementItem>
     return result;
 }
 
+static bool IsXmlSpace(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+static bool HasXmlExtensionW(const wchar_t* fileName) {
+    if (fileName == nullptr) return false;
+    size_t len = std::wcslen(fileName);
+    return len >= 4 && _wcsicmp(fileName + len - 4, L".xml") == 0;
+}
+
 static bool IsTagPrefix(const std::string& lowerXml, size_t pos, const char* tag) {
     size_t len = std::strlen(tag);
     if (pos + len > lowerXml.size()) return false;
     if (lowerXml.compare(pos, len, tag) != 0) return false;
     if (pos + len == lowerXml.size()) return true;
     char next = lowerXml[pos + len];
-    return next == ' ' || next == '\t' || next == '\r' || next == '\n' || next == '>' || next == '/';
+    return IsXmlSpace(next) || next == '>' || next == '/';
 }
 
 static size_t FindTagCloseQuoteAware(const std::string& s, size_t start) {
@@ -552,6 +562,89 @@ static size_t FindTagCloseQuoteAware(const std::string& s, size_t start) {
         }
     }
     return std::string::npos;
+}
+
+static bool ExtractLevelsRootBody(
+    const std::string& rawXml,
+    std::string* outBody,
+    std::string* outLowerBody
+) {
+    outBody->clear();
+    outLowerBody->clear();
+    if (rawXml.empty()) return false;
+
+    std::string xml = StripXmlComments(rawXml);
+    std::string lowerXml = ToLowerAscii(xml);
+
+    size_t pos = 0;
+    const size_t n = xml.size();
+    while (pos < n) {
+        while (pos < n && IsXmlSpace(xml[pos])) ++pos;
+        if (pos >= n) return false;
+
+        if (xml.compare(pos, 2, "<?") == 0) {
+            size_t piEnd = xml.find("?>", pos + 2);
+            if (piEnd == std::string::npos) return false;
+            pos = piEnd + 2;
+            continue;
+        }
+
+        if (xml.compare(pos, 2, "<!") == 0) {
+            char quote = '\0';
+            int bracketDepth = 0;
+            size_t i = pos + 2;
+            bool closed = false;
+            for (; i < n; ++i) {
+                char c = xml[i];
+                if (quote != '\0') {
+                    if (c == quote) quote = '\0';
+                } else {
+                    if (c == '"' || c == '\'') quote = c;
+                    else if (c == '[') ++bracketDepth;
+                    else if (c == ']' && bracketDepth > 0) --bracketDepth;
+                    else if (c == '>' && bracketDepth == 0) {
+                        pos = i + 1;
+                        closed = true;
+                        break;
+                    }
+                }
+            }
+            if (!closed) return false;
+            continue;
+        }
+
+        break;
+    }
+
+    if (pos >= n || !IsTagPrefix(lowerXml, pos, "<levels")) return false;
+    size_t openEnd = FindTagCloseQuoteAware(xml, pos + 7);
+    if (openEnd == std::string::npos) return false;
+
+    for (size_t k = openEnd; k > pos + 7; --k) {
+        char c = xml[k - 1];
+        if (IsXmlSpace(c)) continue;
+        if (c == '/') return false;
+        break;
+    }
+
+    size_t closeStart = std::string::npos;
+    size_t searchEnd = n;
+    while (searchEnd > openEnd + 1) {
+        size_t cand = lowerXml.rfind("</levels", searchEnd - 1);
+        if (cand == std::string::npos || cand <= openEnd) break;
+        size_t j = cand + 8;
+        while (j < n && IsXmlSpace(xml[j])) ++j;
+        if (j < n && xml[j] == '>') {
+            closeStart = cand;
+            break;
+        }
+        searchEnd = cand;
+    }
+    if (closeStart == std::string::npos || closeStart <= openEnd) return false;
+
+    *outBody = xml.substr(openEnd + 1, closeStart - (openEnd + 1));
+    *outLowerBody = lowerXml.substr(openEnd + 1, closeStart - (openEnd + 1));
+    return true;
 }
 
 static bool ParseLevelTagIntoRaw(
@@ -595,12 +688,12 @@ static bool ParseLevelTagIntoRaw(
 }
 
 static void ParseCustomCategoriesFromXmlText(
-    const std::string& rawXml,
+    const std::string& xml,
+    const std::string& lowerXml,
     std::vector<RawXmlCategory>* outCats,
     uint32_t* nextPlacementSeq
 ) {
-    std::string xml = StripXmlComments(rawXml);
-    std::string lowerXml = ToLowerAscii(xml);
+    if (xml.empty()) return;
 
     size_t pos = 0;
     while (pos < xml.size()) {
@@ -692,13 +785,12 @@ static void ParseCustomCategoriesFromXmlText(
 }
 
 static void ParseVanillaCategoriesFromXmlText(
-    const std::string& rawXml,
+    const std::string& xml,
+    const std::string& lowerXml,
     RawVanillaCategory outVanilla[3],
     uint32_t* nextPlacementSeq
 ) {
-    if (rawXml.empty()) return;
-    std::string xml = StripXmlComments(rawXml);
-    std::string lowerXml = ToLowerAscii(xml);
+    if (xml.empty()) return;
 
     static const char* const kOpenTags[3]  = {"<standard", "<extended", "<bonus"};
     static const char* const kCloseTags[3] = {"</standard>", "</extended>", "</bonus>"};
@@ -864,6 +956,32 @@ static void SaveCustomIdsToIni() {
     WriteWholeFileAtomicW(iniPath, out);
 }
 
+static void CollectSortedXmlFilesInDir(
+    const std::wstring& dirPath,
+    const wchar_t* skipFileName,
+    std::vector<std::wstring>* outFullPaths
+) {
+    std::vector<std::wstring> fileNames;
+    WIN32_FIND_DATAW fd{};
+    std::wstring pattern = dirPath + L"\\*.xml";
+    HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        do {
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+            if (!HasXmlExtensionW(fd.cFileName)) continue;
+            if (skipFileName != nullptr && _wcsicmp(fd.cFileName, skipFileName) == 0) continue;
+            fileNames.emplace_back(fd.cFileName);
+        } while (FindNextFileW(hFind, &fd));
+        FindClose(hFind);
+    }
+    std::sort(fileNames.begin(), fileNames.end(), [](const std::wstring& a, const std::wstring& b) {
+        return _wcsicmp(a.c_str(), b.c_str()) < 0;
+    });
+    for (const auto& fn : fileNames) {
+        outFullPaths->push_back(dirPath + L"\\" + fn);
+    }
+}
+
 static void LoadCustomCategoriesFromDisk(uint8_t* levelList) {
     g_customCategories.clear();
     for (int t = 0; t < 3; ++t) {
@@ -878,38 +996,29 @@ static void LoadCustomCategoriesFromDisk(uint8_t* levelList) {
     EnsureCustomIdsLoaded();
 
     std::wstring exeDir = GetExeDirW();
+    std::wstring levelsDir = exeDir + L"\\levels";
     std::vector<RawXmlCategory> rawCats;
     RawVanillaCategory rawVanilla[3]{};
     uint32_t nextPlacementSeq = 0;
 
     auto tryParseXmlFile = [&](const std::wstring& path) {
         std::string xmlUtf8;
-        if (ReadXmlFileToUtf8(path, &xmlUtf8)) {
-            ParseVanillaCategoriesFromXmlText(xmlUtf8, rawVanilla, &nextPlacementSeq);
-            ParseCustomCategoriesFromXmlText(xmlUtf8, &rawCats, &nextPlacementSeq);
+        std::string levelsBody;
+        std::string lowerLevelsBody;
+        if (ReadXmlFileToUtf8(path, &xmlUtf8) &&
+            ExtractLevelsRootBody(xmlUtf8, &levelsBody, &lowerLevelsBody)) {
+            ParseVanillaCategoriesFromXmlText(levelsBody, lowerLevelsBody, rawVanilla, &nextPlacementSeq);
+            ParseCustomCategoriesFromXmlText(levelsBody, lowerLevelsBody, &rawCats, &nextPlacementSeq);
         }
     };
 
-    tryParseXmlFile(exeDir + L"\\levels\\mapping.xml");
-    tryParseXmlFile(exeDir + L"\\levels\\mapping_customlevels.xml");
+    tryParseXmlFile(levelsDir + L"\\mapping.xml");
 
-    std::vector<std::wstring> extraFiles;
-    WIN32_FIND_DATAW fd{};
-    std::wstring customPattern = exeDir + L"\\levels\\custom\\*.xml";
-    HANDLE hFind = FindFirstFileW(customPattern.c_str(), &fd);
-    if (hFind != INVALID_HANDLE_VALUE) {
-        do {
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
-                extraFiles.emplace_back(fd.cFileName);
-            }
-        } while (FindNextFileW(hFind, &fd));
-        FindClose(hFind);
-    }
-    std::sort(extraFiles.begin(), extraFiles.end(), [](const std::wstring& a, const std::wstring& b) {
-        return _wcsicmp(a.c_str(), b.c_str()) < 0;
-    });
-    for (const auto& fn : extraFiles) {
-        tryParseXmlFile(exeDir + L"\\levels\\custom\\" + fn);
+    std::vector<std::wstring> extraXmlFiles;
+    CollectSortedXmlFilesInDir(levelsDir, L"mapping.xml", &extraXmlFiles);
+    CollectSortedXmlFilesInDir(levelsDir + L"\\custom", nullptr, &extraXmlFiles);
+    for (const auto& path : extraXmlFiles) {
+        tryParseXmlFile(path);
     }
 
     // Collect all vanilla level IDs (types 0..2) mapped to their owning filename so

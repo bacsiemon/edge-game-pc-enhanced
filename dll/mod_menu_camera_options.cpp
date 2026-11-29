@@ -710,6 +710,12 @@ struct OptScrollState {
     int      dragTrackH = 1;
     int      dragThumbH = 28;
     uint32_t revision = 0;
+    ULONGLONG clickSuppressUntil = 0; // ignore row clicks briefly after a scrollbar drag ends
+
+    void EndDrag() {
+        dragActive = false;
+        clickSuppressUntil = GetTickCount64() + 200;
+    }
 
     void Reset() {
         targetY = 0.0f;
@@ -717,6 +723,7 @@ struct OptScrollState {
         maxScroll = 0.0f;
         lastRenderSec = 0.0;
         dragActive = false;
+        clickSuppressUntil = 0;
         ++revision;
     }
 };
@@ -4679,7 +4686,7 @@ static void UpdateOptControlsPerFrame(bool inPause, int cat, int selRow, int val
                 scrollSt.targetY = frac * m.maxScroll;
                 ++scrollSt.revision;
             } else {
-                scrollSt.dragActive = false;
+                scrollSt.EndDrag();
             }
         } else if (wheelDelta != 0 && m.hasScrollbar &&
                    !(g_optUi.popupOpen && g_optUi.popupInPause == inPause) &&
@@ -4848,10 +4855,16 @@ static int HandleOptMouseHitTest(
             ++scrollSt.revision;
         }
         if (isRelease) {
-            scrollSt.dragActive = false;
+            scrollSt.EndDrag();
             g_optUi.suppressNextClickAction = true;
             return -1;
         }
+        return -1;
+    }
+
+    // Drag may already have been ended by the per-frame update before the release
+    // event arrives; swallow that click so the option under the cursor isn't activated.
+    if (!isPress && GetTickCount64() < scrollSt.clickSuppressUntil) {
         return -1;
     }
 

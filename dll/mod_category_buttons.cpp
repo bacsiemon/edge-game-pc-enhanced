@@ -25,6 +25,7 @@ struct CatScrollState {
     int            dragThumbH    = 0;
     int            dragGrabOffY  = 0;
     uint32_t       revision      = 0;
+    ULONGLONG      clickSuppressUntil = 0;
 };
 
 struct CatScrollMetrics {
@@ -404,6 +405,7 @@ static bool HandleCatScrollInput(bool isScores, uint8_t* menu, const CatScrollMe
         }
         if (isRelease || !isDown) {
             st.dragActive = false;
+            st.clickSuppressUntil = GetTickCount64() + 200;
         }
         sm[0xc5] = 0; // suppress activation while dragging scrollbar
         return true;
@@ -1367,8 +1369,16 @@ static void __cdecl RenderScoresSelectRows_Impl(
     }
 }
 
+static bool IsCatClickSuppressed(const CatScrollState& st) {
+    if (st.dragActive) return true;
+    const uint8_t* sm = GetScreenMgr();
+    if (sm != nullptr && sm[0xcb] != 0) return false; // a fresh press always re-enables clicks
+    return GetTickCount64() < st.clickSuppressUntil;
+}
+
 static int32_t __cdecl HitTestModeSelect_Impl(uint8_t* menu, const int32_t* pt) {
     if (menu == nullptr || pt == nullptr) return -1;
+    if (IsCatClickSuppressed(g_msScroll)) return -1;
     int32_t hit = HitTestCategoryMenuSlot(menu, kVtblModeSel, pt[0], pt[1]);
     if (hit >= 0) {
         int32_t& curSel = *reinterpret_cast<int32_t*>(menu + 0x10);
@@ -1383,6 +1393,7 @@ static int32_t __cdecl HitTestModeSelect_Impl(uint8_t* menu, const int32_t* pt) 
 
 static int32_t __cdecl HitTestScoresSelect_Impl(uint8_t* menu, const int32_t* pt) {
     if (menu == nullptr || pt == nullptr) return -1;
+    if (IsCatClickSuppressed(g_ssScroll)) return -1;
     int32_t hit = HitTestCategoryMenuSlot(menu, kVtblScoresSel, pt[0], pt[1]);
     if (hit >= 0) {
         int32_t& curSel = *reinterpret_cast<int32_t*>(menu + 0x10);

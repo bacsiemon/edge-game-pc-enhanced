@@ -736,6 +736,7 @@ static void __declspec(naked) hk_hideCrushedCube() {
     //   33 DB        xor ebx, ebx
     //   88 5C 90 0D  mov BYTE PTR [eax+edx*4+0xd], bl
     __asm {
+        mov edx, ebx
         push eax
         push edx
         call GetEffectiveCubeShatterStyle

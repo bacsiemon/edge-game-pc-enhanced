@@ -3248,6 +3248,50 @@ static void WriteLerpedCubeMat(
     *reinterpret_cast<uint32_t*>(mat + 0x08) |= 0x40u;
 }
 
+static void __fastcall Hook_StartLevelResetPlayerCube(
+    void* cube, void* /*edx*/, const int32_t* gridPos, uint8_t isLevelStart
+) {
+    reinterpret_cast<void(__thiscall*)(void*, const int32_t*, uint8_t)>(0x48dc30)(cube, gridPos, isLevelStart);
+
+    uint8_t* ws  = GetWorldScreen();
+    uint8_t* lvl = GetLevel();
+    if (ws == nullptr || lvl == nullptr || cube == nullptr) return;
+
+    // Pre-compute g_cubePalette (0x5f9110..0x5f914f), g_rawCubePal15, and g_javaCubeDeltaTopRight
+    // for the new level's theme without advancing g_cubePalettePhase (0x5f9104) so Tick 0 reads
+    // the real initial player cube color instead of 0x00000000 (dark cube) or a stale level color.
+    int theme = *reinterpret_cast<const int*>(lvl + 0x6c);
+    uint32_t savedPhase = *reinterpret_cast<const uint32_t*>(0x5f9104);
+    Hook_ComputeCubePalette(theme);
+    *reinterpret_cast<uint32_t*>(0x5f9104) = savedPhase;
+
+    // Seed the computed initial diffuse/ambient/emissive into all 3 LevelInterpState buffers
+    // (cubes[0] at +0x0c: +0x35 diffuse, +0x39 ambient, +0x3d emissive) and directly onto
+    // playerCube->material ([cube+0x204]: +0x3c ambient, +0x40 diffuse, +0x48 emissive, +0x08 |= 0x40)
+    // so Frame 0 and Tick 0/1 interpolation never blend from uninitialized white or black.
+    CubeMatColors initCol{};
+    ComputeCubeMaterialColors(ws, static_cast<const uint8_t*>(cube), false, 0u, &initCol);
+    if (!initCol.valid) return;
+
+    uint8_t* const* interpBufs = reinterpret_cast<uint8_t* const*>(lvl + 0xa8);
+    for (int i = 0; i < 3; ++i) {
+        uint8_t* state = interpBufs[i];
+        if (state == nullptr) continue;
+        uint8_t* cubeInterp = state + 0x0c;
+        std::memcpy(cubeInterp + 0x35, initCol.diff, 4);
+        std::memcpy(cubeInterp + 0x39, initCol.amb,  4);
+        std::memcpy(cubeInterp + 0x3d, initCol.emi,  4);
+    }
+
+    uint8_t* mat = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(cube) + 0x204);
+    if (mat != nullptr) {
+        std::memcpy(mat + 0x3c, initCol.amb,  4);
+        std::memcpy(mat + 0x40, initCol.diff, 4);
+        std::memcpy(mat + 0x48, initCol.emi,  4);
+        *reinterpret_cast<uint32_t*>(mat + 0x08) |= 0x40u;
+    }
+}
+
 } // namespace
 
 namespace edgemod {
@@ -3622,4 +3666,8 @@ void RegisterColorTheme() {
     // 23. WorldScreen::render HintGhost Cube::renderGhost (0x47b3ff, 5B)
     static const uint8_t exHintGhostRender[5] = {0xe8, 0x6c, 0x12, 0x01, 0x00};
     RegRelCall(0x47b3ff, exHintGhostRender, 5, 5, &Hook_HintGhostRender);
+
+    // 24. WorldScreen::start Cube::resetToGrid (0x47f969, 5B)
+    static const uint8_t exStartResetCube[5] = {0xe8, 0xc2, 0xe2, 0x00, 0x00};
+    RegRelCall(0x47f969, exStartResetCube, 5, 5, &Hook_StartLevelResetPlayerCube);
 }

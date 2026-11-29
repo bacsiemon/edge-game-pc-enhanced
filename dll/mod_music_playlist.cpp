@@ -1152,12 +1152,14 @@ static void __declspec(naked) hk_levelLoadMusic() {
     // At 0x476205: replaces `mov DWORD PTR [esi+0x94], eax` (6 bytes).
     // ebp+0x8 = LevelInfo* (starts with EdgeString filename at +0x0), eax = raw fileMusicId, esi+0x98 = playMusic.
     __asm {
+        push eax
         push ecx
         push edx
         call IsGraphicsPreviewLoading
         test al, al
         pop edx
         pop ecx
+        pop eax
         jz normal_load
         mov byte ptr [esi + 0x98], 0
         xor eax, eax

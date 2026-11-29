@@ -2438,7 +2438,7 @@ static void __cdecl CubeFxTrigger_Impl(uint8_t* fx, int type) {
     if (fx == nullptr) return;
     if (type == 1) {
         if (g_prismVfx == 0) return;
-        g_prismOverrideSec = (g_prismVfx == 3) ? 2.0f : ((g_prismVfx == 2) ? 1.0f : 0.0f);
+        g_prismOverrideSec = (g_prismVfx == 3) ? 1.0f : ((g_prismVfx == 2) ? 0.5f : 0.0f);
         *reinterpret_cast<float*>(fx + 0x4c) = GetBcfgFloat(*reinterpret_cast<uint32_t*>(fx + 0x44));
         int theme = GetLevelThemeIdx();
         *reinterpret_cast<float*>(fx + 0x68) = GetBcfgFloat(*reinterpret_cast<uint32_t*>(fx + 0x54 + theme * 4));
@@ -3714,7 +3714,7 @@ static void SetPrismVfxValue(int idx, int sfxId, bool save) {
     if (g_prismVfx <= 1) {
         g_prismOverrideSec = 0.0f;
     } else if (g_prismOverrideSec > 0.0f) {
-        g_prismOverrideSec = (g_prismVfx == 3) ? 2.0f : 1.0f;
+        g_prismOverrideSec = (g_prismVfx == 3) ? 1.0f : 0.5f;
     }
     uint8_t* sm = GetScreenMgr();
     if (sm != nullptr) {

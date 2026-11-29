@@ -545,6 +545,9 @@ static void __cdecl RenderLsTileBadgeDots_Impl(
     // Vanilla dot 0 is 4x4 at (tileX + 3, tileY + 3).
     // Dots sit at left (+3), center (+15), and right (+27) with an 8px gap (12px pitch),
     // fitting symmetrically inside the 30x30 inner square [tileX+2..tileX+32) with 1px side margins.
+    // Group is horizontally centered in the 30px inner square (1/2/3 dots -> x = 15 / 12 / 9).
+    const int32_t kDotPitch = 6; // 4px dot + 2px gap
+    const int32_t groupX = 2 + (30 - (4 + (dotCount - 1) * kDotPitch)) / 2;
     for (int32_t i = 0; i < dotCount; ++i) {
         float f = (static_cast<float>(frame) + g_uiAlpha) / 3.0f
                 - static_cast<float>(tileIdx >> 1)
@@ -558,7 +561,7 @@ static void __cdecl RenderLsTileBadgeDots_Impl(
             static_cast<uint8_t>(fadedRgb & 0xffu),
             0xffu
         };
-        Game_DrawQuad(tileX + 3 + i * 12, tileY + 3, 4, 4, rgba);
+        Game_DrawQuad(tileX + groupX + i * kDotPitch, tileY + 3, 4, 4, rgba);
     }
 }
 

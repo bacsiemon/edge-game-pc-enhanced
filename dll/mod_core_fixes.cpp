@@ -540,6 +540,55 @@ static void __declspec(naked) hk_applyVolOnLoad() {
     }
 }
 
+static void __fastcall DebriefRestartLevel_Hook(uint8_t* deb, void*, uint32_t /*targetState*/) {
+    if (deb != nullptr && *reinterpret_cast<int32_t*>(deb + 0x8) >= 0) {
+        return;
+    }
+    uint8_t* sm = GetScreenMgr();
+    uint8_t* ws = GetWorldScreen();
+    if (sm == nullptr || ws == nullptr) {
+        return;
+    }
+    // Stop debrief or ongoing level music immediately and cancel any active fade
+    // so level music restarts cleanly from the beginning when the restarted level begins.
+    *reinterpret_cast<float*>(sm + 0x94) = 0.0f;
+    *reinterpret_cast<float*>(sm + 0x98) = 0.0f;
+    reinterpret_cast<void(__thiscall*)(void*, int, float)>(0x481560)(sm, 0, 0.0f);
+
+    // Transition directly 0x13 (Debrief) -> 0x11 (InGame) without entering state 0x10 (LevelLoadMenu).
+    // SetStateUnloadLevel_Hook reloads the level immediately after unloadLevel(0) so ws[0x2121] == 0
+    // (Level->playMusic = 1) while skipping the level-name voice announcer (playVoice = 0).
+    reinterpret_cast<void(__thiscall*)(void*, uint32_t)>(0x481ec0)(sm, 0x11u);
+
+    // Sync ScreenMgr's tracked musicId with the freshly loaded level so unmuting before the cube lands
+    // never resumes debrief music.
+    uint8_t* lvl = GetLevel();
+    if (lvl != nullptr) {
+        *reinterpret_cast<int32_t*>(sm + 0x90) = *reinterpret_cast<int32_t*>(lvl + 0x94);
+    }
+
+    // Snap the starting camera immediately before this frame renders so there is no 1-frame flash
+    // of the zoomed-out Debrief camera.
+    if (ws[0x2120] != 0) {
+        reinterpret_cast<void(__thiscall*)(void*)>(0x47c3b0)(ws);
+    }
+}
+
+static void __fastcall SetStateUnloadLevel_Hook(uint8_t* ws, void*, uint8_t isRestart) {
+    reinterpret_cast<void(__thiscall*)(void*, uint8_t)>(0x47e2d0)(ws, isRestart);
+    uint8_t* sm = GetScreenMgr();
+    if (sm != nullptr &&
+        *reinterpret_cast<uint32_t*>(sm + 0x54) == 0x13u &&
+        *reinterpret_cast<uint32_t*>(sm + 0x50) == 0x11u) {
+        // Direct Debrief -> InGame restart: reload current level with playVoice = 0, isMenu = 0.
+        // Because unloadLevel(0) cleared ws[0x2121], Level::load sets Level->playMusic = 1 so
+        // Cube::update restarts level music from the beginning according to g_musicStart.
+        reinterpret_cast<void(__thiscall*)(void*, void*, uint8_t, uint8_t)>(0x47d3b0)(
+            ws, sm + 0x1a4, 0u, 0u
+        );
+    }
+}
+
 } // namespace
 
 namespace edgemod {
@@ -699,5 +748,17 @@ void RegisterCoreFixes() {
 
         static const uint8_t expSetStateHideGhost[5] = {0xe8, 0x0e, 0x78, 0xff, 0xff};
         RegRelCall(0x481efd, expSetStateHideGhost, 5, 5, &SetStateHideGhost_Impl);
+    }
+
+    // 5. Instant level restart from Debrief screen (skip LevelLoadMenu & reset level music to beginning)
+    {
+        static const uint8_t expDebRestartBtn[5] = {0xe8, 0xbd, 0x9f, 0xfe, 0xff};
+        RegRelCall(0x4abf4e, expDebRestartBtn, 5, 5, &DebriefRestartLevel_Hook);
+
+        static const uint8_t expDebRestartKey[5] = {0xe8, 0x3d, 0x9e, 0xfe, 0xff};
+        RegRelCall(0x4ac0ce, expDebRestartKey, 5, 5, &DebriefRestartLevel_Hook);
+
+        static const uint8_t expSetStateUnload[5] = {0xe8, 0xac, 0xc3, 0xff, 0xff};
+        RegRelCall(0x481f1f, expSetStateUnload, 5, 5, &SetStateUnloadLevel_Hook);
     }
 }

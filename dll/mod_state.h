@@ -39,6 +39,7 @@ extern bool    g_inRenderCamInterp;
 
 extern uint8_t g_timeFmt;
 extern uint8_t g_skipIntro;
+extern uint8_t g_rollCancel;  // 0=off, 1=on
 extern uint8_t g_turboMode;   // 0=off, 1=on
 extern uint8_t g_musicStart;
 extern uint8_t g_musicPlaylist; // 0=pc, 1=java

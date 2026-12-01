@@ -72,6 +72,7 @@ Specification and mapping for every setting currently in `mod_menu_camera_option
 | **UI -> Speedometer**    | `position`             | `TL`, `TR`, `BL`, `BR`                                                           | popup             | 4 named choices; dims & snaps preview (with companion overlays) to chosen corner behind popup (default `BR`)       |
 | **Gameplay**    | `up key`               | 2 localized key modes                                                            | toggle            | Instant 2-state switch                                                                                             |
 | **Gameplay**    | `skip intro`           | `off`, `on`                                                                      | toggle            | Instant 2-state switch                                                                                             |
+| **Gameplay**    | `roll cancel`          | `off`, `on`                                                                      | toggle            | Stops cleanly on tile landing and instantly cancels early flat rolls / floor-level wall grabs (`< 45°`) when pressing a perpendicular axis (`off` default, saved under `roll_cancel`) |
 | **Gameplay**    | `cam distance`         | `mobile` (`-1`), `0.5`, `0.65`, `0.75`, `1`, `1.25`, `1.5`, `2`                  | popup             | Named `mobile` mode + numeric multipliers (default `1`)                                                            |
 | **Gameplay**    | `dolly zoom`           | `pc` (`-1`), `mobile` (`-2`), `0`, `5`, `10`, `15`, `20`, `25`, `30`, `40`, `50` | popup             | Two named presets (`pc`, `mobile`) + numeric FOV offsets (adds `40`, `50` to `g_fovPresets`; default `pc`)         |
 | **Gameplay**    | `cam follow`           | `default`, `clamped`, `tight`                                                    | popup             | Camera follow behavior (`default` vanilla `0.25`, `clamped` smooth reduced max-lag cap without hard-locking, `tight` smooth velocity-ramped XZ/Y tracking; non-default modes snap instantly on checkpoint reset/respawn; default `default`) |
@@ -91,7 +92,7 @@ Specification and mapping for every setting currently in `mod_menu_camera_option
 
 ## Control Behavior Guidelines
 
-### 1. Toggles (13 items)
+### 1. Toggles (14 items)
 
 - **Display:** 2 dots under the value. Lighter dot indicates the selected option.
 - **Interaction:** Click / Enter / Left / Right toggles immediately and saves, playing hover SFX (`2`).

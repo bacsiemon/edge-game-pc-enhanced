@@ -45,6 +45,7 @@ static void ResetCamFollowState() {
 
 uint8_t g_timeFmt     = 0;
 uint8_t g_skipIntro   = 0;
+uint8_t g_rollCancel  = 0; // 0=off, 1=on
 uint8_t g_turboMode   = 0; // 0=off, 1=on
 uint8_t g_musicStart  = 0;
 uint8_t g_musicPlaylist = 0; // 0=pc, 1=java
@@ -460,6 +461,7 @@ EDGE_STATIC_WSTR(g_wstrClamped,   "clamped");
 EDGE_STATIC_WSTR(g_wstrTight,     "tight");
 EDGE_STATIC_WSTR(g_wstrTimeFmt,   "time format");
 EDGE_STATIC_WSTR(g_wstrSkipIntro, "skip intro");
+EDGE_STATIC_WSTR(g_wstrRollCancel, "roll cancel");
 EDGE_STATIC_WSTR(g_wstrMusicStart,   "music start");
 EDGE_STATIC_WSTR(g_wstrMusicPlaylist, "music playlist");
 EDGE_STATIC_WSTR(g_wstrMuteUnfocused, "mute when unfocused");
@@ -645,6 +647,7 @@ enum OptItem : int {
     OPT_MUTE_UNFOCUSED,
     OPT_UP_KEY,
     OPT_SKIP_INTRO,
+    OPT_ROLL_CANCEL,
     OPT_TIME_FMT,
     OPT_EDGE_TIMER,
     OPT_TIMER,
@@ -1302,6 +1305,7 @@ static void SaveModSettings() {
     writeInt("motion_blur", (g_motionBlur <= 3u) ? g_motionBlur : 0);
     writeInt("blur_mode", (g_blurMode <= 2u) ? g_blurMode : 2);
     writeInt("camera_follow", (g_camFollow <= 2u) ? g_camFollow : 0);
+    writeInt("roll_cancel", (g_rollCancel != 0) ? 1 : 0);
     CustomCatIni_AppendToIni(&out);
 
     wchar_t tmpPath[MAX_PATH + 16]{};
@@ -1421,7 +1425,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
     uint64_t seenMask = 0;
     uint64_t seenMask2 = 0;
     constexpr uint64_t kAllModKeysMask = (1ull << 54) - 1ull;
-    constexpr uint64_t kAllModKeysMask2 = (1ull << 31) - 1ull;
+    constexpr uint64_t kAllModKeysMask2 = (1ull << 32) - 1ull;
     uint8_t legacyColorTheme = 0;
     bool hasThemeMode = false;
 
@@ -1865,6 +1869,11 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
             } else if (ParseAsciiInt(vP, vE, &iv) && iv == 3) {
                 g_camFollow = 2u; // migrate removed value -> tight (resaves cleanly)
             }
+        } else if (AsciiEqIc(kP, kE, "roll_cancel")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_rollCancel = (iv != 0) ? 1u : 0u;
+                seenMask2 |= (1ull << 31);
+            }
         }
     }
 
@@ -2060,6 +2069,7 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_lastIniFov    = kFovDesc.unsetFlt;
     g_timeFmt       = 0;
     g_skipIntro     = 0;
+    g_rollCancel    = 0;
     g_turboMode     = 0;
     g_musicStart    = 0;
     g_musicPlaylist = 0;
@@ -2305,6 +2315,14 @@ static void TimeFmtAction_Impl(int sfxId) {
 static void SkipIntroAction_Impl(int sfxId) {
     g_skipIntro ^= 1u;
     ApplyOptionScaleChange(sfxId);
+}
+
+static void RollCancelAction_Impl(int sfxId) {
+    g_rollCancel ^= 1u;
+    if (uint8_t* sm = GetScreenMgr()) {
+        if (sfxId > 0) Game_PlaySfx(sm, sfxId);
+    }
+    SaveModSettings();
 }
 
 static int GetLevelThemeIdx() {
@@ -2801,6 +2819,7 @@ static int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         int n = 0;
         outItems[n++] = OPT_UP_KEY;
         outItems[n++] = OPT_SKIP_INTRO;
+        outItems[n++] = OPT_ROLL_CANCEL;
         outItems[n++] = OPT_CAM_DIST;
         outItems[n++] = OPT_DOLLY_ZOOM;
         outItems[n++] = OPT_CAM_FOLLOW;
@@ -2873,6 +2892,7 @@ static bool IsOptItemAdjustable(OptItem item) {
     case OPT_MUTE_UNFOCUSED:
     case OPT_UP_KEY:
     case OPT_SKIP_INTRO:
+    case OPT_ROLL_CANCEL:
     case OPT_TIME_FMT:
     case OPT_EDGE_TIMER:
     case OPT_TIMER:
@@ -2971,6 +2991,7 @@ static const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* 
     case OPT_MUSIC_PLAYLIST:   return &g_wstrMusicPlaylist;
     case OPT_MUTE_UNFOCUSED:   return &g_wstrMuteUnfocused;
     case OPT_SKIP_INTRO:       return &g_wstrSkipIntro;
+    case OPT_ROLL_CANCEL:      return &g_wstrRollCancel;
     case OPT_TIME_FMT:         return &g_wstrTimeFmt;
     case OPT_EDGE_TIMER:       return &g_wstrEdgeTimer;
     case OPT_TIMER:            return &g_wstrTimerType;
@@ -3029,6 +3050,7 @@ static OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_MUTE_UNFOCUSED:
     case OPT_UP_KEY:
     case OPT_SKIP_INTRO:
+    case OPT_ROLL_CANCEL:
     case OPT_TIME_FMT:
     case OPT_MINIMAP_ENABLE:
     case OPT_SPEEDOMETER_ENABLE:
@@ -3197,6 +3219,7 @@ static int GetToggleState(OptItem item) {
     case OPT_MUTE_UNFOCUSED:  return g_muteUnfocused ? 1 : 0;
     case OPT_UP_KEY:      return (sm != nullptr && sm[0x2b4] != 0) ? 1 : 0;
     case OPT_SKIP_INTRO:  return g_skipIntro ? 1 : 0;
+    case OPT_ROLL_CANCEL: return g_rollCancel ? 1 : 0;
     case OPT_TIME_FMT:    return g_timeFmt ? 1 : 0;
     case OPT_MINIMAP_ENABLE: return GetMinimapDisplayEnabled() ? 1 : 0;
     case OPT_SPEEDOMETER_ENABLE: return g_speedometerEnable ? 1 : 0;
@@ -4227,6 +4250,10 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
         Game_GetLocalizedWString(tmp, g_skipIntro ? 0xb : 0xc);
         *outFreeHeap = true;
         return tmp;
+    case OPT_ROLL_CANCEL:
+        Game_GetLocalizedWString(tmp, g_rollCancel ? 0xb : 0xc);
+        *outFreeHeap = true;
+        return tmp;
     case OPT_TIME_FMT:
         return g_timeFmt ? &g_wstrNew : &g_wstrDef;
     case OPT_EDGE_TIMER:
@@ -4364,6 +4391,7 @@ static void ExecuteOptToggle(OptItem item, int sfxId) {
     case OPT_MUTE_UNFOCUSED:  MuteUnfocusedAction_Impl(sfxId); break;
     case OPT_UP_KEY:          ToggleUpKeyWithSfx(sfxId); break;
     case OPT_SKIP_INTRO:      SkipIntroAction_Impl(sfxId); break;
+    case OPT_ROLL_CANCEL:     RollCancelAction_Impl(sfxId); break;
     case OPT_TIME_FMT:        TimeFmtAction_Impl(sfxId); break;
     case OPT_MINIMAP_ENABLE:     MinimapEnableAction_Impl(sfxId); break;
     case OPT_SPEEDOMETER_ENABLE: SpeedometerEnableAction_Impl(sfxId); break;
@@ -6849,6 +6877,160 @@ static void __declspec(naked) hk_camFollowStep() {
 }
 
 // ------------------------------------------------------------------
+// 4b. Roll Cancel: post-tile early-roll prevention (0x49009d) &
+//     instant perpendicular early-roll cancel (0x49043f)
+// ------------------------------------------------------------------
+static bool g_playerInWallLipCrest = false;
+
+static void MarkCubeInterpSnap(const uint8_t* cube) {
+    uint8_t* lvl = GetLevel();
+    if (lvl == nullptr || cube == nullptr) return;
+    int32_t cubeIdx = *reinterpret_cast<const int32_t*>(cube + 0x0);
+    if (cubeIdx < 0 || cubeIdx > 1) return;
+    uint32_t curBufIdx = *reinterpret_cast<const uint32_t*>(lvl + 0xa4);
+    if (curBufIdx > 1u) return;
+    uint8_t* buf = *reinterpret_cast<uint8_t* const*>(lvl + 0xa8 + curBufIdx * 4);
+    if (buf == nullptr) return;
+    // Set CubeInterpSlot::noInterp (+0x00) checked by CubeInterpSlot::blend (0x49adb6)
+    // so switching animations mid-roll never triggers 0x49ae76's +1.0 phantom wrap tumble.
+    // Automatically cleared on the next tick swap (0x49a974).
+    buf[0x0c + cubeIdx * 0x44] = 1;
+}
+
+static bool ShouldSnapPostTileInterp(const uint8_t* cube) {
+    uint8_t* lvl = GetLevel();
+    if (lvl == nullptr || cube == nullptr) return false;
+    int32_t cubeIdx = *reinterpret_cast<const int32_t*>(cube + 0x0);
+    if (cubeIdx < 0 || cubeIdx > 1) return false;
+    uint32_t curBufIdx = *reinterpret_cast<const uint32_t*>(lvl + 0xa4);
+    if (curBufIdx > 1u) return false;
+    uint8_t* prevBuf = *reinterpret_cast<uint8_t* const*>(lvl + 0xa8 + (curBufIdx ^ 1u) * 4);
+    if (prevBuf == nullptr) return false;
+    const uint8_t* prevSlot = prevBuf + 0x0c + cubeIdx * 0x44;
+    int32_t prevCount = *reinterpret_cast<const int32_t*>(prevSlot + 0x08);
+    float   prevFrame = *reinterpret_cast<const float*>(prevSlot + 0x0c);
+    // When curVel == 0 and p0 <= 0.5 (possible in Turbo mode), 0x49ae9c won't wrap p1=0 -> 1.0.
+    return (prevCount > 1 && prevFrame <= 0.5f * static_cast<float>(prevCount));
+}
+
+static int32_t __cdecl CubeTryRollCancelStop_Impl(uint8_t* cube) {
+    if (cube == nullptr) return 0;
+    if (*reinterpret_cast<const int32_t*>(cube + 0x0) == 0) {
+        g_playerInWallLipCrest = (*reinterpret_cast<const int32_t*>(cube + 0x4) == 2);
+    }
+
+    if (g_rollCancel == 0 || IsGraphicsPreviewActive()) return 0;
+    if (*reinterpret_cast<const int32_t*>(cube + 0x0) != 0) return 0;   // player cube only
+    if (*reinterpret_cast<const int32_t*>(cube + 0x4) != 1) return 0;   // flat roll completion only (preserves state==2 climbs & wall crests)
+    if (*reinterpret_cast<const int32_t*>(cube + 0x150) > 0) return 0;  // never cancel active bumper impulse
+
+    int32_t inputAxis = *reinterpret_cast<const int32_t*>(cube + 0x184);
+    int32_t inputSign = *reinterpret_cast<const int32_t*>(cube + 0x188);
+    int32_t rollAxis  = *reinterpret_cast<const int32_t*>(cube + 0x18c);
+    int32_t rollSign  = *reinterpret_cast<const int32_t*>(cube + 0x190);
+
+    // Still holding the exact same roll direction: keep vanilla continuous rollover.
+    if (inputAxis == rollAxis && inputSign == rollSign) return 0;
+
+    // Input released or switched to another direction: stop cleanly in idle (state=0, vel=0, progress=0)
+    // via Cube::stopToIdle (0x48cf20) instead of starting a phantom early-roll in the old direction.
+    reinterpret_cast<void(__thiscall*)(void*)>(0x48cf20)(cube);
+    if (ShouldSnapPostTileInterp(cube)) {
+        MarkCubeInterpSnap(cube);
+    }
+    return 1;
+}
+
+static void __declspec(naked) hk_cubeApplySpeedFwdRollCancel() {
+    // At 0x49009d inside Cube::ApplySpeedForward (0x48fe80):
+    // Replaces 6 bytes: `mov eax, DWORD PTR [esi+0x18c]` (8b 86 8c 01 00 00).
+    // Preserves ebx, esi, edi, ebp (caller-saved eax/ecx/edx are dead on entry).
+    __asm {
+        push esi
+        call CubeTryRollCancelStop_Impl
+        add esp, 4
+        test eax, eax
+        jnz roll_cancel_done
+        mov eax, DWORD PTR [esi+0x18c]
+        push 0x4900a3
+        ret
+    roll_cancel_done:
+        xor ebx, ebx
+        push 0x49014f
+        ret
+    }
+}
+
+static void __cdecl CubePreStartRollCancel_Impl(uint8_t* cube) {
+    if (cube == nullptr) return;
+    if (*reinterpret_cast<const int32_t*>(cube + 0x0) == 0) {
+        int32_t st = *reinterpret_cast<const int32_t*>(cube + 0x4);
+        if (st == 0 || st == 3) {
+            g_playerInWallLipCrest = false;
+        }
+    }
+
+    if (g_rollCancel != 0 &&
+        !IsGraphicsPreviewActive() &&
+        *reinterpret_cast<const int32_t*>(cube + 0x0) == 0 &&     // player cube only
+        *reinterpret_cast<const int32_t*>(cube + 0x150) <= 0) {   // never cancel active bumper impulse
+        int32_t state     = *reinterpret_cast<const int32_t*>(cube + 0x4);
+        int32_t prevState = *reinterpret_cast<const int32_t*>(cube + 0x8);
+        int32_t progress  = *reinterpret_cast<const int32_t*>(cube + 0x140);
+        int32_t inputAxis = *reinterpret_cast<const int32_t*>(cube + 0x184);
+        int32_t rollAxis  = *reinterpret_cast<const int32_t*>(cube + 0x18c);
+
+        // Cancel early-rolls before the 45-degree midpoint (frame < 14 out of 31) on perpendicular axis press.
+        if (progress < 0x0e000 && inputAxis != 0 && inputAxis != rollAxis) {
+            bool shouldCancel = false;
+            bool isWallUnstick = false;
+
+            if (state == 1) {
+                // Exclude real wall-lip cresting (state 2 -> state 1 while suspended over empty air).
+                bool isLipCrest = (prevState == 2 && g_playerInWallLipCrest);
+                if (!isLipCrest) {
+                    shouldCancel = true;
+                }
+            } else if (state == 2) {
+                // Allow unsticking from a floor-level wall grab ONLY on perpendicular axis press,
+                // never on key release or opposite input (preserves Edge Time & minicube mid-wall climbs).
+                int32_t worldZ = *reinterpret_cast<const int32_t*>(cube + 0x54);
+                uint8_t* game = *reinterpret_cast<uint8_t* const*>(0x5f9064);
+                bool edgeTimeActive = (game != nullptr && game[0x6c] != 0);
+                if ((worldZ % 30) == 0 && !edgeTimeActive) {
+                    shouldCancel = true;
+                    isWallUnstick = true;
+                }
+            }
+
+            if (shouldCancel) {
+                if (isWallUnstick && *reinterpret_cast<const int16_t*>(cube + 0x182) == -1) {
+                    reinterpret_cast<void(__thiscall*)(void*)>(0x48aa80)(cube);
+                }
+                reinterpret_cast<void(__thiscall*)(void*)>(0x48db70)(cube);
+                *reinterpret_cast<int32_t*>(cube + 0x18c) = 0; // clear rollAxis
+                g_playerInWallLipCrest = false;
+                MarkCubeInterpSnap(cube);
+            }
+        }
+    }
+
+    // Run original Cube::startRollIfIdle (0x48d0b0): if cancelled to state==0 and a new
+    // perpendicular direction key is held, movement starts in the new direction on this exact tick.
+    reinterpret_cast<void(__thiscall*)(void*)>(0x48d0b0)(cube);
+}
+
+static void __declspec(naked) hk_cubePreStartRollCancel() {
+    // Replaces 5B `call 0x48d0b0` at 0x49043f (`ecx` = Cube*, __thiscall, 0 stack args).
+    __asm {
+        push ecx
+        call CubePreStartRollCancel_Impl
+        add esp, 4
+        ret
+    }
+}
+
+// ------------------------------------------------------------------
 // 5. Time Format hooks (time_format.py)
 // ------------------------------------------------------------------
 static const char kFmtLvlModern[] = "%d:%.2d.%.2d";
@@ -8679,6 +8861,12 @@ void RegisterMenuCameraOptions() {
 
         const uint8_t exCamFollow[5] = {0xf3, 0x0f, 0x10, 0x46, 0x28};
         RegRelJmp(0x47c564, exCamFollow, 5, 5, &hk_camFollowStep, 0x90);
+
+        const uint8_t exRollCancel[6] = {0x8b, 0x86, 0x8c, 0x01, 0x00, 0x00};
+        RegRelJmp(0x49009d, exRollCancel, 6, 6, &hk_cubeApplySpeedFwdRollCancel, 0x90);
+
+        const uint8_t exPreStartRoll[5] = {0xe8, 0x6c, 0xcc, 0xff, 0xff};
+        RegRelCall(0x49043f, exPreStartRoll, 5, 5, &hk_cubePreStartRollCancel);
     }
 
     // 5. Time Format

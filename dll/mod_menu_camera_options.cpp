@@ -16,9 +16,32 @@ float   g_lastIniFov  = -99.0f;
 float   g_camDist     = 1.0f;
 float   g_iniCamDist  = 0.0f;
 float   g_lastIniDist = 0.0f;
+uint8_t g_camFollow   = 0;    // 0=default, 1=clamped, 2=tight
 uint8_t g_camInited   = 0;
 float   g_activeMul   = 1.0f;
 bool    g_inRenderCamInterp = false;
+
+static uint8_t* g_camFollowLastWs        = nullptr;
+static float    g_camFollowPrevTarget[3] = {0.0f, 0.0f, 0.0f};
+static bool     g_camFollowPrevValid     = false;
+static float    g_camFollowSmoothVelXZ   = 0.0f;
+static float    g_camFollowSmoothVelY    = 0.0f;
+static float    g_camFollowClampBlend    = 0.0f;
+static bool     g_camFollowPendingSnap   = false;
+static bool     g_camFollowGlidingFromUi = false;
+
+static void ResetCamFollowMotion() {
+    g_camFollowSmoothVelXZ = 0.0f;
+    g_camFollowSmoothVelY  = 0.0f;
+    g_camFollowClampBlend  = 0.0f;
+}
+
+static void ResetCamFollowState() {
+    g_camFollowPrevValid     = false;
+    g_camFollowPendingSnap   = false;
+    g_camFollowGlidingFromUi = false;
+    ResetCamFollowMotion();
+}
 
 uint8_t g_timeFmt     = 0;
 uint8_t g_skipIntro   = 0;
@@ -431,6 +454,10 @@ EDGE_STATIC_WSTR(g_wstrUiScale,   "ui scale");
 EDGE_STATIC_WSTR(g_wstrAuto,      "auto scale");
 EDGE_STATIC_WSTR(g_wstrCamDist,   "cam distance");
 EDGE_STATIC_WSTR(g_wstrCamFov,    "dolly zoom");
+EDGE_STATIC_WSTR(g_wstrCamFollow, "cam follow");
+EDGE_STATIC_WSTR(g_wstrDefault,   "default");
+EDGE_STATIC_WSTR(g_wstrClamped,   "clamped");
+EDGE_STATIC_WSTR(g_wstrTight,     "tight");
 EDGE_STATIC_WSTR(g_wstrTimeFmt,   "time format");
 EDGE_STATIC_WSTR(g_wstrSkipIntro, "skip intro");
 EDGE_STATIC_WSTR(g_wstrMusicStart,   "music start");
@@ -590,6 +617,7 @@ enum OptItem : int {
     OPT_AUTO_SCALE,
     OPT_CAM_DIST,
     OPT_DOLLY_ZOOM,
+    OPT_CAM_FOLLOW,
     OPT_FINISH_EFFECT,
     OPT_FINISH_PLATFORM,
     OPT_COLOR_THEME,
@@ -1273,6 +1301,7 @@ static void SaveModSettings() {
     writeInt("window_height_ini", (g_lastIniWinH >= 0) ? g_lastIniWinH : -1);
     writeInt("motion_blur", (g_motionBlur <= 3u) ? g_motionBlur : 0);
     writeInt("blur_mode", (g_blurMode <= 2u) ? g_blurMode : 2);
+    writeInt("camera_follow", (g_camFollow <= 2u) ? g_camFollow : 0);
     CustomCatIni_AppendToIni(&out);
 
     wchar_t tmpPath[MAX_PATH + 16]{};
@@ -1392,7 +1421,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
     uint64_t seenMask = 0;
     uint64_t seenMask2 = 0;
     constexpr uint64_t kAllModKeysMask = (1ull << 54) - 1ull;
-    constexpr uint64_t kAllModKeysMask2 = (1ull << 30) - 1ull;
+    constexpr uint64_t kAllModKeysMask2 = (1ull << 31) - 1ull;
     uint8_t legacyColorTheme = 0;
     bool hasThemeMode = false;
 
@@ -1828,6 +1857,13 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
             if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) {
                 g_blurMode = static_cast<uint8_t>(iv);
                 seenMask2 |= (1ull << 29);
+            }
+        } else if (AsciiEqIc(kP, kE, "camera_follow")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) {
+                g_camFollow = static_cast<uint8_t>(iv);
+                seenMask2 |= (1ull << 30);
+            } else if (ParseAsciiInt(vP, vE, &iv) && iv == 3) {
+                g_camFollow = 2u; // migrate removed value -> tight (resaves cleanly)
             }
         }
     }
@@ -2767,6 +2803,7 @@ static int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         outItems[n++] = OPT_SKIP_INTRO;
         outItems[n++] = OPT_CAM_DIST;
         outItems[n++] = OPT_DOLLY_ZOOM;
+        outItems[n++] = OPT_CAM_FOLLOW;
         if (!inPause) {
             outItems[n++] = OPT_RESET_NORMAL_SCORE;
             outItems[n++] = OPT_RESET_TURBO_SCORE;
@@ -2808,6 +2845,7 @@ static bool IsOptItemAdjustable(OptItem item) {
     case OPT_AUTO_SCALE:
     case OPT_CAM_DIST:
     case OPT_DOLLY_ZOOM:
+    case OPT_CAM_FOLLOW:
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
     case OPT_COLOR_THEME:
@@ -2908,6 +2946,7 @@ static const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* 
     case OPT_AUTO_SCALE:       return &g_wstrAuto;
     case OPT_CAM_DIST:         return &g_wstrCamDist;
     case OPT_DOLLY_ZOOM:       return &g_wstrCamFov;
+    case OPT_CAM_FOLLOW:       return &g_wstrCamFollow;
     case OPT_FINISH_EFFECT:           return &g_wstrFinishEffect;
     case OPT_FINISH_PLATFORM:         return &g_wstrFinishPlatform;
     case OPT_COLOR_THEME:             return &g_wstrColorTheme;
@@ -3001,6 +3040,7 @@ static OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_PREVIEW_LEVEL:
     case OPT_CAM_DIST:
     case OPT_DOLLY_ZOOM:
+    case OPT_CAM_FOLLOW:
     case OPT_COLOR_THEME:
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
@@ -3175,6 +3215,7 @@ static int GetPopupChoiceCount(OptItem item) {
     case OPT_PREVIEW_LEVEL:           return 4;
     case OPT_CAM_DIST:                return 8;
     case OPT_DOLLY_ZOOM:              return 11;
+    case OPT_CAM_FOLLOW:              return 3;
     case OPT_COLOR_THEME:             return 4;
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
@@ -3241,6 +3282,7 @@ static int GetPopupCurrentChoice(OptItem item) {
         }
         return best;
     }
+    case OPT_CAM_FOLLOW:         return (g_camFollow <= 2u) ? static_cast<int>(g_camFollow) : 0;
     case OPT_COLOR_THEME:        return (g_colorTheme <= 3u) ? static_cast<int>(g_colorTheme) : 0;
     case OPT_PREVIEW_LEVEL:      return (g_previewLevelTheme <= 3u) ? static_cast<int>(g_previewLevelTheme) : 0;
     case OPT_MOTION_BLUR:        return (g_motionBlur <= 3u) ? static_cast<int>(g_motionBlur) : 0;
@@ -3273,6 +3315,7 @@ static int GetPopupDefaultChoice(OptItem item) {
     }
     case OPT_CAM_DIST:           return 4; // 1
     case OPT_DOLLY_ZOOM:         return 0; // pc (-1)
+    case OPT_CAM_FOLLOW:         return 0; // default
     case OPT_PREVIEW_LEVEL:      return 0; // light 1
     case OPT_COLOR_THEME:        return 0; // pc
     case OPT_FINISH_EFFECT:      return 0; // pc
@@ -3328,6 +3371,11 @@ static const EdgeWString* GetPopupChoiceWstr(OptItem item, int idx, EdgeWString*
         if (g_fovPresets[idx] == -1.0f) return &g_wstrPc;
         if (g_fovPresets[idx] == -2.0f) return &g_wstrMobile;
         return FmtFloatWstr(g_fovPresets[idx], tmp);
+    case OPT_CAM_FOLLOW:
+        idx = std::clamp(idx, 0, 2);
+        if (idx == 1) return &g_wstrClamped;
+        if (idx == 2) return &g_wstrTight;
+        return &g_wstrDefault;
     case OPT_COLOR_THEME:
         idx = std::clamp(idx, 0, 3);
         if (idx == 1) return &g_wstrMobile;
@@ -3488,6 +3536,12 @@ static void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
     case OPT_DOLLY_ZOOM:
         g_camFov = g_fovPresets[idx];
         ApplyOptionScaleChange(sfxId);
+        break;
+    case OPT_CAM_FOLLOW:
+        g_camFollow = static_cast<uint8_t>(std::clamp(idx, 0, 2));
+        ResetCamFollowState();
+        if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
+        SaveModSettings();
         break;
     case OPT_COLOR_THEME: {
         uint8_t prev = (g_colorTheme <= 3u) ? g_colorTheme : 0u;
@@ -4111,6 +4165,10 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
         if (std::memcmp(&g_camFov, "\x00\x00\x80\xbf", 4) == 0 || g_camFov == -1.0f) return &g_wstrPc;
         if (g_camFov == -2.0f) return &g_wstrMobile;
         return FmtFloatWstr(g_camFov, tmp);
+    case OPT_CAM_FOLLOW:
+        if (g_camFollow == 1u) return &g_wstrClamped;
+        if (g_camFollow == 2u) return &g_wstrTight;
+        return &g_wstrDefault;
     case OPT_COLOR_THEME:
         if (g_colorTheme == 1) return &g_wstrMobile;
         if (g_colorTheme == 2) return &g_wstrJava;
@@ -6581,6 +6639,216 @@ static void __declspec(naked) hk_skyboxProjWrap() {
 }
 
 // ------------------------------------------------------------------
+// 4b. Camera Follow presets (default / clamped / tight)
+//     & Instant Checkpoint/Reset Respawn Snap
+// ------------------------------------------------------------------
+static int __cdecl CamSnapOnRespawn_Impl(uint8_t* ws, uint8_t smooth) {
+    g_camFollowLastWs    = ws;
+    g_camFollowPrevValid = false;
+    ResetCamFollowMotion();
+    if (smooth == 0u || g_camFollow != 0u) {
+        g_camFollowGlidingFromUi = false;
+        g_camFollowPendingSnap   = (g_camFollow != 0u);
+        ResetMotionBlurHistory();
+        return 1; // take 0x47c175 instant snap path (clears [sm+0x315]/[sm+0x321])
+    }
+    g_camFollowPendingSnap = false;
+    return 0; // stock smooth glide at 0x47c0aa
+}
+
+static void __declspec(naked) hk_camSnapOnRespawn() {
+    __asm {
+        push ecx
+        movzx eax, BYTE PTR [ebp + 0xc]
+        push eax
+        push ecx
+        call CamSnapOnRespawn_Impl
+        add esp, 8
+        pop ecx
+        test eax, eax
+        jnz csr_snap
+        movss xmm2, DWORD PTR [ecx + 0x28]
+        mov eax, 0x47c0aa
+        jmp eax
+    csr_snap:
+        xor edx, edx
+        mov eax, 0x47c175
+        jmp eax
+    }
+}
+
+static void __cdecl CamFollowStep_Impl(uint8_t* ws, uint8_t sidebarOpen) {
+    if (ws == nullptr) return;
+    float* lookAt = reinterpret_cast<float*>(ws + 0x1c);
+    const float* target = reinterpret_cast<const float*>(ws + 0x28);
+
+    if (ws != g_camFollowLastWs) {
+        g_camFollowLastWs = ws;
+        ResetCamFollowState();
+    }
+
+    auto applyLerpAxes = [&](double kXZ, double kY) {
+        const double ks[3] = {kXZ, kY, kXZ};
+        for (int i = 0; i < 3; ++i) {
+            float diff = static_cast<float>(static_cast<double>(target[i]) - static_cast<double>(lookAt[i]));
+            float step = static_cast<float>(static_cast<double>(diff) * ks[i]);
+            lookAt[i] = static_cast<float>(static_cast<double>(lookAt[i]) + static_cast<double>(step));
+        }
+    };
+
+    uint8_t* sm = GetScreenMgr();
+    uint8_t* cube = *reinterpret_cast<uint8_t**>(ws + 0x34);
+    bool isOverview = (ws[0xb5] != 0);
+    bool isGameplayState = (sm != nullptr && *reinterpret_cast<uint32_t*>(sm + 0x50) == 0x11u);
+    bool liveFollow = !IsGraphicsPreviewActive()
+        && isGameplayState
+        && (sidebarOpen == 0u)
+        && !isOverview
+        && (cube != nullptr)
+        && (*reinterpret_cast<int32_t*>(cube + 0x54) >= 0)
+        && (cube[0x171] == 0);
+
+    if (isOverview || !isGameplayState || sidebarOpen != 0u) {
+        g_camFollowGlidingFromUi = true;
+        if (isOverview) g_camFollowPendingSnap = false;
+    }
+
+    if (!liveFollow || g_camFollow == 0u) {
+        g_camFollowPrevValid = false;
+        ResetCamFollowMotion();
+        applyLerpAxes(0.25, 0.25);
+        return;
+    }
+
+    // Complete instant respawn snap onto exact PlayerCube world position on the respawn tick
+    if (g_camFollowPendingSnap) {
+        g_camFollowPendingSnap   = false;
+        g_camFollowGlidingFromUi = false;
+        for (int i = 0; i < 3; ++i) {
+            lookAt[i] = target[i];
+            g_camFollowPrevTarget[i] = target[i];
+        }
+        g_camFollowPrevValid = true;
+        ResetCamFollowMotion();
+        sm[0x315] = 0;
+        sm[0x321] = 0;
+        ResetMotionBlurHistory();
+        return;
+    }
+
+    float vRaw = 0.0f;
+    if (!g_camFollowPrevValid) {
+        for (int i = 0; i < 3; ++i) g_camFollowPrevTarget[i] = target[i];
+        g_camFollowPrevValid = true;
+        ResetCamFollowMotion();
+    } else {
+        float dvx = target[0] - g_camFollowPrevTarget[0];
+        float dvy = target[1] - g_camFollowPrevTarget[1];
+        float dvz = target[2] - g_camFollowPrevTarget[2];
+        vRaw = std::sqrt(dvx * dvx + dvy * dvy + dvz * dvz);
+        for (int i = 0; i < 3; ++i) g_camFollowPrevTarget[i] = target[i];
+
+        // Smooth attack & release separately on horizontal vs vertical speed so 90-deg roll ripples never jolt
+        float vXZ = std::sqrt(dvx * dvx + dvz * dvz);
+        float vY  = std::fabs(dvy);
+        g_camFollowSmoothVelXZ = (vXZ > g_camFollowSmoothVelXZ)
+            ? (g_camFollowSmoothVelXZ * 0.70f + vXZ * 0.30f)
+            : (g_camFollowSmoothVelXZ * 0.80f + vXZ * 0.20f);
+        g_camFollowSmoothVelY = (vY > g_camFollowSmoothVelY)
+            ? (g_camFollowSmoothVelY * 0.65f + vY * 0.35f)
+            : (g_camFollowSmoothVelY * 0.80f + vY * 0.20f);
+    }
+
+    // After unpausing / exiting overview, let the camera glide back from the sidebar offset smoothly
+    if (g_camFollowGlidingFromUi) {
+        float lx = target[0] - lookAt[0];
+        float ly = target[1] - lookAt[1];
+        float lz = target[2] - lookAt[2];
+        float lagDist = std::sqrt(lx * lx + ly * ly + lz * lz);
+        if (lagDist < 8.0f || vRaw > 9.0f) {
+            g_camFollowGlidingFromUi = false;
+            g_camFollowClampBlend    = 0.0f;
+        } else {
+            g_camFollowClampBlend = 0.0f;
+            applyLerpAxes(0.25, 0.25);
+            return;
+        }
+    }
+
+    // Effective viewport distance scale: combines user cam distance (including mobile) and level zoom ([sm+0x34]),
+    // excluding dolly-zoom FOV stretch so screen-fraction lag stays consistent across zoom & FOV settings.
+    float aspect = 16.0f / 9.0f;
+    uint32_t camIdx = *reinterpret_cast<const uint32_t*>(sm + 0x330);
+    if (camIdx <= 2u) {
+        const uint8_t* cam = *reinterpret_cast<const uint8_t* const*>(sm + 0x30c + camIdx * 12u);
+        if (cam != nullptr) {
+            float a = *reinterpret_cast<const float*>(cam + 0x1dc);
+            if (a > 0.25f && a < 8.0f) aspect = a;
+        }
+    }
+    float levelZoom = *reinterpret_cast<const float*>(sm + 0x34);
+    if (!(levelZoom > 0.1f && levelZoom < 10.0f)) levelZoom = 1.0f;
+    float distScale = std::clamp(ComputeDeff(aspect) * levelZoom, 0.45f, 1.8f);
+
+    auto smoothstep = [](float e0, float e1, float x) -> float {
+        float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    // C2-smooth tanh soft-knee + stateful clamp-engagement blend (smoothing when clamping):
+    // untouched below rSoft, smoothly cushions excess toward rMax without abrupt wall-hit jerk.
+    auto smoothClampLag = [&](float rSoft, float rMax) {
+        float rx = lookAt[0] - target[0];
+        float ry = lookAt[1] - target[1];
+        float rz = lookAt[2] - target[2];
+        float d = std::sqrt(rx * rx + ry * ry + rz * rz);
+        float span = rMax - rSoft;
+        if (d > rSoft && d > 1e-4f && span > 1e-4f) {
+            float excess = d - rSoft;
+            float dTarget = rSoft + span * std::tanh(excess / span);
+            float tDepth = smoothstep(rSoft, rMax * 1.15f, d);
+            float wantBlend = 0.35f + 0.65f * tDepth;
+            g_camFollowClampBlend += (wantBlend - g_camFollowClampBlend) * 0.30f;
+            float dNew = d + (dTarget - d) * g_camFollowClampBlend;
+            float s = dNew / d;
+            lookAt[0] = target[0] + rx * s;
+            lookAt[1] = target[1] + ry * s;
+            lookAt[2] = target[2] + rz * s;
+        } else {
+            g_camFollowClampBlend *= 0.80f;
+        }
+    };
+
+    if (g_camFollow == 1u) {
+        // Clamped: vanilla 0.25 damping + smoothed clamp up to exact level-start fall max (3 * 29 = 87u)
+        applyLerpAxes(0.25, 0.25);
+        smoothClampLag(62.0f * distScale, 87.0f * distScale);
+    } else if (g_camFollow == 2u) {
+        // Tight: smooth velocity-adaptive damping decoupled on XZ vs Y (eliminates flat-roll bob) + smoothed clamp
+        float tXZ = smoothstep(8.0f, 22.0f, g_camFollowSmoothVelXZ);
+        float tY  = smoothstep(6.0f, 18.0f, g_camFollowSmoothVelY);
+        double kXZ = 0.25 + (0.75 - 0.25) * static_cast<double>(tXZ);
+        double kY  = 0.25 + (0.88 - 0.25) * static_cast<double>(tY);
+        applyLerpAxes(kXZ, kY);
+        smoothClampLag(14.0f * distScale, 30.0f * distScale);
+    } else {
+        applyLerpAxes(0.25, 0.25);
+    }
+}
+
+static void __declspec(naked) hk_camFollowStep() {
+    __asm {
+        movzx eax, bl
+        push eax
+        push esi
+        call CamFollowStep_Impl
+        add esp, 8
+        mov ecx, esi
+        mov eax, 0x47c630
+        jmp eax
+    }
+}
+
+// ------------------------------------------------------------------
 // 5. Time Format hooks (time_format.py)
 // ------------------------------------------------------------------
 static const char kFmtLvlModern[] = "%d:%.2d.%.2d";
@@ -8405,6 +8673,12 @@ void RegisterMenuCameraOptions() {
 
         const uint8_t exPanTan[5] = {0xe8, 0xa8, 0x55, 0x02, 0x00};
         RegRelCall(0x495659, exPanTan, 5, 5, &hk_panTanHalfFov);
+
+        const uint8_t exCamRespawn[9] = {0x38, 0x55, 0x0c, 0x0f, 0x84, 0xcb, 0x00, 0x00, 0x00};
+        RegRelJmp(0x47c0a1, exCamRespawn, 9, 9, &hk_camSnapOnRespawn, 0x90);
+
+        const uint8_t exCamFollow[5] = {0xf3, 0x0f, 0x10, 0x46, 0x28};
+        RegRelJmp(0x47c564, exCamFollow, 5, 5, &hk_camFollowStep, 0x90);
     }
 
     // 5. Time Format

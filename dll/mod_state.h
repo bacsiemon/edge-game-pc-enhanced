@@ -32,6 +32,7 @@ extern float   g_lastIniFov;
 extern float   g_camDist;
 extern float   g_iniCamDist;
 extern float   g_lastIniDist;
+extern uint8_t g_camFollow; // 0=default, 1=clamped, 2=tight
 extern uint8_t g_camInited;
 extern float   g_activeMul;
 extern bool    g_inRenderCamInterp;

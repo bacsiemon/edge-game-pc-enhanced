@@ -7463,8 +7463,187 @@ static void __cdecl RenderLevelSelectPrismCount_Impl(uint8_t* ls, uint8_t* ebpFr
     *pFontCol = savedCol;
 }
 
+// Level Select rank list: panel right of the menu border (next to the score card)
+// showing the time required for each rank, S+ .. C (LevelInfo::rankTimes @ +0x5c, 22 Hz ticks).
+static int FormatRankTimeWstr(uint32_t ticks, wchar_t* wbuf, size_t cap) {
+    if (ticks == 0) return std::swprintf(wbuf, cap, L"--");
+    uint32_t secTotal = ticks / 22u;
+    uint32_t cs = ((ticks - secTotal * 22u) * 100u) / 22u;
+    uint32_t mins = secTotal / 60u;
+    uint32_t secs = secTotal % 60u;
+    if (g_timeFmt != 0) {
+        return std::swprintf(wbuf, cap, L"%u:%.2u.%.2u", mins, secs, cs);
+    }
+    return std::swprintf(wbuf, cap, L"%.2u' %.2u\" %.2u", mins, secs, cs);
+}
+
+// Card fade / slide captured at 0x4b869c (inside the menu scissor); the panel itself is drawn at
+// 0x4b8785, after that scissor is popped, so it is not clipped to the menu rectangle.
+static int32_t        g_lsRankFade         = -1;
+static int32_t        g_lsRankSlide        = 0;
+static const uint8_t* g_lsRankAnimLs       = nullptr;
+static double         g_lsRankRollStartSec = -1.0;
+static bool           g_lsRankWasExiting   = false;
+
+static void __cdecl RenderLevelSelectRankList_Impl(uint8_t* ls, uint8_t* ebpFrame) {
+    int32_t fadePct = g_lsRankFade;
+    const int32_t cardSlide = g_lsRankSlide;
+    g_lsRankFade = -1;
+    if (fadePct < 0) return;
+    if (ls == nullptr || ebpFrame == nullptr) return;
+    const uint8_t* lvlInfo = *reinterpret_cast<const uint8_t* const*>(ls + 0x3c);
+    if (lvlInfo == nullptr) return;
+    const uint8_t* saveInfo = *reinterpret_cast<const uint8_t* const*>(ls + 0x40);
+
+    int32_t xBase = *reinterpret_cast<const int32_t*>(ebpFrame - 0x4c);
+    int32_t yBase = *reinterpret_cast<const int32_t*>(ebpFrame - 0x48);
+    int32_t frame = *reinterpret_cast<const int32_t*>(ebpFrame - 0x54);
+    int32_t menuW = *reinterpret_cast<const int32_t*>(0x589ddc);
+    fadePct = std::clamp(fadePct, 0, 100);
+
+    const bool isExiting = (*reinterpret_cast<const int32_t*>(ls + 0x8) >= 0);
+    if (ls != g_lsRankAnimLs) {
+        g_lsRankAnimLs       = ls;
+        g_lsRankRollStartSec = -1.0;
+        g_lsRankWasExiting   = false;
+    }
+    if (isExiting) {
+        g_lsRankWasExiting = true;
+    } else if (g_lsRankWasExiting) {
+        g_lsRankWasExiting   = false;
+        g_lsRankRollStartSec = -1.0;
+    }
+
+    // Continue sliding out right after the score card stops at cardSlide == 271 (rolling widgets).
+    constexpr double kRollDurSec = 0.18;
+    float rollEase = 0.0f;
+    uint8_t alpha = 0;
+    if (!isExiting) {
+        if (cardSlide < 271) {
+            g_lsRankRollStartSec = -1.0;
+            return;
+        }
+        const double nowSec = GetMarqueeTimeSec();
+        if (g_lsRankRollStartSec < 0.0) {
+            g_lsRankRollStartSec = nowSec;
+        }
+        const float u = std::clamp(static_cast<float>((nowSec - g_lsRankRollStartSec) / kRollDurSec), 0.0f, 1.0f);
+        const float inv = 1.0f - u;
+        rollEase = 1.0f - inv * inv * inv; // cubic ease-out carrying score card momentum
+        alpha = static_cast<uint8_t>(std::lround(std::clamp(u * 1.4f, 0.0f, 1.0f) * 255.0f));
+    } else {
+        if (g_lsRankRollStartSec < 0.0) return;
+        const double nowSec = GetMarqueeTimeSec();
+        const float u = std::clamp(static_cast<float>((nowSec - g_lsRankRollStartSec) / kRollDurSec), 0.0f, 1.0f);
+        const float inv = 1.0f - u;
+        rollEase = 1.0f - inv * inv * inv;
+        const float introA = std::clamp(u * 1.4f, 0.0f, 1.0f);
+        alpha = static_cast<uint8_t>(std::lround(introA * (static_cast<float>(fadePct) / 100.0f) * 255.0f));
+    }
+    if (alpha == 0 || rollEase <= 0.0001f) return;
+
+    // Exact engine rankTimes[0..4] order (S+, S, A, B, C) without sorting, matching
+    // WorldScreen::updatePostWin (0x47c8eb..0x47c953) and HUD timer ComputeTimerStats.
+    static const wchar_t* const kLabels[5] = {L"S+", L"S", L"A", L"B", L"C"};
+    static const uint32_t kRankRgb[5] = {0, 0, 0x55ff77u, 0x55ccffu, 0xffaa33u};
+    uint32_t times[5];
+    std::memcpy(times, lvlInfo + 0x5c, sizeof(times));
+
+    int32_t bestRank = 0;
+    if (saveInfo != nullptr && saveInfo[0] != 0) {
+        bestRank = *reinterpret_cast<const int32_t*>(saveInfo + 0xc);
+    }
+
+    constexpr int kScale = 0x1000;
+    constexpr int kBorder = 2;
+    constexpr int kPadX = 8;
+    constexpr int kGap = 10;
+    constexpr int kRowH = 17;
+    constexpr int kPanelH = 0x61; // exact score card height (97px)
+    constexpr int kMinPanelW = 0x58; // score card width (88px)
+
+    wchar_t tbuf[5][24];
+    EdgeWString tws[5];
+    EdgeWString lws[5];
+    int labelW = 0;
+    int timeW = 0;
+    for (int i = 0; i < 5; ++i) {
+        int n = FormatRankTimeWstr(times[i], tbuf[i], 24);
+        if (n < 0) { tbuf[i][0] = L'\0'; n = 0; }
+        std::memset(&tws[i], 0, sizeof(tws[i]));
+        tws[i].ptr = tbuf[i];
+        tws[i].size = static_cast<uint32_t>(n);
+        tws[i].cap = 23;
+        lws[i].set_literal(kLabels[i], static_cast<uint32_t>(std::wcslen(kLabels[i])));
+        labelW = (std::max)(labelW, MeasureTextWidth(&lws[i], kScale, 1));
+        timeW = (std::max)(timeW, MeasureTextWidth(&tws[i], kScale, 1));
+    }
+
+    // Exact vertical size & alignment matching the score card (y = yBase + 0x2d, h = 0x61 = 97px).
+    const int panelW = (std::max)(kMinPanelW, 2 * (kBorder + kPadX) + timeW + kGap + labelW);
+    const int panelH = kPanelH;
+    const int menuRight = xBase + menuW;
+    constexpr int kPanelGap = 9; // matches score card's 9px gap to the menu's right edge (368 - (271 + 88))
+    const int finalX = menuRight + kPanelGap;
+    const int panelY = yBase + 0x2d;
+
+    uint8_t* sm = GetScreenMgr();
+    int32_t virtW = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x24) : 0;
+    if (virtW > 0 && finalX + panelW > virtW) return; // not enough room outside the menu border
+
+    // Roll out from behind the menu's right edge, clipped right of menuRight.
+    const int clipW = (virtW > menuRight) ? (virtW - menuRight) : (panelW + kPanelGap + 4);
+    ScopedUiScissor clip(menuRight, panelY, clipW, panelH);
+    if (clip.empty) return;
+
+    const float slideOff = (1.0f - rollEase) * static_cast<float>(panelW + kPanelGap);
+    ScopedUiMatrixTranslate slideTx(-slideOff, 0.0f);
+
+    uint8_t* renderer = GetRenderer();
+    if (renderer != nullptr) {
+        Game_SetBlend(renderer, 0);
+    }
+
+    auto makeRgba = [alpha](uint32_t rgb) -> uint32_t {
+        return ((rgb & 0xff0000u) >> 16) | (rgb & 0x00ff00u) | ((rgb & 0x0000ffu) << 16)
+             | (static_cast<uint32_t>(alpha) << 24);
+    };
+
+    const int innerX = finalX + kBorder;
+    const int innerY = panelY + kBorder;
+    const int innerW = panelW - 2 * kBorder;
+    const int innerH = panelH - 2 * kBorder;
+
+    uint32_t borderRgba = makeRgba(0x3b3b3bu);
+    uint32_t bodyRgba = makeRgba(0xffffffu);
+    Game_DrawQuad(finalX, panelY, panelW, panelH, &borderRgba);
+    Game_DrawQuad(innerX, innerY, innerW, innerH, &bodyRgba);
+
+    const uint32_t rainbowRgb = GetSmoothMenuRainbow(frame);
+    const int firstCy = innerY + (innerH - 5 * kRowH) / 2 + kRowH / 2;
+
+    uint32_t* pFontCol = reinterpret_cast<uint32_t*>(0x5f4268);
+    uint32_t savedCol = *pFontCol;
+    for (int i = 0; i < 5; ++i) {
+        const bool achieved = bestRank >= (5 - i);
+        const uint32_t rankRgb = (i < 2) ? rainbowRgb : kRankRgb[i];
+        const uint32_t timeRgb = achieved ? 0x3b3b3bu : 0x7d7d7du;
+        const int cy = firstCy + i * kRowH;
+        // Time aligned left (dark text)
+        *pFontCol = makeRgba(timeRgb);
+        Game_DrawText(&tws[i], innerX + kPadX, cy, kScale, kScale, 1, 0, 0x06);
+        // Rank aligned right, matching timer rank colors
+        *pFontCol = makeRgba(rankRgb);
+        Game_DrawText(&lws[i], innerX + innerW - kPadX, cy, kScale, kScale, 1, 0, 0x0a);
+    }
+    *pFontCol = savedCol;
+}
+
 static void __declspec(naked) hk_lsPrismGridOrCount() {
     __asm {
+        mov DWORD PTR g_lsRankFade, ebx
+        mov eax, DWORD PTR [ebp - 0x58]
+        mov DWORD PTR g_lsRankSlide, eax
         mov eax, DWORD PTR [edi + 0x3c]
         xor ecx, ecx
         mov DWORD PTR [ebp - 0x50], ecx
@@ -7487,6 +7666,22 @@ static void __declspec(naked) hk_lsPrismGridOrCount() {
         xor edx, edx
         mov eax, 0x4b86b0
         jmp eax
+    }
+}
+
+static void __declspec(naked) hk_lsRankListPostScissor() {
+    __asm {
+        pushad
+        push ebp
+        push edi
+        call RenderLevelSelectRankList_Impl
+        add esp, 8
+        popad
+        push 0
+        mov edx, 0x4a7270
+        call edx
+        mov edx, 0x4b878c
+        jmp edx
     }
 }
 
@@ -8487,6 +8682,9 @@ void RegisterMenuCameraOptions() {
 
             static const uint8_t exP2HitY[6] = {0x81, 0xc2, 0x81, 0x00, 0x00, 0x00};
             RegRelJmp(0x4ac884, exP2HitY, 6, 5, &hk_pauseP2HitY, 0x90, 0x4ac88a);
+
+            static const uint8_t exLsRankList[7] = {0x6a, 0x00, 0xe8, 0xe4, 0xea, 0xfe, 0xff};
+            RegRelJmp(0x4b8785, exLsRankList, 7, 5, &hk_lsRankListPostScissor, 0x90, 0x4b878c);
 
             static const uint8_t exLsPrism[20] = {
                 0x8b, 0x47, 0x3c, 0x33, 0xc9, 0x33, 0xd2, 0x89, 0x4d, 0xb0,

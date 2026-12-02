@@ -366,13 +366,28 @@ static void ClearCubeInterpFinishState(uint8_t* cube) {
     }
 }
 
-static void EnsurePreviewDarkCubeVisible(uint8_t* ws) {
-    if (ws == nullptr || ws[0x2120] == 0) return;
-    ws[0x48] = 1; // always solid
-    ws[0x50] = 1; // visible
+static void ClearPreviewGhostPlaybackState(uint8_t* ws) {
+    if (ws == nullptr) return;
+    // Clear all WorldScreen ghost/demo playback fields so WorldScreen::updateGhost (0x47a7a0)
+    // never indexes movingPlatforms[] with a stale waitMovingPlatformId ([ws+0x5c]) or reads
+    // a freed moves buffer ([ws+0x3c]/[ws+0x40]) left over from a previously played level.
+    *reinterpret_cast<void**>(ws + 0x3c)   = nullptr;
+    *reinterpret_cast<int32_t*>(ws + 0x40) = 0;
     *reinterpret_cast<int32_t*>(ws + 0x44) = -1;
+    *reinterpret_cast<int32_t*>(ws + 0x4c) = 0;
+    *reinterpret_cast<int32_t*>(ws + 0x54) = 0;
+    *reinterpret_cast<int32_t*>(ws + 0x58) = -1;
+    *reinterpret_cast<int32_t*>(ws + 0x5c) = -1;
+    *reinterpret_cast<int32_t*>(ws + 0x60) = -1;
     *reinterpret_cast<int32_t*>(ws + 0x64) = 0;
     *reinterpret_cast<int32_t*>(ws + 0x68) = 0;
+}
+
+static void EnsurePreviewDarkCubeVisible(uint8_t* ws) {
+    if (ws == nullptr || ws[0x2120] == 0) return;
+    ClearPreviewGhostPlaybackState(ws);
+    ws[0x48] = 1; // always solid
+    ws[0x50] = 1; // visible
     uint8_t* darkCube = *reinterpret_cast<uint8_t**>(ws + 0x38);
     uint8_t* lvl = GetLevel();
     if (darkCube != nullptr && lvl != nullptr) {
@@ -980,6 +995,11 @@ static void UnloadGraphicsPreviewInternal(bool restoreMenuScene) {
     if (g_pv.previewLoaded) {
         g_pv.previewLoaded = false;
         uint8_t* ws = GetWorldScreen();
+        if (ws != nullptr) {
+            ws[0x48] = 0;
+            ws[0x50] = 0;
+            ClearPreviewGhostPlaybackState(ws);
+        }
         if (ws != nullptr && ws[0x2120] != 0) {
             bool prev = g_pv.inWorldUpdate;
             g_pv.inWorldUpdate = true;

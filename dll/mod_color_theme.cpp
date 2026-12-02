@@ -598,10 +598,8 @@ static void FillThemeTexturePixels(const TargetTexSpec& spec, D3DLOCKED_RECT* lr
             uint32_t* row = reinterpret_cast<uint32_t*>(base + y * lr->Pitch);
             for (int x = 0; x < 64; ++x) {
                 uint32_t col;
-                if (x >= 53) {
-                    col = cRight;
-                } else if (y >= 53) {
-                    col = cLeft;
+                if (x >= 53 || y >= 53) {
+                    col = (y > x) ? cLeft : cRight;
                 } else if (x <= 37 && y <= 37) {
                     col = cTop;
                 } else if (y > x) {
@@ -663,10 +661,8 @@ static IDirect3DTexture9* CreateMobileFallingTexture(IDirect3DDevice9* dev, uint
             uint32_t* row = reinterpret_cast<uint32_t*>(base + y * lr.Pitch);
             for (int x = 0; x < 64; ++x) {
                 uint32_t col;
-                if (x >= 53) {
-                    col = cRight;
-                } else if (y >= 53) {
-                    col = cLeft;
+                if (x >= 53 || y >= 53) {
+                    col = (y > x) ? cLeft : cRight;
                 } else if (x <= 37 && y <= 37) {
                     col = cTop;
                 } else if (y > x) {

@@ -12,6 +12,7 @@ namespace edgemod::shaders {
 //   row_major float4x4 g_currWVP;
 //   float4 g_currWV_Z;
 //   row_major float4x4 g_prevWVP;
+//   float4 g_prevWV_Z;
 //
 //
 // Registers:
@@ -21,22 +22,25 @@ namespace edgemod::shaders {
 //   g_currWVP    c0       4
 //   g_prevWVP    c4       4
 //   g_currWV_Z   c8       1
+//   g_prevWV_Z   c9       1
 //
 
     vs_3_0
-    def c9, 1, 0, -0.00100000005, 0
+    def c10, 1, 0, -0.00100000005, 0
     dcl_position v0
     dcl_position o0
     dcl_texcoord o1
     dcl_texcoord1 o2
-    dcl_texcoord2 o3.x
+    dcl_texcoord2 o3.xy
     mul r0, c5, v0.y
     mad r0, v0.x, c4, r0
     mad r0, v0.z, c6, r0
     add o2, r0, c7
-    mad r0, v0.xyzx, c9.xxxy, c9.yyyx
-    dp4 r0.x, r0, c8
-    mul o3.x, r0.x, c9.z
+    mad r0, v0.xyzx, c10.xxxy, c10.yyyx
+    dp4 r1.x, r0, c8
+    dp4 r0.x, r0, c9
+    mul o3.y, r0.x, c10.z
+    mul o3.x, r1.x, c10.z
     mul r0, c1, v0.y
     mad r0, v0.x, c0, r0
     mad r0, v0.z, c2, r0
@@ -44,82 +48,92 @@ namespace edgemod::shaders {
     mov o0, r0
     mov o1, r0
 
-// approximately 13 instruction slots used
+// approximately 15 instruction slots used
 #endif
 
 alignas(4) const uint8_t kVsVelocity[] =
 {
       0,   3, 254, 255, 254, 255, 
-     52,   0,  67,  84,  65,  66, 
-     28,   0,   0,   0, 161,   0, 
+     59,   0,  67,  84,  65,  66, 
+     28,   0,   0,   0, 192,   0, 
       0,   0,   0,   3, 254, 255, 
-      3,   0,   0,   0,  28,   0, 
+      4,   0,   0,   0,  28,   0, 
       0,   0,   0, 129,   0,   0, 
-    154,   0,   0,   0,  88,   0, 
+    185,   0,   0,   0, 108,   0, 
       0,   0,   2,   0,   0,   0, 
-      4,   0,   2,   0, 100,   0, 
+      4,   0,   2,   0, 120,   0, 
       0,   0,   0,   0,   0,   0, 
-    116,   0,   0,   0,   2,   0, 
+    136,   0,   0,   0,   2,   0, 
       8,   0,   1,   0,  34,   0, 
-    128,   0,   0,   0,   0,   0, 
-      0,   0, 144,   0,   0,   0, 
+    148,   0,   0,   0,   0,   0, 
+      0,   0, 164,   0,   0,   0, 
       2,   0,   4,   0,   4,   0, 
-     18,   0, 100,   0,   0,   0, 
+     18,   0, 120,   0,   0,   0, 
+      0,   0,   0,   0, 174,   0, 
+      0,   0,   2,   0,   9,   0, 
+      1,   0,  38,   0, 148,   0, 
+      0,   0,   0,   0,   0,   0, 
+    103,  95,  99, 117, 114, 114, 
+     87,  86,  80,   0, 171, 171, 
+      2,   0,   3,   0,   4,   0, 
+      4,   0,   1,   0,   0,   0, 
       0,   0,   0,   0, 103,  95, 
      99, 117, 114, 114,  87,  86, 
-     80,   0, 171, 171,   2,   0, 
-      3,   0,   4,   0,   4,   0, 
+     95,  90,   0, 171,   1,   0, 
+      3,   0,   1,   0,   4,   0, 
       1,   0,   0,   0,   0,   0, 
-      0,   0, 103,  95,  99, 117, 
-    114, 114,  87,  86,  95,  90, 
-      0, 171,   1,   0,   3,   0, 
-      1,   0,   4,   0,   1,   0, 
-      0,   0,   0,   0,   0,   0, 
+      0,   0, 103,  95, 112, 114, 
+    101, 118,  87,  86,  80,   0, 
     103,  95, 112, 114, 101, 118, 
-     87,  86,  80,   0, 118, 115, 
-     95,  51,  95,  48,   0,  77, 
-    105,  99, 114, 111, 115, 111, 
-    102, 116,  32,  40,  82,  41, 
-     32,  72,  76,  83,  76,  32, 
-     83, 104,  97, 100, 101, 114, 
-     32,  67, 111, 109, 112, 105, 
-    108, 101, 114,  32,  49,  48, 
-     46,  49,   0, 171, 171, 171, 
-     81,   0,   0,   5,   9,   0, 
-     15, 160,   0,   0, 128,  63, 
-      0,   0,   0,   0, 111,  18, 
-    131, 186,   0,   0,   0,   0, 
-     31,   0,   0,   2,   0,   0, 
-      0, 128,   0,   0,  15, 144, 
-     31,   0,   0,   2,   0,   0, 
-      0, 128,   0,   0,  15, 224, 
-     31,   0,   0,   2,   5,   0, 
-      0, 128,   1,   0,  15, 224, 
-     31,   0,   0,   2,   5,   0, 
-      1, 128,   2,   0,  15, 224, 
-     31,   0,   0,   2,   5,   0, 
-      2, 128,   3,   0,   1, 224, 
-      5,   0,   0,   3,   0,   0, 
-     15, 128,   5,   0, 228, 160, 
-      0,   0,  85, 144,   4,   0, 
+     87,  86,  95,  90,   0, 118, 
+    115,  95,  51,  95,  48,   0, 
+     77, 105,  99, 114, 111, 115, 
+    111, 102, 116,  32,  40,  82, 
+     41,  32,  72,  76,  83,  76, 
+     32,  83, 104,  97, 100, 101, 
+    114,  32,  67, 111, 109, 112, 
+    105, 108, 101, 114,  32,  49, 
+     48,  46,  49,   0,  81,   0, 
+      0,   5,  10,   0,  15, 160, 
+      0,   0, 128,  63,   0,   0, 
+      0,   0, 111,  18, 131, 186, 
+      0,   0,   0,   0,  31,   0, 
+      0,   2,   0,   0,   0, 128, 
+      0,   0,  15, 144,  31,   0, 
+      0,   2,   0,   0,   0, 128, 
+      0,   0,  15, 224,  31,   0, 
+      0,   2,   5,   0,   0, 128, 
+      1,   0,  15, 224,  31,   0, 
+      0,   2,   5,   0,   1, 128, 
+      2,   0,  15, 224,  31,   0, 
+      0,   2,   5,   0,   2, 128, 
+      3,   0,   3, 224,   5,   0, 
+      0,   3,   0,   0,  15, 128, 
+      5,   0, 228, 160,   0,   0, 
+     85, 144,   4,   0,   0,   4, 
+      0,   0,  15, 128,   0,   0, 
+      0, 144,   4,   0, 228, 160, 
+      0,   0, 228, 128,   4,   0, 
       0,   4,   0,   0,  15, 128, 
-      0,   0,   0, 144,   4,   0, 
+      0,   0, 170, 144,   6,   0, 
     228, 160,   0,   0, 228, 128, 
-      4,   0,   0,   4,   0,   0, 
-     15, 128,   0,   0, 170, 144, 
-      6,   0, 228, 160,   0,   0, 
-    228, 128,   2,   0,   0,   3, 
-      2,   0,  15, 224,   0,   0, 
-    228, 128,   7,   0, 228, 160, 
-      4,   0,   0,   4,   0,   0, 
-     15, 128,   0,   0,  36, 144, 
-      9,   0,  64, 160,   9,   0, 
-     21, 160,   9,   0,   0,   3, 
-      0,   0,   1, 128,   0,   0, 
-    228, 128,   8,   0, 228, 160, 
+      2,   0,   0,   3,   2,   0, 
+     15, 224,   0,   0, 228, 128, 
+      7,   0, 228, 160,   4,   0, 
+      0,   4,   0,   0,  15, 128, 
+      0,   0,  36, 144,  10,   0, 
+     64, 160,  10,   0,  21, 160, 
+      9,   0,   0,   3,   1,   0, 
+      1, 128,   0,   0, 228, 128, 
+      8,   0, 228, 160,   9,   0, 
+      0,   3,   0,   0,   1, 128, 
+      0,   0, 228, 128,   9,   0, 
+    228, 160,   5,   0,   0,   3, 
+      3,   0,   2, 224,   0,   0, 
+      0, 128,  10,   0, 170, 160, 
       5,   0,   0,   3,   3,   0, 
-      1, 224,   0,   0,   0, 128, 
-      9,   0, 170, 160,   5,   0, 
+      1, 224,   1,   0,   0, 128, 
+     10,   0, 170, 160,   5,   0, 
       0,   3,   0,   0,  15, 128, 
       1,   0, 228, 160,   0,   0, 
      85, 144,   4,   0,   0,   4, 
@@ -160,38 +174,41 @@ alignas(4) const uint8_t kVsVelocity[] =
     ps_3_0
     def c2, 9.99999975e-005, 0.5, -0.5, 0.122500002
     def c3, 9.99999996e-013, 9.99999975e-006, -0, -1
+    def c4, 0.00100000005, 0, 0, 0
     dcl_texcoord v0.xyw
     dcl_texcoord1 v1.xyw
-    dcl_texcoord2 v2.x
+    dcl_texcoord2 v2.xy
     rcp r0.x, v1.w
     mul r0.xy, r0.x, v1
     rcp r0.z, v0.w
     mad r0.xy, v0, r0.z, -r0
     mul r0.xy, r0, c2.yzzw
-    mul r0.zw, r0.xyxy, c0.x
+    mul r1.xy, r0, c0.x
     dp2add r0.x, r0, -r0, c2.w
-    mul r1.xy, r0.zwzw, c1.zwzw
-    dp2add r0.y, r1, r1, c3.x
-    rsq r0.y, r0.y
-    mul r1.z, r0.y, c0.y
-    rcp r0.y, r0.y
-    mul r1.xy, r1.z, r1
-    mul r1.xy, r1, c1
-    add r1.z, -r0.y, c3.y
-    add r0.y, -r0.y, c0.y
-    cmp r1.z, r1.z, c3.z, c3.w
-    cmp r0.y, r0.y, -c3.z, r1.z
-    cmp r0.yz, r0.y, r0.xzww, r1.xxyw
-    cmp r0.xy, r0.x, r0.yzzw, -c3.z
-    add r0.z, c2.x, -v1.w
-    cmp r0.z, r0.z, c3.z, c3.w
-    add r0.w, c2.x, -v0.w
-    cmp r0.z, r0.w, -c3.z, r0.z
-    cmp oC0.xy, r0.z, -c3.z, r0
-    max oC0.z, v2.x, -c3.z
-    mov oC0.w, -c3.w
+    mul r0.yz, r1.xxyw, c1.xzww
+    dp2add r0.w, r0.yzzw, r0.yzzw, c3.x
+    rsq r0.w, r0.w
+    rcp r1.z, r0.w
+    mul r0.w, r0.w, c0.y
+    add r2.x, -r1.z, c3.y
+    add r1.z, -r1.z, c0.y
+    cmp r2.x, r2.x, c3.z, c3.w
+    cmp r1.z, r1.z, -c3.z, r2.x
+    mul r0.yz, r0.w, r0
+    mul r2.xy, r0.yzzw, c1
+    add r0.y, -v2.y, v2.x
+    mul r1.w, r0.y, c0.x
+    mul r2.w, r0.w, r1.w
+    cmp r0.yzw, r1.z, r1.xxyw, r2.xxyw
+    cmp r0.xyz, r0.x, r0.yzww, -c3.z
+    add r0.w, c2.x, -v1.w
+    cmp r0.w, r0.w, c3.z, c3.w
+    add r1.x, c2.x, -v0.w
+    cmp r0.w, r1.x, -c3.z, r0.w
+    cmp oC0.xyw, r0.w, -c3.z, r0.xyzz
+    max oC0.z, v2.x, c4.x
 
-// approximately 29 instruction slots used
+// approximately 31 instruction slots used
 #endif
 
 alignas(4) const uint8_t kPsVelocity[] =
@@ -232,12 +249,16 @@ alignas(4) const uint8_t kPsVelocity[] =
      15, 160, 204, 188, 140,  43, 
     172, 197,  39,  55,   0,   0, 
       0, 128,   0,   0, 128, 191, 
+     81,   0,   0,   5,   4,   0, 
+     15, 160, 111,  18, 131,  58, 
+      0,   0,   0,   0,   0,   0, 
+      0,   0,   0,   0,   0,   0, 
      31,   0,   0,   2,   5,   0, 
       0, 128,   0,   0,  11, 144, 
      31,   0,   0,   2,   5,   0, 
       1, 128,   1,   0,  11, 144, 
      31,   0,   0,   2,   5,   0, 
-      2, 128,   2,   0,   1, 144, 
+      2, 128,   2,   0,   3, 144, 
       6,   0,   0,   2,   0,   0, 
       1, 128,   1,   0, 255, 144, 
       5,   0,   0,   3,   0,   0, 
@@ -251,69 +272,75 @@ alignas(4) const uint8_t kPsVelocity[] =
       5,   0,   0,   3,   0,   0, 
       3, 128,   0,   0, 228, 128, 
       2,   0, 233, 160,   5,   0, 
-      0,   3,   0,   0,  12, 128, 
-      0,   0,  68, 128,   0,   0, 
+      0,   3,   1,   0,   3, 128, 
+      0,   0, 228, 128,   0,   0, 
       0, 160,  90,   0,   0,   4, 
       0,   0,   1, 128,   0,   0, 
     228, 128,   0,   0, 228, 129, 
       2,   0, 255, 160,   5,   0, 
-      0,   3,   1,   0,   3, 128, 
-      0,   0, 238, 128,   1,   0, 
-    238, 160,  90,   0,   0,   4, 
-      0,   0,   2, 128,   1,   0, 
-    228, 128,   1,   0, 228, 128, 
+      0,   3,   0,   0,   6, 128, 
+      1,   0, 208, 128,   1,   0, 
+    248, 160,  90,   0,   0,   4, 
+      0,   0,   8, 128,   0,   0, 
+    233, 128,   0,   0, 233, 128, 
       3,   0,   0, 160,   7,   0, 
-      0,   2,   0,   0,   2, 128, 
-      0,   0,  85, 128,   5,   0, 
-      0,   3,   1,   0,   4, 128, 
-      0,   0,  85, 128,   0,   0, 
-     85, 160,   6,   0,   0,   2, 
-      0,   0,   2, 128,   0,   0, 
-     85, 128,   5,   0,   0,   3, 
-      1,   0,   3, 128,   1,   0, 
-    170, 128,   1,   0, 228, 128, 
-      5,   0,   0,   3,   1,   0, 
-      3, 128,   1,   0, 228, 128, 
-      1,   0, 228, 160,   2,   0, 
-      0,   3,   1,   0,   4, 128, 
-      0,   0,  85, 129,   3,   0, 
+      0,   2,   0,   0,   8, 128, 
+      0,   0, 255, 128,   6,   0, 
+      0,   2,   1,   0,   4, 128, 
+      0,   0, 255, 128,   5,   0, 
+      0,   3,   0,   0,   8, 128, 
+      0,   0, 255, 128,   0,   0, 
      85, 160,   2,   0,   0,   3, 
-      0,   0,   2, 128,   0,   0, 
-     85, 129,   0,   0,  85, 160, 
+      2,   0,   1, 128,   1,   0, 
+    170, 129,   3,   0,  85, 160, 
+      2,   0,   0,   3,   1,   0, 
+      4, 128,   1,   0, 170, 129, 
+      0,   0,  85, 160,  88,   0, 
+      0,   4,   2,   0,   1, 128, 
+      2,   0,   0, 128,   3,   0, 
+    170, 160,   3,   0, 255, 160, 
      88,   0,   0,   4,   1,   0, 
       4, 128,   1,   0, 170, 128, 
-      3,   0, 170, 160,   3,   0, 
-    255, 160,  88,   0,   0,   4, 
-      0,   0,   2, 128,   0,   0, 
-     85, 128,   3,   0, 170, 161, 
-      1,   0, 170, 128,  88,   0, 
-      0,   4,   0,   0,   6, 128, 
-      0,   0,  85, 128,   0,   0, 
-    248, 128,   1,   0, 208, 128, 
+      3,   0, 170, 161,   2,   0, 
+      0, 128,   5,   0,   0,   3, 
+      0,   0,   6, 128,   0,   0, 
+    255, 128,   0,   0, 228, 128, 
+      5,   0,   0,   3,   2,   0, 
+      3, 128,   0,   0, 233, 128, 
+      1,   0, 228, 160,   2,   0, 
+      0,   3,   0,   0,   2, 128, 
+      2,   0,  85, 145,   2,   0, 
+      0, 144,   5,   0,   0,   3, 
+      1,   0,   8, 128,   0,   0, 
+     85, 128,   0,   0,   0, 160, 
+      5,   0,   0,   3,   2,   0, 
+      8, 128,   0,   0, 255, 128, 
+      1,   0, 255, 128,  88,   0, 
+      0,   4,   0,   0,  14, 128, 
+      1,   0, 170, 128,   1,   0, 
+    208, 128,   2,   0, 208, 128, 
      88,   0,   0,   4,   0,   0, 
-      3, 128,   0,   0,   0, 128, 
-      0,   0, 233, 128,   3,   0, 
+      7, 128,   0,   0,   0, 128, 
+      0,   0, 249, 128,   3,   0, 
     170, 161,   2,   0,   0,   3, 
-      0,   0,   4, 128,   2,   0, 
+      0,   0,   8, 128,   2,   0, 
       0, 160,   1,   0, 255, 145, 
      88,   0,   0,   4,   0,   0, 
-      4, 128,   0,   0, 170, 128, 
+      8, 128,   0,   0, 255, 128, 
       3,   0, 170, 160,   3,   0, 
     255, 160,   2,   0,   0,   3, 
-      0,   0,   8, 128,   2,   0, 
+      1,   0,   1, 128,   2,   0, 
       0, 160,   0,   0, 255, 145, 
      88,   0,   0,   4,   0,   0, 
-      4, 128,   0,   0, 255, 128, 
+      8, 128,   1,   0,   0, 128, 
       3,   0, 170, 161,   0,   0, 
-    170, 128,  88,   0,   0,   4, 
-      0,   8,   3, 128,   0,   0, 
-    170, 128,   3,   0, 170, 161, 
-      0,   0, 228, 128,  11,   0, 
+    255, 128,  88,   0,   0,   4, 
+      0,   8,  11, 128,   0,   0, 
+    255, 128,   3,   0, 170, 161, 
+      0,   0, 164, 128,  11,   0, 
       0,   3,   0,   8,   4, 128, 
-      2,   0,   0, 144,   3,   0, 
-    170, 161,   1,   0,   0,   2, 
-      0,   8,   8, 128,   3,   0, 
-    255, 161, 255, 255,   0,   0
+      2,   0,   0, 144,   4,   0, 
+      0, 160, 255, 255,   0,   0
 };
 
 #if 0
@@ -728,14 +755,16 @@ alignas(4) const uint8_t kPsNeighborMax[] =
 //
 
     ps_3_0
-    def c3, 9.99999996e-013, 1, 0, 0.5
-    def c4, 1000, 0.0671105608, 0.00583714992, 0
-    def c5, 2, 10000, 0.100000001, 100
-    def c6, -0.5, 1, 2, 3
-    def c7, 0.5, 1.5, 2.5, 3.5
-    def c8, 52.9829178, -0.5, -9.99999975e-005, 0.200000003
-    def c9, 4.5, -9.99999975e-006, 100000, 0
-    def c10, 1.04999995, 0.100000001, -9.99999975e-005, 4
+    def c3, 9.99999996e-013, 1, 0, 9.99999975e-005
+    def c4, 0.100000001, 100, 1.14999998, 52.9829178
+    def c5, 0.0671105608, 0.00583714992, 0, 5
+    def c6, -9.99999975e-005, -0.5, -0.920000017, 0.0799999833
+    def c7, 0.100000001, -9.99999975e-005, -3, 1
+    def c8, 1000, 0, 10000, 2
+    def c9, 0.333333343, 0.5, 0.200000003, 1.00000001e-010
+    def c10, -1.5, 1.5, -0.00249999994, 1.04999995
+    def c11, -9.99999975e-006, 100000, 0, 0
+    defi i0, 5, 0, 0, 0
     dcl_texcoord v0.xy
     dcl vPos.xy
     dcl_2d s0
@@ -744,426 +773,249 @@ alignas(4) const uint8_t kPsNeighborMax[] =
     mul r0.xy, c2, v0
     texld r0, r0, s2
     mul r0.zw, r0.xyxy, c0
-    dp2add r0.z, r0.zwzw, r0.zwzw, c3.x
-    rsq r0.z, r0.z
-    rcp r0.z, r0.z
-    texld r1, v0, s0
-    if_lt r0.z, c1.y
+    dp2add r1.x, r0.zwzw, r0.zwzw, c3.x
+    rsq r1.x, r1.x
+    rcp r1.y, r1.x
+    texld r2, v0, s0
+    if_lt r1.y, c1.y
     else
-      add r2.xy, c1.z, vPos
-      dp2add r0.w, r2, c4.yzzw, c4.w
-      frc r0.w, r0.w
-      mul r0.w, r0.w, c8.x
-      frc r0.w, r0.w
-      mul r1.w, r0.w, c8.w
-      mad r2.xy, r0, r1.w, v0
-      mov r2.zw, c3.z
-      texldl r3, r2, s1
-      mul r3.xy, r3, c0.zwzw
-      dp2add r2.z, r3, r3, c3.x
-      add r3.x, -r3.w, c3.w
-      rsq r2.z, r2.z
-      rcp r2.z, r2.z
-      cmp r2.z, r3.x, c3.z, r2.z
-      cmp r3.x, r3.x, c4.x, r3.z
-      mul r1.w, r0.z, r1.w
-      add r3.y, r2.z, c8.z
-      rcp r3.z, r2.z
-      cmp r3.y, r3.y, r3.z, c5.y
-      mad r3.y, r1.w, -r3.y, c3.y
-      mad r3.z, r2.z, c10.y, c10.z
-      rcp r3.w, c1.x
-      mul r4.xz, r2.z, c5.wyzw
-      rcp r4.y, r4.z
-      cmp r3.z, r3.z, r4.y, c5.y
-      mad r2.z, r2.z, c10.x, -r1.w
-      mul_sat r2.z, r3.z, r2.z
-      mov_sat r4.x, r4.x
-      mul r2.z, r2.z, r4.x
-      mul r4, c3.yyzz, v0.xyxx
-      texldl r4, r4, s1
-      mul r4.xy, r4, c0.zwzw
-      dp2add r3.z, r4, r4, c3.x
-      add r4.x, -r4.w, c3.w
-      rsq r3.z, r3.z
-      rcp r3.z, r3.z
-      cmp r3.z, r4.x, c3.z, r3.z
-      cmp r4.x, r4.x, c4.x, r4.z
-      mad r4.y, r3.z, c10.x, -r1.w
-      add r4.z, -r3.x, r4.x
-      add r3.x, r3.x, -r4.x
-      mad_sat r3.x, r3.x, -r3.w, c3.y
-      mul r3.x, r3.y, r3.x
-      cmp r3.x, r3.y, r3.x, c3.z
-      mad_sat r3.y, r4.z, -r3.w, c3.y
-      rcp r4.z, r3.z
-      add r5.xy, r3.z, c8.yzzw
-      cmp r4.zw, r5.xyxy, r4.z, c5.xyxy
-      mad r1.w, r1.w, -r4.w, c3.y
-      mul r3.y, r1.w, r3.y
-      cmp r1.w, r1.w, r3.y, c3.z
-      add r1.w, r1.w, r3.x
-      mul r5.xz, r3.z, c5.wyzw
-      rcp r3.x, r5.z
-      mad r3.y, r3.z, c10.y, c10.z
-      cmp r3.x, r3.y, r3.x, c5.y
-      mul_sat r3.y, r3.x, r4.y
+      add r1.z, r1.y, -c3.w
+      cmp r1.x, r1.z, r1.x, c8.z
+      mul r0.zw, r0, r1.x
+      mov r1.w, c3.w
+      add r1.x, -r1.w, c1.x
+      rcp r1.z, c1.x
+      cmp r1.x, r1.x, r1.z, c8.z
+      add r1.zw, c1.z, vPos.xyxy
+      dp2add r1.z, r1.zwzw, c5, c5.z
+      frc r1.z, r1.z
+      mul r1.z, r1.z, c4.w
+      frc r1.z, r1.z
+      add r1.z, r1.z, c6.y
+      mul r3, c3.yyzz, v0.xyxx
+      texldl r3, r3, s1
+      add r1.w, -r3.z, c3.w
+      cmp r3.xyz, r1.w, c8.xyyw, r3.zxyw
+      dp2add r2.w, r3.yzzw, r3.yzzw, c3.x
+      rsq r2.w, r2.w
+      rcp r2.w, r2.w
+      mul r4.xy, r3.yzzw, c0.zwzw
+      dp2add r3.w, r4, r4, c3.x
+      rsq r3.w, r3.w
+      rcp r3.w, r3.w
+      cmp r1.w, r1.w, c3.z, r3.w
+      mad r3.w, r1.w, c4.z, -r1.y
+      cmp r3.w, r3.w, c3.z, c3.y
+      rcp r4.z, r1.w
+      mad r4.w, r1.w, c7.x, c7.y
+      mul r5.xw, r1.w, c4.yyzx
+      rcp r5.y, r5.w
+      cmp r4.w, r4.w, r5.y, c8.z
       mov_sat r5.x, r5.x
-      mul r3.y, r3.y, r5.x
-      dp2add r1.w, r2.z, r3.y, r1.w
-      texldl r2, r2.xyww, s0
-      mul r2.xyz, r1.w, r2
-      mad r2.xyz, r1, r4.z, r2
-      add r1.w, r1.w, r4.z
-      add r6, r0.w, c6
-      add r2.w, -r6.x, c9.x
-      mul r2.w, r2.w, c8.w
-      mul r3.y, r0.z, r2.w
-      mad r4.y, r3.z, c10.x, -r3.y
-      mul_sat r4.y, r3.x, r4.y
-      mul r4.y, r5.x, r4.y
-      mad r7.xy, r0, -r2.w, v0
-      mov r7.zw, c3.z
-      texldl r8, r7, s1
-      add r2.w, -r8.w, c3.w
-      cmp r4.z, r2.w, c4.x, r8.z
-      add r5.y, -r4.z, r4.x
-      mad_sat r5.y, r5.y, -r3.w, c3.y
-      mul r5.zw, r8.xyxy, c0
-      dp2add r5.z, r5.zwzw, r5.zwzw, c3.x
-      rsq r5.z, r5.z
-      rcp r5.z, r5.z
-      cmp r2.w, r2.w, c3.z, r5.z
-      mad r5.z, r3.y, -r4.w, c3.y
-      mul r5.y, r5.z, r5.y
-      cmp r5.y, r5.z, r5.y, c3.z
-      add r5.z, r2.w, c8.z
-      rcp r5.w, r2.w
-      cmp r5.z, r5.z, r5.w, c5.y
-      mad r5.z, r3.y, -r5.z, c3.y
-      add r4.z, -r4.x, r4.z
-      mad_sat r4.z, r4.z, -r3.w, c3.y
-      mul r4.z, r5.z, r4.z
-      cmp r4.z, r5.z, r4.z, c3.z
-      add r4.z, r5.y, r4.z
-      mad r5.y, r2.w, c10.y, c10.z
-      mul r8.xz, r2.w, c5.wyzw
-      rcp r5.z, r8.z
-      cmp r5.y, r5.y, r5.z, c5.y
-      mad r2.w, r2.w, c10.x, -r3.y
-      mul_sat r2.w, r5.y, r2.w
-      mov_sat r8.x, r8.x
-      mul r2.w, r2.w, r8.x
-      dp2add r2.w, r2.w, r4.y, r4.z
-      mul r5.yzw, r6, c8.w
-      add r6, -r6.x, c7
-      mul r6, r6, c8.w
-      mad r8, r0.xyxy, -r6.xxyy, v0.xyxy
-      mul r9, r8.zwxx, c3.yyzz
-      texldl r10, r9, s1
-      mul r4.yz, r10.xxyw, c0.xzww
-      dp2add r3.y, r4.yzzw, r4.yzzw, c3.x
-      add r4.y, -r10.w, c3.w
-      rsq r3.y, r3.y
-      rcp r3.y, r3.y
-      cmp r3.y, r4.y, c3.z, r3.y
-      cmp r4.y, r4.y, c4.x, r10.z
-      add r4.z, -r4.y, r4.x
-      mad_sat r4.z, r4.z, -r3.w, c3.y
-      mad r7.z, r3.y, c10.y, c10.z
-      mul r8, r8.xyxx, c3.yyzz
-      texldl r10, r8, s1
-      mul r10.xy, r10, c0.zwzw
-      dp2add r8.z, r10, r10, c3.x
-      add r9.z, -r10.w, c3.w
-      rsq r8.z, r8.z
-      rcp r8.z, r8.z
-      cmp r8.z, r9.z, c3.z, r8.z
-      cmp r9.z, r9.z, c4.x, r10.z
-      add r10.x, r4.x, -r9.z
-      mad_sat r10.x, r10.x, -r3.w, c3.y
-      add r10.y, r8.z, c8.z
-      rcp r10.z, r8.z
-      cmp r10.y, r10.y, r10.z, c5.y
-      mad r10.z, r8.z, c10.y, c10.z
-      add r9.z, -r4.x, r9.z
-      mad_sat r9.z, r9.z, -r3.w, c3.y
-      mul r11.xz, r8.z, c5.wyzw
-      rcp r10.w, r11.z
-      cmp r10.z, r10.z, r10.w, c5.y
-      mov_sat r11.x, r11.x
-      mul r12, r0.z, r6
-      mad r6.x, r12.x, -r10.y, c3.y
-      mul r6.y, r6.x, r9.z
-      cmp r6.x, r6.x, r6.y, c3.z
-      mad r6.y, r8.z, c10.x, -r12.x
-      mul_sat r6.y, r10.z, r6.y
-      mul r6.y, r11.x, r6.y
-      mad r8.z, r3.y, c10.x, -r12.y
-      texldl r11, r8.xyww, s0
-      mad r13, r12, -r4.w, c3.y
-      mul r8.x, r10.x, r13.x
-      cmp r8.x, r13.x, r8.x, c3.z
-      add r6.x, r6.x, r8.x
-      mad r10, r3.z, c10.x, -r12
-      mul_sat r10, r3.x, r10
-      mul r10, r5.x, r10
-      dp2add r6.x, r6.y, r10.x, r6.x
-      mad r2.xyz, r11, r6.x, r2
-      add r1.w, r1.w, r6.x
-      mul r4.z, r4.z, r13.y
-      cmp r4.z, r13.y, r4.z, c3.z
-      mul r11.xz, r3.y, c5.wyzw
-      rcp r6.x, r11.z
-      cmp r6.x, r7.z, r6.x, c5.y
-      mul_sat r6.x, r6.x, r8.z
-      mov_sat r11.x, r11.x
-      mul r6.x, r6.x, r11.x
-      add r6.y, r3.y, c8.z
-      rcp r3.y, r3.y
-      cmp r3.y, r6.y, r3.y, c5.y
-      mad r3.y, r12.y, -r3.y, c3.y
-      add r4.y, -r4.x, r4.y
-      mad_sat r4.y, r4.y, -r3.w, c3.y
-      mul r4.y, r3.y, r4.y
-      cmp r3.y, r3.y, r4.y, c3.z
-      add r3.y, r4.z, r3.y
-      dp2add r3.y, r6.x, r10.y, r3.y
-      mad r6, r0.xyxy, -r6.zzww, v0.xyxy
-      mul r8, r6.zwxx, c3.yyzz
-      texldl r11, r8, s1
-      mul r4.yz, r11.xxyw, c0.xzww
-      dp2add r4.y, r4.yzzw, r4.yzzw, c3.x
-      add r4.z, -r11.w, c3.w
-      rsq r4.y, r4.y
-      rcp r4.y, r4.y
-      cmp r4.y, r4.z, c3.z, r4.y
-      cmp r4.z, r4.z, c4.x, r11.z
-      add r6.z, -r4.z, r4.x
-      mad_sat r6.z, r6.z, -r3.w, c3.y
-      mul r6.z, r13.w, r6.z
-      cmp r6.z, r13.w, r6.z, c3.z
-      mad r6.w, r4.y, c10.x, -r12.w
-      mad r7.z, r4.y, c10.y, c10.z
-      mul r11.xz, r4.y, c5.wyzw
-      rcp r8.z, r11.z
-      cmp r7.z, r7.z, r8.z, c5.y
-      mul_sat r6.w, r6.w, r7.z
-      mov_sat r11.x, r11.x
-      mul r6.w, r6.w, r11.x
-      add r7.z, r4.y, c8.z
-      rcp r4.y, r4.y
-      cmp r4.y, r7.z, r4.y, c5.y
-      mad r4.y, r12.w, -r4.y, c3.y
-      add r4.z, -r4.x, r4.z
-      mad_sat r4.z, r4.z, -r3.w, c3.y
-      mul r4.z, r4.y, r4.z
-      cmp r4.y, r4.y, r4.z, c3.z
-      add r4.y, r6.z, r4.y
-      dp2add r4.y, r6.w, r10.w, r4.y
-      mul r6, r6.xyxx, c3.yyzz
-      texldl r11, r6, s1
-      mul r10.xy, r11, c0.zwzw
-      dp2add r4.z, r10, r10, c3.x
-      add r6.z, -r11.w, c3.w
-      rsq r4.z, r4.z
-      rcp r4.z, r4.z
-      cmp r4.z, r6.z, c3.z, r4.z
-      cmp r6.z, r6.z, c4.x, r11.z
-      add r7.z, r4.x, -r6.z
-      mad_sat r7.z, r7.z, -r3.w, c3.y
-      mul r7.z, r13.z, r7.z
-      cmp r7.z, r13.z, r7.z, c3.z
-      mad r8.z, r4.z, c10.x, -r12.z
-      mad r9.z, r4.z, c10.y, c10.z
-      mul r11.xz, r4.z, c5.wyzw
-      rcp r10.x, r11.z
-      cmp r9.z, r9.z, r10.x, c5.y
-      mul_sat r8.z, r8.z, r9.z
-      mov_sat r11.x, r11.x
-      mul r8.z, r8.z, r11.x
-      add r9.z, r4.z, c8.z
-      rcp r4.z, r4.z
-      cmp r4.z, r9.z, r4.z, c5.y
-      mad r4.z, r12.z, -r4.z, c3.y
-      add r6.z, -r4.x, r6.z
-      mad_sat r6.z, r6.z, -r3.w, c3.y
-      mul r6.z, r4.z, r6.z
-      cmp r4.z, r4.z, r6.z, c3.z
-      add r4.z, r7.z, r4.z
-      dp2add r4.z, r8.z, r10.z, r4.z
-      mul r10.xyz, r0.z, r5.yzww
-      mad r11, r0.xyxy, r5.yyzz, v0.xyxy
-      mul r12, r11.zwxx, c3.yyzz
-      texldl r13, r12, s1
-      mul r5.yz, r13.xxyw, c0.xzww
-      dp2add r5.y, r5.yzzw, r5.yzzw, c3.x
-      add r5.z, -r13.w, c3.w
-      rsq r5.y, r5.y
-      rcp r5.y, r5.y
-      cmp r5.y, r5.z, c3.z, r5.y
-      cmp r5.z, r5.z, c4.x, r13.z
-      add r6.z, r4.x, -r5.z
-      mad_sat r6.z, r6.z, -r3.w, c3.y
-      mul r11, r11.xyxx, c3.yyzz
-      texldl r13, r11, s1
-      mul r13.xy, r13, c0.zwzw
-      dp2add r7.z, r13, r13, c3.x
-      add r8.z, -r13.w, c3.w
-      rsq r7.z, r7.z
-      rcp r7.z, r7.z
-      cmp r7.z, r8.z, c3.z, r7.z
-      cmp r8.z, r8.z, c4.x, r13.z
-      add r9.z, r4.x, -r8.z
-      mad_sat r9.z, r9.z, -r3.w, c3.y
-      add r10.w, r7.z, c8.z
-      rcp r11.z, r7.z
-      cmp r10.w, r10.w, r11.z, c5.y
-      mad r10.w, r10.x, -r10.w, c3.y
-      add r8.z, -r4.x, r8.z
-      mad_sat r8.z, r8.z, -r3.w, c3.y
-      mul r8.z, r10.w, r8.z
-      cmp r8.z, r10.w, r8.z, c3.z
-      mad r10.w, r7.z, c10.y, c10.z
-      mul r13.xz, r7.z, c5.wyzw
-      rcp r11.z, r13.z
-      cmp r10.w, r10.w, r11.z, c5.y
-      mad r7.z, r7.z, c10.x, -r10.x
-      mul_sat r7.z, r10.w, r7.z
-      mov_sat r13.x, r13.x
-      mul r7.z, r7.z, r13.x
-      mad r13.xyz, r3.z, c10.x, -r10
-      mul_sat r13.xyz, r3.x, r13
-      mul r13.xyz, r5.x, r13
-      mad r14.xyz, r10, -r4.w, c3.y
-      mul r9.z, r9.z, r14.x
-      cmp r9.z, r14.x, r9.z, c3.z
-      add r8.z, r8.z, r9.z
-      dp2add r7.z, r7.z, r13.x, r8.z
-      texldl r11, r11.xyww, s0
-      mad r2.xyz, r11, r7.z, r2
-      add r1.w, r1.w, r7.z
-      texldl r9, r9.xyww, s0
-      mad r2.xyz, r9, r3.y, r2
-      add r1.w, r3.y, r1.w
-      mul r3.y, r6.z, r14.y
-      cmp r3.y, r14.y, r3.y, c3.z
-      mad r6.z, r5.y, c10.x, -r10.y
-      mad r7.z, r5.y, c10.y, c10.z
-      mul r9.xz, r5.y, c5.wyzw
-      rcp r8.z, r9.z
-      cmp r7.z, r7.z, r8.z, c5.y
-      mul_sat r6.z, r6.z, r7.z
-      mov_sat r9.x, r9.x
-      mul r6.z, r6.z, r9.x
-      add r7.z, r5.y, c8.z
-      rcp r5.y, r5.y
-      cmp r5.y, r7.z, r5.y, c5.y
-      mad r5.y, r10.y, -r5.y, c3.y
-      add r5.z, -r4.x, r5.z
-      mad_sat r5.z, r5.z, -r3.w, c3.y
-      mul r5.z, r5.y, r5.z
-      cmp r5.y, r5.y, r5.z, c3.z
-      add r3.y, r3.y, r5.y
-      dp2add r3.y, r6.z, r13.y, r3.y
-      texldl r9, r12.xyww, s0
-      mad r2.xyz, r9, r3.y, r2
-      add r1.w, r1.w, r3.y
-      mad r9.xy, r0, r5.w, v0
+      add r5.yz, r1.w, c6.xxyw
+      cmp r6.xy, r5.yzzw, r4.z, c8.zwzw
+      mul r7.xyz, r2, r6.y
+      mul r6.zw, r4.xyxy, r6.x
+      dp2add r5.y, r6.zwzw, r0.zwzw, c3.z
+      add r5.y, r5_abs.y, c6.z
+      cmp r5.y, r5.z, r5.y, c6.w
+      cmp r5.yw, r5.xyzz, c3.z, c3.y
+      add r3.w, r3.w, r5.y
+      cmp r3.w, -r3.w, c3.z, c3.y
+      cmp r3.w, r5.z, r3.w, c3.z
+      add r5.y, -r1.w, -c6.y
+      mul r5.z, r1.x, -c6.y
+      cmp r7.w, r5.y, -c3.z, -c3.y
+      mov r8.zw, c3.z
       mov r9.zw, c3.z
-      texldl r11, r9, s1
-      mul r5.yz, r11.xxyw, c0.xzww
-      dp2add r3.y, r5.yzzw, r5.yzzw, c3.x
-      add r5.y, -r11.w, c3.w
-      rsq r3.y, r3.y
-      rcp r3.y, r3.y
-      cmp r3.y, r5.y, c3.z, r3.y
-      cmp r5.y, r5.y, c4.x, r11.z
-      add r5.z, r4.x, -r5.y
-      mad_sat r5.z, r5.z, -r3.w, c3.y
-      mul r5.z, r14.z, r5.z
-      cmp r5.z, r14.z, r5.z, c3.z
-      mad r5.w, r3.y, c10.x, -r10.z
-      mad r6.z, r3.y, c10.y, c10.z
-      mul r11.xz, r3.y, c5.wyzw
-      rcp r7.z, r11.z
-      cmp r6.z, r6.z, r7.z, c5.y
-      mul_sat r5.w, r5.w, r6.z
-      mov_sat r11.x, r11.x
-      mul r5.w, r5.w, r11.x
-      add r6.z, r3.y, c8.z
-      rcp r3.y, r3.y
-      cmp r3.y, r6.z, r3.y, c5.y
-      mad r3.y, r10.z, -r3.y, c3.y
-      add r5.y, -r4.x, r5.y
-      mad_sat r5.y, r5.y, -r3.w, c3.y
-      mul r5.y, r3.y, r5.y
-      cmp r3.y, r3.y, r5.y, c3.z
-      add r3.y, r5.z, r3.y
-      dp2add r3.y, r5.w, r13.z, r3.y
-      texldl r6, r6.xyww, s0
-      mad r2.xyz, r6, r4.z, r2
-      add r1.w, r4.z, r1.w
-      texldl r6, r9.xyww, s0
-      mad r2.xyz, r6, r3.y, r2
-      add r1.w, r3.y, r1.w
-      texldl r6, r8.xyww, s0
-      mad r2.xyz, r6, r4.y, r2
-      add r1.w, r4.y, r1.w
-      add r0.w, r0.w, c10.w
-      mul r0.w, r0.w, c8.w
-      mad r6.xy, r0, r0.w, v0
-      mov r6.zw, c3.z
-      texldl r8, r6, s1
-      mul r0.xy, r8, c0.zwzw
-      dp2add r0.x, r0, r0, c3.x
-      add r0.y, -r8.w, c3.w
-      rsq r0.x, r0.x
-      rcp r0.x, r0.x
-      cmp r0.x, r0.y, c3.z, r0.x
-      cmp r0.y, r0.y, c4.x, r8.z
-      mul r0.z, r0.z, r0.w
-      add r0.w, -r0.y, r4.x
-      mad_sat r0.w, r0.w, -r3.w, c3.y
-      add r3.y, r0.x, c8.z
-      rcp r4.y, r0.x
-      cmp r3.y, r3.y, r4.y, c5.y
-      mad r3.y, r0.z, -r3.y, c3.y
-      add r0.y, -r4.x, r0.y
-      mad_sat r0.y, r0.y, -r3.w, c3.y
-      mul r0.y, r3.y, r0.y
-      cmp r0.y, r3.y, r0.y, c3.z
-      mad r3.y, r0.z, -r4.w, c3.y
-      mul r0.w, r0.w, r3.y
-      cmp r0.w, r3.y, r0.w, c3.z
-      add r0.y, r0.w, r0.y
-      mad r0.w, r0.x, c10.y, c10.z
-      mul r4.xz, r0.x, c5.wyzw
-      rcp r3.y, r4.z
-      cmp r0.w, r0.w, r3.y, c5.y
-      mad r0.x, r0.x, c10.x, -r0.z
-      mul_sat r0.x, r0.w, r0.x
-      mov_sat r4.x, r4.x
-      mul r0.x, r0.x, r4.x
-      mad r0.z, r3.z, c10.x, -r0.z
-      mul_sat r0.z, r3.x, r0.z
-      mul r0.z, r5.x, r0.z
-      dp2add r0.x, r0.x, r0.z, r0.y
-      texldl r3, r6.xyww, s0
-      mad r0.yzw, r3.xxyz, r0.x, r2.xxyz
-      add r0.x, r0.x, r1.w
-      texldl r3, r7.xyww, s0
-      mad r0.yzw, r3.xxyz, r2.w, r0
-      add r0.x, r2.w, r0.x
-      rcp r1.w, r0.x
-      add r0.x, r0.x, c9.y
-      cmp r0.x, r0.x, r1.w, c9.z
-      mul r1.xyz, r0.x, r0.yzww
+      mov r10.xyz, r7
+      mov r10.w, r6.y
+      mov r11.x, c3.z
+      rep i0
+        add r11.yz, r11.x, c7.xzww
+        cmp r11.w, r11.y, r3.w, c3.z
+        cmp r11.y, -r11.w, r11.x, r11.y
+        add r12.x, r5.w, r11.w
+        cmp r12.yz, -r12.x, r6.xzww, r0.xzww
+        cmp r12.w, -r12.x, r1.w, r1.y
+        add r11.y, r11.y, -c6.y
+        add r13.x, -r1.z, r11.y
+        cmp r13.y, -r11.w, c9.x, c9.y
+        cmp r13.y, -r3.w, c9.z, r13.y
+        mul r13.x, r13.y, r13.x
+        cmp r13.zw, -r12.x, r3.xyyz, r0.xyxy
+        add r11.y, r1.z, r11.y
+        mul r11.y, r13.y, r11.y
+        mul r12.x, r12.w, r11_abs.y
+        mad r8.xy, r13.zwzw, r11.y, v0
+        texldl r14, r8, s1
+        add r15.x, -r14.z, c3.w
+        cmp r14, r15.x, c8.xyyy, r14.zxyw
+        mul r15.yz, r11.y, r13.xzww
+        dp2add r11.y, -r15.yzzw, r14.yzzw, c3.z
+        dp2add r15.y, r14.yzzw, r14.yzzw, c3.z
+        rcp r15.y, r15.y
+        mul r11.y, r11.y, r15.y
+        max r15.y, r11.y, c10.x
+        min r11.y, r15.y, c10.y
+        mul r11.y, r11.y, r14.w
+        dp2add r14.w, r14.yzzw, -r14.yzzw, c9.w
+        cmp r11.y, r14.w, c3.z, r11.y
+        add r11.y, r11.y, r14.x
+        add r11.y, r3.x, -r11.y
+        mul r14.xw, r14.yyzz, c0.zyzw
+        dp2add r15.y, r14.xwzw, r12.yzzw, c3.z
+        dp2add r14.x, r14.xwzw, r14.xwzw, c3.x
+        rsq r14.x, r14.x
+        rcp r14.x, r14.x
+        cmp r14.x, r15.x, c3.z, r14.x
+        rcp r14.w, r14.x
+        mul_sat r15.x, r14.w, r15_abs.y
+        add r15.y, r14.x, -c3.w
+        cmp r14.w, r15.y, r14.w, c8.z
+        mad r14.w, r12.x, -r14.w, c3.y
+        add r15.y, r11.y, c10.z
+        mul_sat r15.y, r1.x, r15.y
+        mul r15.z, r14.w, r15.y
+        cmp r14.w, r14.w, r15.z, c3.z
+        add r15.z, -r14.x, -c6.y
+        cmp r15.x, r15.z, c3.z, r15.x
+        mul r15.w, r15.x, r15.x
+        mul r14.w, r14.w, r15.w
+        if_ne r11.w, -r11.w
+        else
+          dp2add r15.w, r14.yzzw, r14.yzzw, c3.x
+          rsq r15.w, r15.w
+          rcp r15.w, r15.w
+          mul r15.w, r2.w, r15.w
+          rcp r15.w, r15.w
+          dp2add r14.y, r3.yzzw, r14.yzzw, c3.z
+          mul_sat r14.y, r15.w, r14.y
+          cmp r14.z, r15.z, c3.z, r7.w
+          cmp r14.y, r14.z, c3.z, r14.y
+          mad r11.y, r11_abs.y, -r5.z, c3.y
+          max r14.z, r11.y, c3.z
+          mul r11.y, r14.z, r14.y
+          dp2add r14.y, r4, r12.yzzw, c3.z
+          mul_sat r14.y, r4.z, r14_abs.y
+          cmp r14.y, r5.y, c3.z, r14.y
+          mul r14.z, r15.x, r14.y
+          mul r11.y, r11.y, r14.z
+          add r14.z, -r15.y, c3.y
+          mad r15.x, r12.x, -r6.x, c3.y
+          mul r14.z, r14.z, r15.x
+          cmp r14.z, r15.x, r14.z, c3.z
+          mul r14.y, r14.y, r14.y
+          mad r14.y, r14.z, r14.y, r14.w
+          mad r14.z, r14.x, c7.x, c7.y
+          mul r15.xz, r14.x, c4.yyxw
+          rcp r15.y, r15.z
+          cmp r14.z, r14.z, r15.y, c8.z
+          mad r14.x, r14.x, c10.w, -r12.x
+          mul_sat r14.x, r14.z, r14.x
+          mov_sat r15.x, r15.x
+          mul r14.x, r14.x, r15.x
+          mul r11.y, r11.y, r14.x
+          mad r12.x, r1.w, c10.w, -r12.x
+          mul_sat r12.x, r4.w, r12.x
+          mul r12.x, r5.x, r12.x
+          dp2add r14.w, r11.y, r12.x, r14.y
+        endif
+        mul r11.y, r12.w, r13_abs.x
+        mad r9.xy, -r13.zwzw, r13.x, v0
+        texldl r15, r9, s1
+        add r12.x, -r15.z, c3.w
+        cmp r15, r12.x, c8.xyyy, r15.zxyw
+        mul r13.xz, r13.x, -r13.zyww
+        dp2add r12.w, -r13.xzzw, r15.yzzw, c3.z
+        dp2add r13.x, r15.yzzw, r15.yzzw, c3.z
+        rcp r13.x, r13.x
+        mul r12.w, r12.w, r13.x
+        max r13.x, r12.w, c10.x
+        min r12.w, r13.x, c10.y
+        mul r12.w, r12.w, r15.w
+        dp2add r13.x, r15.yzzw, -r15.yzzw, c9.w
+        cmp r12.w, r13.x, c3.z, r12.w
+        add r12.w, r12.w, r15.x
+        add r12.w, r3.x, -r12.w
+        add r13.x, r12.w, c10.z
+        mul_sat r13.x, r1.x, r13.x
+        mul r13.y, r13.y, c5.w
+        mul r13.zw, r15.xyyz, c0
+        dp2add r14.x, r13.zwzw, r12.yzzw, c3.z
+        dp2add r13.z, r13.zwzw, r13.zwzw, c3.x
+        rsq r13.z, r13.z
+        rcp r13.z, r13.z
+        cmp r12.x, r12.x, c3.z, r13.z
+        rcp r13.z, r12.x
+        mul_sat r13.w, r13.z, r14_abs.x
+        add r14.x, r12.x, -c3.w
+        cmp r13.z, r14.x, r13.z, c8.z
+        mad r13.z, r11.y, -r13.z, c3.y
+        mul r14.x, r13.z, r13.x
+        cmp r13.z, r13.z, r14.x, c3.z
+        add r14.x, -r12.x, -c6.y
+        cmp r13.w, r14.x, c3.z, r13.w
+        mul r14.y, r13.w, r13.w
+        mul r13.z, r13.z, r14.y
+        if_ne r11.w, -r11.w
+        else
+          dp2add r11.w, r4, r12.yzzw, c3.z
+          mul_sat r11.w, r4.z, r11_abs.w
+          cmp r11.w, r5.y, c3.z, r11.w
+          dp2add r12.y, r3.yzzw, r15.yzzw, c3.z
+          dp2add r12.z, r15.yzzw, r15.yzzw, c3.x
+          cmp r14.x, r14.x, c3.z, r7.w
+          mad r12.w, r12_abs.w, -r5.z, c3.y
+          mul r13.w, r13.w, r11.w
+          mad r14.y, r1.w, c10.w, -r11.y
+          mul_sat r14.y, r4.w, r14.y
+          rsq r12.z, r12.z
+          rcp r12.z, r12.z
+          mul r12.z, r2.w, r12.z
+          rcp r12.z, r12.z
+          mul_sat r12.y, r12.z, r12.y
+          cmp r12.y, r14.x, c3.z, r12.y
+          max r14.x, r12.w, c3.z
+          mul r12.y, r12.y, r14.x
+          mul r12.y, r13.w, r12.y
+          add r12.z, -r13.x, c3.y
+          mad r12.w, r11.y, -r6.x, c3.y
+          mul r12.z, r12.w, r12.z
+          cmp r12.z, r12.w, r12.z, c3.z
+          mul r11.w, r11.w, r11.w
+          mad r11.w, r12.z, r11.w, r13.z
+          mul r12.z, r5.x, r14.y
+          mad r12.w, r12.x, c7.x, c7.y
+          mul r14.xz, r12.x, c4.yyxw
+          rcp r13.x, r14.z
+          cmp r12.w, r12.w, r13.x, c8.z
+          mad r11.y, r12.x, c10.w, -r11.y
+          mul_sat r11.y, r12.w, r11.y
+          mov_sat r14.x, r14.x
+          mul r11.y, r11.y, r14.x
+          mul r11.y, r11.y, r12.y
+          dp2add r13.z, r11.y, r12.z, r11.w
+        endif
+        mul r11.y, r13.y, r14.w
+        texldl r12, r8.xyww, s0
+        mad r12.xyz, r12, r11.y, r10
+        mad r8.x, r14.w, r13.y, r10.w
+        mul r8.y, r13.y, r13.z
+        texldl r14, r9.xyww, s0
+        mad r10.xyz, r14, r8.y, r12
+        mad r10.w, r13.z, r13.y, r8.x
+        mov r11.x, r11.z
+      endrep
+      rcp r0.x, r10.w
+      add r0.y, r10.w, c11.x
+      cmp r0.x, r0.y, r0.x, c11.y
+      mul r2.xyz, r0.x, r10
     endif
-    mov oC0.xyz, r1
+    mov oC0.xyz, r2
     mov oC0.w, c3.y
 
-// approximately 467 instruction slots used (44 texture, 423 arithmetic)
+// approximately 281 instruction slots used (12 texture, 269 arithmetic)
 #endif
 
 alignas(4) const uint8_t kPsGather[] =
@@ -1225,35 +1077,43 @@ alignas(4) const uint8_t kPsGather[] =
      81,   0,   0,   5,   3,   0, 
      15, 160, 204, 188, 140,  43, 
       0,   0, 128,  63,   0,   0, 
-      0,   0,   0,   0,   0,  63, 
+      0,   0,  23, 183, 209,  56, 
      81,   0,   0,   5,   4,   0, 
-     15, 160,   0,   0, 122,  68, 
-     67, 113, 137,  61, 144,  69, 
-    191,  59,   0,   0,   0,   0, 
+     15, 160, 205, 204, 204,  61, 
+      0,   0, 200,  66,  51,  51, 
+    147,  63, 130, 238,  83,  66, 
      81,   0,   0,   5,   5,   0, 
-     15, 160,   0,   0,   0,  64, 
-      0,  64,  28,  70, 205, 204, 
-    204,  61,   0,   0, 200,  66, 
+     15, 160,  67, 113, 137,  61, 
+    144,  69, 191,  59,   0,   0, 
+      0,   0,   0,   0, 160,  64, 
      81,   0,   0,   5,   6,   0, 
-     15, 160,   0,   0,   0, 191, 
-      0,   0, 128,  63,   0,   0, 
-      0,  64,   0,   0,  64,  64, 
+     15, 160,  23, 183, 209, 184, 
+      0,   0,   0, 191,  31, 133, 
+    107, 191,   8, 215, 163,  61, 
      81,   0,   0,   5,   7,   0, 
-     15, 160,   0,   0,   0,  63, 
-      0,   0, 192,  63,   0,   0, 
-     32,  64,   0,   0,  96,  64, 
+     15, 160, 205, 204, 204,  61, 
+     23, 183, 209, 184,   0,   0, 
+     64, 192,   0,   0, 128,  63, 
      81,   0,   0,   5,   8,   0, 
-     15, 160, 130, 238,  83,  66, 
-      0,   0,   0, 191,  23, 183, 
-    209, 184, 205, 204,  76,  62, 
+     15, 160,   0,   0, 122,  68, 
+      0,   0,   0,   0,   0,  64, 
+     28,  70,   0,   0,   0,  64, 
      81,   0,   0,   5,   9,   0, 
-     15, 160,   0,   0, 144,  64, 
-    172, 197,  39, 183,   0,  80, 
-    195,  71,   0,   0,   0,   0, 
+     15, 160, 171, 170, 170,  62, 
+      0,   0,   0,  63, 205, 204, 
+     76,  62, 255, 230, 219,  46, 
      81,   0,   0,   5,  10,   0, 
-     15, 160, 102, 102, 134,  63, 
-    205, 204, 204,  61,  23, 183, 
-    209, 184,   0,   0, 128,  64, 
+     15, 160,   0,   0, 192, 191, 
+      0,   0, 192,  63,  10, 215, 
+     35, 187, 102, 102, 134,  63, 
+     81,   0,   0,   5,  11,   0, 
+     15, 160, 172, 197,  39, 183, 
+      0,  80, 195,  71,   0,   0, 
+      0,   0,   0,   0,   0,   0, 
+     48,   0,   0,   5,   0,   0, 
+     15, 240,   5,   0,   0,   0, 
+      0,   0,   0,   0,   0,   0, 
+      0,   0,   0,   0,   0,   0, 
      31,   0,   0,   2,   5,   0, 
       0, 128,   0,   0,   3, 144, 
      31,   0,   0,   2,   0,   0, 
@@ -1272,1183 +1132,664 @@ alignas(4) const uint8_t kPsGather[] =
     228, 160,   5,   0,   0,   3, 
       0,   0,  12, 128,   0,   0, 
      68, 128,   0,   0, 228, 160, 
-     90,   0,   0,   4,   0,   0, 
-      4, 128,   0,   0, 238, 128, 
+     90,   0,   0,   4,   1,   0, 
+      1, 128,   0,   0, 238, 128, 
       0,   0, 238, 128,   3,   0, 
       0, 160,   7,   0,   0,   2, 
-      0,   0,   4, 128,   0,   0, 
-    170, 128,   6,   0,   0,   2, 
-      0,   0,   4, 128,   0,   0, 
-    170, 128,  66,   0,   0,   3, 
-      1,   0,  15, 128,   0,   0, 
+      1,   0,   1, 128,   1,   0, 
+      0, 128,   6,   0,   0,   2, 
+      1,   0,   2, 128,   1,   0, 
+      0, 128,  66,   0,   0,   3, 
+      2,   0,  15, 128,   0,   0, 
     228, 144,   0,   8, 228, 160, 
-     41,   0,   4,   2,   0,   0, 
-    170, 128,   1,   0,  85, 160, 
+     41,   0,   4,   2,   1,   0, 
+     85, 128,   1,   0,  85, 160, 
      42,   0,   0,   0,   2,   0, 
-      0,   3,   2,   0,   3, 128, 
-      1,   0, 170, 160,   0,  16, 
-    228, 144,  90,   0,   0,   4, 
-      0,   0,   8, 128,   2,   0, 
-    228, 128,   4,   0, 233, 160, 
-      4,   0, 255, 160,  19,   0, 
-      0,   2,   0,   0,   8, 128, 
-      0,   0, 255, 128,   5,   0, 
-      0,   3,   0,   0,   8, 128, 
-      0,   0, 255, 128,   8,   0, 
-      0, 160,  19,   0,   0,   2, 
-      0,   0,   8, 128,   0,   0, 
-    255, 128,   5,   0,   0,   3, 
-      1,   0,   8, 128,   0,   0, 
-    255, 128,   8,   0, 255, 160, 
-      4,   0,   0,   4,   2,   0, 
-      3, 128,   0,   0, 228, 128, 
-      1,   0, 255, 128,   0,   0, 
-    228, 144,   1,   0,   0,   2, 
-      2,   0,  12, 128,   3,   0, 
-    170, 160,  95,   0,   0,   3, 
-      3,   0,  15, 128,   2,   0, 
-    228, 128,   1,   8, 228, 160, 
-      5,   0,   0,   3,   3,   0, 
-      3, 128,   3,   0, 228, 128, 
-      0,   0, 238, 160,  90,   0, 
-      0,   4,   2,   0,   4, 128, 
-      3,   0, 228, 128,   3,   0, 
-    228, 128,   3,   0,   0, 160, 
-      2,   0,   0,   3,   3,   0, 
-      1, 128,   3,   0, 255, 129, 
-      3,   0, 255, 160,   7,   0, 
-      0,   2,   2,   0,   4, 128, 
-      2,   0, 170, 128,   6,   0, 
-      0,   2,   2,   0,   4, 128, 
-      2,   0, 170, 128,  88,   0, 
-      0,   4,   2,   0,   4, 128, 
-      3,   0,   0, 128,   3,   0, 
-    170, 160,   2,   0, 170, 128, 
-     88,   0,   0,   4,   3,   0, 
-      1, 128,   3,   0,   0, 128, 
-      4,   0,   0, 160,   3,   0, 
-    170, 128,   5,   0,   0,   3, 
-      1,   0,   8, 128,   0,   0, 
-    170, 128,   1,   0, 255, 128, 
-      2,   0,   0,   3,   3,   0, 
-      2, 128,   2,   0, 170, 128, 
-      8,   0, 170, 160,   6,   0, 
-      0,   2,   3,   0,   4, 128, 
-      2,   0, 170, 128,  88,   0, 
-      0,   4,   3,   0,   2, 128, 
-      3,   0,  85, 128,   3,   0, 
-    170, 128,   5,   0,  85, 160, 
-      4,   0,   0,   4,   3,   0, 
-      2, 128,   1,   0, 255, 128, 
-      3,   0,  85, 129,   3,   0, 
-     85, 160,   4,   0,   0,   4, 
-      3,   0,   4, 128,   2,   0, 
-    170, 128,  10,   0,  85, 160, 
-     10,   0, 170, 160,   6,   0, 
-      0,   2,   3,   0,   8, 128, 
-      1,   0,   0, 160,   5,   0, 
-      0,   3,   4,   0,   5, 128, 
-      2,   0, 170, 128,   5,   0, 
-    231, 160,   6,   0,   0,   2, 
-      4,   0,   2, 128,   4,   0, 
-    170, 128,  88,   0,   0,   4, 
-      3,   0,   4, 128,   3,   0, 
-    170, 128,   4,   0,  85, 128, 
-      5,   0,  85, 160,   4,   0, 
-      0,   4,   2,   0,   4, 128, 
-      2,   0, 170, 128,  10,   0, 
-      0, 160,   1,   0, 255, 129, 
-      5,   0,   0,   3,   2,   0, 
-     20, 128,   3,   0, 170, 128, 
-      2,   0, 170, 128,   1,   0, 
-      0,   2,   4,   0,  17, 128, 
-      4,   0,   0, 128,   5,   0, 
-      0,   3,   2,   0,   4, 128, 
-      2,   0, 170, 128,   4,   0, 
-      0, 128,   5,   0,   0,   3, 
-      4,   0,  15, 128,   3,   0, 
-    165, 160,   0,   0,   4, 144, 
-     95,   0,   0,   3,   4,   0, 
-     15, 128,   4,   0, 228, 128, 
-      1,   8, 228, 160,   5,   0, 
-      0,   3,   4,   0,   3, 128, 
-      4,   0, 228, 128,   0,   0, 
-    238, 160,  90,   0,   0,   4, 
-      3,   0,   4, 128,   4,   0, 
-    228, 128,   4,   0, 228, 128, 
-      3,   0,   0, 160,   2,   0, 
-      0,   3,   4,   0,   1, 128, 
-      4,   0, 255, 129,   3,   0, 
-    255, 160,   7,   0,   0,   2, 
-      3,   0,   4, 128,   3,   0, 
-    170, 128,   6,   0,   0,   2, 
-      3,   0,   4, 128,   3,   0, 
-    170, 128,  88,   0,   0,   4, 
-      3,   0,   4, 128,   4,   0, 
-      0, 128,   3,   0, 170, 160, 
-      3,   0, 170, 128,  88,   0, 
-      0,   4,   4,   0,   1, 128, 
-      4,   0,   0, 128,   4,   0, 
-      0, 160,   4,   0, 170, 128, 
-      4,   0,   0,   4,   4,   0, 
-      2, 128,   3,   0, 170, 128, 
-     10,   0,   0, 160,   1,   0, 
-    255, 129,   2,   0,   0,   3, 
-      4,   0,   4, 128,   3,   0, 
-      0, 129,   4,   0,   0, 128, 
-      2,   0,   0,   3,   3,   0, 
-      1, 128,   3,   0,   0, 128, 
-      4,   0,   0, 129,   4,   0, 
-      0,   4,   3,   0,  17, 128, 
-      3,   0,   0, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      5,   0,   0,   3,   3,   0, 
-      1, 128,   3,   0,  85, 128, 
-      3,   0,   0, 128,  88,   0, 
-      0,   4,   3,   0,   1, 128, 
-      3,   0,  85, 128,   3,   0, 
-      0, 128,   3,   0, 170, 160, 
-      4,   0,   0,   4,   3,   0, 
-     18, 128,   4,   0, 170, 128, 
-      3,   0, 255, 129,   3,   0, 
-     85, 160,   6,   0,   0,   2, 
-      4,   0,   4, 128,   3,   0, 
-    170, 128,   2,   0,   0,   3, 
-      5,   0,   3, 128,   3,   0, 
-    170, 128,   8,   0, 233, 160, 
-     88,   0,   0,   4,   4,   0, 
-     12, 128,   5,   0,  68, 128, 
-      4,   0, 170, 128,   5,   0, 
-     68, 160,   4,   0,   0,   4, 
-      1,   0,   8, 128,   1,   0, 
-    255, 128,   4,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   3,   0,   2, 128, 
-      1,   0, 255, 128,   3,   0, 
-     85, 128,  88,   0,   0,   4, 
-      1,   0,   8, 128,   1,   0, 
-    255, 128,   3,   0,  85, 128, 
-      3,   0, 170, 160,   2,   0, 
-      0,   3,   1,   0,   8, 128, 
-      1,   0, 255, 128,   3,   0, 
-      0, 128,   5,   0,   0,   3, 
-      5,   0,   5, 128,   3,   0, 
-    170, 128,   5,   0, 231, 160, 
-      6,   0,   0,   2,   3,   0, 
-      1, 128,   5,   0, 170, 128, 
-      4,   0,   0,   4,   3,   0, 
-      2, 128,   3,   0, 170, 128, 
-     10,   0,  85, 160,  10,   0, 
-    170, 160,  88,   0,   0,   4, 
-      3,   0,   1, 128,   3,   0, 
-     85, 128,   3,   0,   0, 128, 
-      5,   0,  85, 160,   5,   0, 
-      0,   3,   3,   0,  18, 128, 
-      3,   0,   0, 128,   4,   0, 
-     85, 128,   1,   0,   0,   2, 
-      5,   0,  17, 128,   5,   0, 
-      0, 128,   5,   0,   0,   3, 
-      3,   0,   2, 128,   3,   0, 
-     85, 128,   5,   0,   0, 128, 
+      0,   3,   1,   0,   4, 128, 
+      1,   0,  85, 128,   3,   0, 
+    255, 161,  88,   0,   0,   4, 
+      1,   0,   1, 128,   1,   0, 
+    170, 128,   1,   0,   0, 128, 
+      8,   0, 170, 160,   5,   0, 
+      0,   3,   0,   0,  12, 128, 
+      0,   0, 228, 128,   1,   0, 
+      0, 128,   1,   0,   0,   2, 
+      1,   0,   8, 128,   3,   0, 
+    255, 160,   2,   0,   0,   3, 
+      1,   0,   1, 128,   1,   0, 
+    255, 129,   1,   0,   0, 160, 
+      6,   0,   0,   2,   1,   0, 
+      4, 128,   1,   0,   0, 160, 
+     88,   0,   0,   4,   1,   0, 
+      1, 128,   1,   0,   0, 128, 
+      1,   0, 170, 128,   8,   0, 
+    170, 160,   2,   0,   0,   3, 
+      1,   0,  12, 128,   1,   0, 
+    170, 160,   0,  16,  68, 144, 
      90,   0,   0,   4,   1,   0, 
-      8, 128,   2,   0, 170, 128, 
-      3,   0,  85, 128,   1,   0, 
-    255, 128,  95,   0,   0,   3, 
-      2,   0,  15, 128,   2,   0, 
-    244, 128,   0,   8, 228, 160, 
-      5,   0,   0,   3,   2,   0, 
-      7, 128,   1,   0, 255, 128, 
-      2,   0, 228, 128,   4,   0, 
-      0,   4,   2,   0,   7, 128, 
-      1,   0, 228, 128,   4,   0, 
-    170, 128,   2,   0, 228, 128, 
+      4, 128,   1,   0, 238, 128, 
+      5,   0, 228, 160,   5,   0, 
+    170, 160,  19,   0,   0,   2, 
+      1,   0,   4, 128,   1,   0, 
+    170, 128,   5,   0,   0,   3, 
+      1,   0,   4, 128,   1,   0, 
+    170, 128,   4,   0, 255, 160, 
+     19,   0,   0,   2,   1,   0, 
+      4, 128,   1,   0, 170, 128, 
       2,   0,   0,   3,   1,   0, 
-      8, 128,   1,   0, 255, 128, 
-      4,   0, 170, 128,   2,   0, 
-      0,   3,   6,   0,  15, 128, 
-      0,   0, 255, 128,   6,   0, 
-    228, 160,   2,   0,   0,   3, 
-      2,   0,   8, 128,   6,   0, 
-      0, 129,   9,   0,   0, 160, 
-      5,   0,   0,   3,   2,   0, 
-      8, 128,   2,   0, 255, 128, 
-      8,   0, 255, 160,   5,   0, 
-      0,   3,   3,   0,   2, 128, 
-      0,   0, 170, 128,   2,   0, 
-    255, 128,   4,   0,   0,   4, 
-      4,   0,   2, 128,   3,   0, 
-    170, 128,  10,   0,   0, 160, 
-      3,   0,  85, 129,   5,   0, 
-      0,   3,   4,   0,  18, 128, 
-      3,   0,   0, 128,   4,   0, 
-     85, 128,   5,   0,   0,   3, 
-      4,   0,   2, 128,   5,   0, 
-      0, 128,   4,   0,  85, 128, 
-      4,   0,   0,   4,   7,   0, 
-      3, 128,   0,   0, 228, 128, 
-      2,   0, 255, 129,   0,   0, 
-    228, 144,   1,   0,   0,   2, 
-      7,   0,  12, 128,   3,   0, 
-    170, 160,  95,   0,   0,   3, 
-      8,   0,  15, 128,   7,   0, 
+      4, 128,   1,   0, 170, 128, 
+      6,   0,  85, 160,   5,   0, 
+      0,   3,   3,   0,  15, 128, 
+      3,   0, 165, 160,   0,   0, 
+      4, 144,  95,   0,   0,   3, 
+      3,   0,  15, 128,   3,   0, 
     228, 128,   1,   8, 228, 160, 
-      2,   0,   0,   3,   2,   0, 
-      8, 128,   8,   0, 255, 129, 
+      2,   0,   0,   3,   1,   0, 
+      8, 128,   3,   0, 170, 129, 
       3,   0, 255, 160,  88,   0, 
-      0,   4,   4,   0,   4, 128, 
-      2,   0, 255, 128,   4,   0, 
-      0, 160,   8,   0, 170, 128, 
-      2,   0,   0,   3,   5,   0, 
-      2, 128,   4,   0, 170, 129, 
-      4,   0,   0, 128,   4,   0, 
-      0,   4,   5,   0,  18, 128, 
-      5,   0,  85, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      5,   0,   0,   3,   5,   0, 
-     12, 128,   8,   0,  68, 128, 
-      0,   0, 228, 160,  90,   0, 
-      0,   4,   5,   0,   4, 128, 
-      5,   0, 238, 128,   5,   0, 
-    238, 128,   3,   0,   0, 160, 
-      7,   0,   0,   2,   5,   0, 
-      4, 128,   5,   0, 170, 128, 
-      6,   0,   0,   2,   5,   0, 
-      4, 128,   5,   0, 170, 128, 
-     88,   0,   0,   4,   2,   0, 
-      8, 128,   2,   0, 255, 128, 
-      3,   0, 170, 160,   5,   0, 
-    170, 128,   4,   0,   0,   4, 
-      5,   0,   4, 128,   3,   0, 
-     85, 128,   4,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   5,   0,   2, 128, 
-      5,   0, 170, 128,   5,   0, 
-     85, 128,  88,   0,   0,   4, 
-      5,   0,   2, 128,   5,   0, 
-    170, 128,   5,   0,  85, 128, 
-      3,   0, 170, 160,   2,   0, 
-      0,   3,   5,   0,   4, 128, 
-      2,   0, 255, 128,   8,   0, 
-    170, 160,   6,   0,   0,   2, 
-      5,   0,   8, 128,   2,   0, 
+      0,   4,   3,   0,   7, 128, 
+      1,   0, 255, 128,   8,   0, 
+    212, 160,   3,   0, 210, 128, 
+     90,   0,   0,   4,   2,   0, 
+      8, 128,   3,   0, 233, 128, 
+      3,   0, 233, 128,   3,   0, 
+      0, 160,   7,   0,   0,   2, 
+      2,   0,   8, 128,   2,   0, 
+    255, 128,   6,   0,   0,   2, 
+      2,   0,   8, 128,   2,   0, 
+    255, 128,   5,   0,   0,   3, 
+      4,   0,   3, 128,   3,   0, 
+    233, 128,   0,   0, 238, 160, 
+     90,   0,   0,   4,   3,   0, 
+      8, 128,   4,   0, 228, 128, 
+      4,   0, 228, 128,   3,   0, 
+      0, 160,   7,   0,   0,   2, 
+      3,   0,   8, 128,   3,   0, 
+    255, 128,   6,   0,   0,   2, 
+      3,   0,   8, 128,   3,   0, 
     255, 128,  88,   0,   0,   4, 
-      5,   0,   4, 128,   5,   0, 
-    170, 128,   5,   0, 255, 128, 
-      5,   0,  85, 160,   4,   0, 
-      0,   4,   5,   0,   4, 128, 
-      3,   0,  85, 128,   5,   0, 
-    170, 129,   3,   0,  85, 160, 
-      2,   0,   0,   3,   4,   0, 
-      4, 128,   4,   0,   0, 129, 
-      4,   0, 170, 128,   4,   0, 
-      0,   4,   4,   0,  20, 128, 
-      4,   0, 170, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      5,   0,   0,   3,   4,   0, 
-      4, 128,   5,   0, 170, 128, 
-      4,   0, 170, 128,  88,   0, 
-      0,   4,   4,   0,   4, 128, 
-      5,   0, 170, 128,   4,   0, 
-    170, 128,   3,   0, 170, 160, 
-      2,   0,   0,   3,   4,   0, 
-      4, 128,   5,   0,  85, 128, 
-      4,   0, 170, 128,   4,   0, 
-      0,   4,   5,   0,   2, 128, 
-      2,   0, 255, 128,  10,   0, 
-     85, 160,  10,   0, 170, 160, 
-      5,   0,   0,   3,   8,   0, 
-      5, 128,   2,   0, 255, 128, 
-      5,   0, 231, 160,   6,   0, 
-      0,   2,   5,   0,   4, 128, 
-      8,   0, 170, 128,  88,   0, 
-      0,   4,   5,   0,   2, 128, 
-      5,   0,  85, 128,   5,   0, 
-    170, 128,   5,   0,  85, 160, 
-      4,   0,   0,   4,   2,   0, 
-      8, 128,   2,   0, 255, 128, 
-     10,   0,   0, 160,   3,   0, 
-     85, 129,   5,   0,   0,   3, 
-      2,   0,  24, 128,   5,   0, 
-     85, 128,   2,   0, 255, 128, 
-      1,   0,   0,   2,   8,   0, 
-     17, 128,   8,   0,   0, 128, 
-      5,   0,   0,   3,   2,   0, 
-      8, 128,   2,   0, 255, 128, 
-      8,   0,   0, 128,  90,   0, 
-      0,   4,   2,   0,   8, 128, 
-      2,   0, 255, 128,   4,   0, 
-     85, 128,   4,   0, 170, 128, 
-      5,   0,   0,   3,   5,   0, 
-     14, 128,   6,   0, 228, 128, 
-      8,   0, 255, 160,   2,   0, 
-      0,   3,   6,   0,  15, 128, 
-      6,   0,   0, 129,   7,   0, 
-    228, 160,   5,   0,   0,   3, 
-      6,   0,  15, 128,   6,   0, 
-    228, 128,   8,   0, 255, 160, 
-      4,   0,   0,   4,   8,   0, 
-     15, 128,   0,   0,  68, 128, 
-      6,   0,  80, 129,   0,   0, 
-     68, 144,   5,   0,   0,   3, 
-      9,   0,  15, 128,   8,   0, 
-     14, 128,   3,   0, 165, 160, 
-     95,   0,   0,   3,  10,   0, 
-     15, 128,   9,   0, 228, 128, 
-      1,   8, 228, 160,   5,   0, 
-      0,   3,   4,   0,   6, 128, 
-     10,   0, 208, 128,   0,   0, 
-    248, 160,  90,   0,   0,   4, 
-      3,   0,   2, 128,   4,   0, 
-    233, 128,   4,   0, 233, 128, 
-      3,   0,   0, 160,   2,   0, 
-      0,   3,   4,   0,   2, 128, 
-     10,   0, 255, 129,   3,   0, 
-    255, 160,   7,   0,   0,   2, 
-      3,   0,   2, 128,   3,   0, 
-     85, 128,   6,   0,   0,   2, 
-      3,   0,   2, 128,   3,   0, 
-     85, 128,  88,   0,   0,   4, 
-      3,   0,   2, 128,   4,   0, 
-     85, 128,   3,   0, 170, 160, 
-      3,   0,  85, 128,  88,   0, 
-      0,   4,   4,   0,   2, 128, 
-      4,   0,  85, 128,   4,   0, 
-      0, 160,  10,   0, 170, 128, 
-      2,   0,   0,   3,   4,   0, 
-      4, 128,   4,   0,  85, 129, 
-      4,   0,   0, 128,   4,   0, 
-      0,   4,   4,   0,  20, 128, 
-      4,   0, 170, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      4,   0,   0,   4,   7,   0, 
-      4, 128,   3,   0,  85, 128, 
-     10,   0,  85, 160,  10,   0, 
-    170, 160,   5,   0,   0,   3, 
-      8,   0,  15, 128,   8,   0, 
-      4, 128,   3,   0, 165, 160, 
-     95,   0,   0,   3,  10,   0, 
-     15, 128,   8,   0, 228, 128, 
-      1,   8, 228, 160,   5,   0, 
-      0,   3,  10,   0,   3, 128, 
-     10,   0, 228, 128,   0,   0, 
-    238, 160,  90,   0,   0,   4, 
-      8,   0,   4, 128,  10,   0, 
-    228, 128,  10,   0, 228, 128, 
-      3,   0,   0, 160,   2,   0, 
-      0,   3,   9,   0,   4, 128, 
-     10,   0, 255, 129,   3,   0, 
-    255, 160,   7,   0,   0,   2, 
-      8,   0,   4, 128,   8,   0, 
-    170, 128,   6,   0,   0,   2, 
-      8,   0,   4, 128,   8,   0, 
-    170, 128,  88,   0,   0,   4, 
-      8,   0,   4, 128,   9,   0, 
-    170, 128,   3,   0, 170, 160, 
-      8,   0, 170, 128,  88,   0, 
-      0,   4,   9,   0,   4, 128, 
-      9,   0, 170, 128,   4,   0, 
-      0, 160,  10,   0, 170, 128, 
-      2,   0,   0,   3,  10,   0, 
-      1, 128,   4,   0,   0, 128, 
-      9,   0, 170, 129,   4,   0, 
-      0,   4,  10,   0,  17, 128, 
-     10,   0,   0, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      2,   0,   0,   3,  10,   0, 
-      2, 128,   8,   0, 170, 128, 
-      8,   0, 170, 160,   6,   0, 
-      0,   2,  10,   0,   4, 128, 
-      8,   0, 170, 128,  88,   0, 
-      0,   4,  10,   0,   2, 128, 
-     10,   0,  85, 128,  10,   0, 
-    170, 128,   5,   0,  85, 160, 
-      4,   0,   0,   4,  10,   0, 
-      4, 128,   8,   0, 170, 128, 
-     10,   0,  85, 160,  10,   0, 
-    170, 160,   2,   0,   0,   3, 
-      9,   0,   4, 128,   4,   0, 
-      0, 129,   9,   0, 170, 128, 
-      4,   0,   0,   4,   9,   0, 
-     20, 128,   9,   0, 170, 128, 
-      3,   0, 255, 129,   3,   0, 
-     85, 160,   5,   0,   0,   3, 
-     11,   0,   5, 128,   8,   0, 
-    170, 128,   5,   0, 231, 160, 
-      6,   0,   0,   2,  10,   0, 
-      8, 128,  11,   0, 170, 128, 
-     88,   0,   0,   4,  10,   0, 
-      4, 128,  10,   0, 170, 128, 
-     10,   0, 255, 128,   5,   0, 
-     85, 160,   1,   0,   0,   2, 
-     11,   0,  17, 128,  11,   0, 
-      0, 128,   5,   0,   0,   3, 
-     12,   0,  15, 128,   0,   0, 
-    170, 128,   6,   0, 228, 128, 
-      4,   0,   0,   4,   6,   0, 
-      1, 128,  12,   0,   0, 128, 
-     10,   0,  85, 129,   3,   0, 
-     85, 160,   5,   0,   0,   3, 
-      6,   0,   2, 128,   6,   0, 
-      0, 128,   9,   0, 170, 128, 
-     88,   0,   0,   4,   6,   0, 
-      1, 128,   6,   0,   0, 128, 
-      6,   0,  85, 128,   3,   0, 
-    170, 160,   4,   0,   0,   4, 
-      6,   0,   2, 128,   8,   0, 
-    170, 128,  10,   0,   0, 160, 
-     12,   0,   0, 129,   5,   0, 
-      0,   3,   6,   0,  18, 128, 
-     10,   0, 170, 128,   6,   0, 
-     85, 128,   5,   0,   0,   3, 
-      6,   0,   2, 128,  11,   0, 
-      0, 128,   6,   0,  85, 128, 
-      4,   0,   0,   4,   8,   0, 
-      4, 128,   3,   0,  85, 128, 
-     10,   0,   0, 160,  12,   0, 
-     85, 129,  95,   0,   0,   3, 
-     11,   0,  15, 128,   8,   0, 
-    244, 128,   0,   8, 228, 160, 
-      4,   0,   0,   4,  13,   0, 
-     15, 128,  12,   0, 228, 128, 
-      4,   0, 255, 129,   3,   0, 
-     85, 160,   5,   0,   0,   3, 
-      8,   0,   1, 128,  10,   0, 
-      0, 128,  13,   0,   0, 128, 
-     88,   0,   0,   4,   8,   0, 
-      1, 128,  13,   0,   0, 128, 
-      8,   0,   0, 128,   3,   0, 
-    170, 160,   2,   0,   0,   3, 
-      6,   0,   1, 128,   6,   0, 
-      0, 128,   8,   0,   0, 128, 
-      4,   0,   0,   4,  10,   0, 
-     15, 128,   3,   0, 170, 128, 
-     10,   0,   0, 160,  12,   0, 
-    228, 129,   5,   0,   0,   3, 
-     10,   0,  31, 128,   3,   0, 
-      0, 128,  10,   0, 228, 128, 
-      5,   0,   0,   3,  10,   0, 
-     15, 128,   5,   0,   0, 128, 
-     10,   0, 228, 128,  90,   0, 
-      0,   4,   6,   0,   1, 128, 
-      6,   0,  85, 128,  10,   0, 
-      0, 128,   6,   0,   0, 128, 
-      4,   0,   0,   4,   2,   0, 
-      7, 128,  11,   0, 228, 128, 
-      6,   0,   0, 128,   2,   0, 
-    228, 128,   2,   0,   0,   3, 
       1,   0,   8, 128,   1,   0, 
-    255, 128,   6,   0,   0, 128, 
-      5,   0,   0,   3,   4,   0, 
-      4, 128,   4,   0, 170, 128, 
-     13,   0,  85, 128,  88,   0, 
-      0,   4,   4,   0,   4, 128, 
-     13,   0,  85, 128,   4,   0, 
-    170, 128,   3,   0, 170, 160, 
-      5,   0,   0,   3,  11,   0, 
-      5, 128,   3,   0,  85, 128, 
-      5,   0, 231, 160,   6,   0, 
-      0,   2,   6,   0,   1, 128, 
-     11,   0, 170, 128,  88,   0, 
-      0,   4,   6,   0,   1, 128, 
-      7,   0, 170, 128,   6,   0, 
-      0, 128,   5,   0,  85, 160, 
-      5,   0,   0,   3,   6,   0, 
-     17, 128,   6,   0,   0, 128, 
-      8,   0, 170, 128,   1,   0, 
-      0,   2,  11,   0,  17, 128, 
-     11,   0,   0, 128,   5,   0, 
-      0,   3,   6,   0,   1, 128, 
-      6,   0,   0, 128,  11,   0, 
-      0, 128,   2,   0,   0,   3, 
-      6,   0,   2, 128,   3,   0, 
-     85, 128,   8,   0, 170, 160, 
-      6,   0,   0,   2,   3,   0, 
-      2, 128,   3,   0,  85, 128, 
+    255, 128,   3,   0, 170, 160, 
+      3,   0, 255, 128,   4,   0, 
+      0,   4,   3,   0,   8, 128, 
+      1,   0, 255, 128,   4,   0, 
+    170, 160,   1,   0,  85, 129, 
      88,   0,   0,   4,   3,   0, 
-      2, 128,   6,   0,  85, 128, 
-      3,   0,  85, 128,   5,   0, 
-     85, 160,   4,   0,   0,   4, 
-      3,   0,   2, 128,  12,   0, 
-     85, 128,   3,   0,  85, 129, 
-      3,   0,  85, 160,   2,   0, 
-      0,   3,   4,   0,   2, 128, 
-      4,   0,   0, 129,   4,   0, 
-     85, 128,   4,   0,   0,   4, 
-      4,   0,  18, 128,   4,   0, 
-     85, 128,   3,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   4,   0,   2, 128, 
-      3,   0,  85, 128,   4,   0, 
-     85, 128,  88,   0,   0,   4, 
-      3,   0,   2, 128,   3,   0, 
-     85, 128,   4,   0,  85, 128, 
-      3,   0, 170, 160,   2,   0, 
-      0,   3,   3,   0,   2, 128, 
-      4,   0, 170, 128,   3,   0, 
-     85, 128,  90,   0,   0,   4, 
-      3,   0,   2, 128,   6,   0, 
-      0, 128,  10,   0,  85, 128, 
-      3,   0,  85, 128,   4,   0, 
-      0,   4,   6,   0,  15, 128, 
-      0,   0,  68, 128,   6,   0, 
-    250, 129,   0,   0,  68, 144, 
-      5,   0,   0,   3,   8,   0, 
-     15, 128,   6,   0,  14, 128, 
-      3,   0, 165, 160,  95,   0, 
-      0,   3,  11,   0,  15, 128, 
-      8,   0, 228, 128,   1,   8, 
-    228, 160,   5,   0,   0,   3, 
-      4,   0,   6, 128,  11,   0, 
-    208, 128,   0,   0, 248, 160, 
-     90,   0,   0,   4,   4,   0, 
-      2, 128,   4,   0, 233, 128, 
-      4,   0, 233, 128,   3,   0, 
-      0, 160,   2,   0,   0,   3, 
-      4,   0,   4, 128,  11,   0, 
-    255, 129,   3,   0, 255, 160, 
-      7,   0,   0,   2,   4,   0, 
-      2, 128,   4,   0,  85, 128, 
-      6,   0,   0,   2,   4,   0, 
-      2, 128,   4,   0,  85, 128, 
-     88,   0,   0,   4,   4,   0, 
-      2, 128,   4,   0, 170, 128, 
-      3,   0, 170, 160,   4,   0, 
-     85, 128,  88,   0,   0,   4, 
-      4,   0,   4, 128,   4,   0, 
-    170, 128,   4,   0,   0, 160, 
-     11,   0, 170, 128,   2,   0, 
-      0,   3,   6,   0,   4, 128, 
-      4,   0, 170, 129,   4,   0, 
-      0, 128,   4,   0,   0,   4, 
-      6,   0,  20, 128,   6,   0, 
-    170, 128,   3,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   6,   0,   4, 128, 
-     13,   0, 255, 128,   6,   0, 
-    170, 128,  88,   0,   0,   4, 
-      6,   0,   4, 128,  13,   0, 
-    255, 128,   6,   0, 170, 128, 
-      3,   0, 170, 160,   4,   0, 
-      0,   4,   6,   0,   8, 128, 
-      4,   0,  85, 128,  10,   0, 
-      0, 160,  12,   0, 255, 129, 
-      4,   0,   0,   4,   7,   0, 
-      4, 128,   4,   0,  85, 128, 
-     10,   0,  85, 160,  10,   0, 
-    170, 160,   5,   0,   0,   3, 
-     11,   0,   5, 128,   4,   0, 
-     85, 128,   5,   0, 231, 160, 
-      6,   0,   0,   2,   8,   0, 
-      4, 128,  11,   0, 170, 128, 
-     88,   0,   0,   4,   7,   0, 
-      4, 128,   7,   0, 170, 128, 
-      8,   0, 170, 128,   5,   0, 
-     85, 160,   5,   0,   0,   3, 
-      6,   0,  24, 128,   6,   0, 
-    255, 128,   7,   0, 170, 128, 
-      1,   0,   0,   2,  11,   0, 
-     17, 128,  11,   0,   0, 128, 
-      5,   0,   0,   3,   6,   0, 
-      8, 128,   6,   0, 255, 128, 
-     11,   0,   0, 128,   2,   0, 
-      0,   3,   7,   0,   4, 128, 
-      4,   0,  85, 128,   8,   0, 
-    170, 160,   6,   0,   0,   2, 
-      4,   0,   2, 128,   4,   0, 
-     85, 128,  88,   0,   0,   4, 
-      4,   0,   2, 128,   7,   0, 
-    170, 128,   4,   0,  85, 128, 
-      5,   0,  85, 160,   4,   0, 
-      0,   4,   4,   0,   2, 128, 
-     12,   0, 255, 128,   4,   0, 
-     85, 129,   3,   0,  85, 160, 
-      2,   0,   0,   3,   4,   0, 
-      4, 128,   4,   0,   0, 129, 
-      4,   0, 170, 128,   4,   0, 
-      0,   4,   4,   0,  20, 128, 
-      4,   0, 170, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      5,   0,   0,   3,   4,   0, 
-      4, 128,   4,   0,  85, 128, 
-      4,   0, 170, 128,  88,   0, 
-      0,   4,   4,   0,   2, 128, 
-      4,   0,  85, 128,   4,   0, 
-    170, 128,   3,   0, 170, 160, 
-      2,   0,   0,   3,   4,   0, 
-      2, 128,   6,   0, 170, 128, 
-      4,   0,  85, 128,  90,   0, 
-      0,   4,   4,   0,   2, 128, 
-      6,   0, 255, 128,  10,   0, 
-    255, 128,   4,   0,  85, 128, 
-      5,   0,   0,   3,   6,   0, 
-     15, 128,   6,   0,   4, 128, 
-      3,   0, 165, 160,  95,   0, 
-      0,   3,  11,   0,  15, 128, 
-      6,   0, 228, 128,   1,   8, 
-    228, 160,   5,   0,   0,   3, 
-     10,   0,   3, 128,  11,   0, 
-    228, 128,   0,   0, 238, 160, 
-     90,   0,   0,   4,   4,   0, 
-      4, 128,  10,   0, 228, 128, 
-     10,   0, 228, 128,   3,   0, 
-      0, 160,   2,   0,   0,   3, 
-      6,   0,   4, 128,  11,   0, 
-    255, 129,   3,   0, 255, 160, 
-      7,   0,   0,   2,   4,   0, 
-      4, 128,   4,   0, 170, 128, 
-      6,   0,   0,   2,   4,   0, 
-      4, 128,   4,   0, 170, 128, 
-     88,   0,   0,   4,   4,   0, 
-      4, 128,   6,   0, 170, 128, 
-      3,   0, 170, 160,   4,   0, 
-    170, 128,  88,   0,   0,   4, 
-      6,   0,   4, 128,   6,   0, 
-    170, 128,   4,   0,   0, 160, 
-     11,   0, 170, 128,   2,   0, 
-      0,   3,   7,   0,   4, 128, 
-      4,   0,   0, 128,   6,   0, 
-    170, 129,   4,   0,   0,   4, 
-      7,   0,  20, 128,   7,   0, 
-    170, 128,   3,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   7,   0,   4, 128, 
-     13,   0, 170, 128,   7,   0, 
-    170, 128,  88,   0,   0,   4, 
-      7,   0,   4, 128,  13,   0, 
-    170, 128,   7,   0, 170, 128, 
-      3,   0, 170, 160,   4,   0, 
-      0,   4,   8,   0,   4, 128, 
-      4,   0, 170, 128,  10,   0, 
-      0, 160,  12,   0, 170, 129, 
-      4,   0,   0,   4,   9,   0, 
-      4, 128,   4,   0, 170, 128, 
-     10,   0,  85, 160,  10,   0, 
-    170, 160,   5,   0,   0,   3, 
-     11,   0,   5, 128,   4,   0, 
-    170, 128,   5,   0, 231, 160, 
-      6,   0,   0,   2,  10,   0, 
-      1, 128,  11,   0, 170, 128, 
-     88,   0,   0,   4,   9,   0, 
-      4, 128,   9,   0, 170, 128, 
-     10,   0,   0, 128,   5,   0, 
-     85, 160,   5,   0,   0,   3, 
-      8,   0,  20, 128,   8,   0, 
-    170, 128,   9,   0, 170, 128, 
-      1,   0,   0,   2,  11,   0, 
-     17, 128,  11,   0,   0, 128, 
-      5,   0,   0,   3,   8,   0, 
-      4, 128,   8,   0, 170, 128, 
-     11,   0,   0, 128,   2,   0, 
-      0,   3,   9,   0,   4, 128, 
-      4,   0, 170, 128,   8,   0, 
-    170, 160,   6,   0,   0,   2, 
-      4,   0,   4, 128,   4,   0, 
-    170, 128,  88,   0,   0,   4, 
-      4,   0,   4, 128,   9,   0, 
-    170, 128,   4,   0, 170, 128, 
-      5,   0,  85, 160,   4,   0, 
-      0,   4,   4,   0,   4, 128, 
-     12,   0, 170, 128,   4,   0, 
-    170, 129,   3,   0,  85, 160, 
-      2,   0,   0,   3,   6,   0, 
-      4, 128,   4,   0,   0, 129, 
-      6,   0, 170, 128,   4,   0, 
-      0,   4,   6,   0,  20, 128, 
-      6,   0, 170, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      5,   0,   0,   3,   6,   0, 
-      4, 128,   4,   0, 170, 128, 
-      6,   0, 170, 128,  88,   0, 
-      0,   4,   4,   0,   4, 128, 
-      4,   0, 170, 128,   6,   0, 
-    170, 128,   3,   0, 170, 160, 
-      2,   0,   0,   3,   4,   0, 
-      4, 128,   7,   0, 170, 128, 
-      4,   0, 170, 128,  90,   0, 
-      0,   4,   4,   0,   4, 128, 
-      8,   0, 170, 128,  10,   0, 
-    170, 128,   4,   0, 170, 128, 
-      5,   0,   0,   3,  10,   0, 
-      7, 128,   0,   0, 170, 128, 
-      5,   0, 249, 128,   4,   0, 
-      0,   4,  11,   0,  15, 128, 
-      0,   0,  68, 128,   5,   0, 
-    165, 128,   0,   0,  68, 144, 
-      5,   0,   0,   3,  12,   0, 
-     15, 128,  11,   0,  14, 128, 
-      3,   0, 165, 160,  95,   0, 
-      0,   3,  13,   0,  15, 128, 
-     12,   0, 228, 128,   1,   8, 
-    228, 160,   5,   0,   0,   3, 
-      5,   0,   6, 128,  13,   0, 
-    208, 128,   0,   0, 248, 160, 
+      8, 128,   3,   0, 255, 128, 
+      3,   0, 170, 160,   3,   0, 
+     85, 160,   6,   0,   0,   2, 
+      4,   0,   4, 128,   1,   0, 
+    255, 128,   4,   0,   0,   4, 
+      4,   0,   8, 128,   1,   0, 
+    255, 128,   7,   0,   0, 160, 
+      7,   0,  85, 160,   5,   0, 
+      0,   3,   5,   0,   9, 128, 
+      1,   0, 255, 128,   4,   0, 
+     37, 160,   6,   0,   0,   2, 
+      5,   0,   2, 128,   5,   0, 
+    255, 128,  88,   0,   0,   4, 
+      4,   0,   8, 128,   4,   0, 
+    255, 128,   5,   0,  85, 128, 
+      8,   0, 170, 160,   1,   0, 
+      0,   2,   5,   0,  17, 128, 
+      5,   0,   0, 128,   2,   0, 
+      0,   3,   5,   0,   6, 128, 
+      1,   0, 255, 128,   6,   0, 
+    208, 160,  88,   0,   0,   4, 
+      6,   0,   3, 128,   5,   0, 
+    233, 128,   4,   0, 170, 128, 
+      8,   0, 238, 160,   5,   0, 
+      0,   3,   7,   0,   7, 128, 
+      2,   0, 228, 128,   6,   0, 
+     85, 128,   5,   0,   0,   3, 
+      6,   0,  12, 128,   4,   0, 
+     68, 128,   6,   0,   0, 128, 
      90,   0,   0,   4,   5,   0, 
-      2, 128,   5,   0, 233, 128, 
-      5,   0, 233, 128,   3,   0, 
-      0, 160,   2,   0,   0,   3, 
-      5,   0,   4, 128,  13,   0, 
-    255, 129,   3,   0, 255, 160, 
-      7,   0,   0,   2,   5,   0, 
-      2, 128,   5,   0,  85, 128, 
-      6,   0,   0,   2,   5,   0, 
-      2, 128,   5,   0,  85, 128, 
+      2, 128,   6,   0, 238, 128, 
+      0,   0, 238, 128,   3,   0, 
+    170, 160,   2,   0,   0,   3, 
+      5,   0,   2, 128,   5,   0, 
+     85, 139,   6,   0, 170, 160, 
      88,   0,   0,   4,   5,   0, 
       2, 128,   5,   0, 170, 128, 
-      3,   0, 170, 160,   5,   0, 
-     85, 128,  88,   0,   0,   4, 
-      5,   0,   4, 128,   5,   0, 
-    170, 128,   4,   0,   0, 160, 
-     13,   0, 170, 128,   2,   0, 
-      0,   3,   6,   0,   4, 128, 
-      4,   0,   0, 128,   5,   0, 
-    170, 129,   4,   0,   0,   4, 
-      6,   0,  20, 128,   6,   0, 
-    170, 128,   3,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,  11,   0,  15, 128, 
-     11,   0,   4, 128,   3,   0, 
-    165, 160,  95,   0,   0,   3, 
-     13,   0,  15, 128,  11,   0, 
-    228, 128,   1,   8, 228, 160, 
-      5,   0,   0,   3,  13,   0, 
-      3, 128,  13,   0, 228, 128, 
-      0,   0, 238, 160,  90,   0, 
-      0,   4,   7,   0,   4, 128, 
-     13,   0, 228, 128,  13,   0, 
-    228, 128,   3,   0,   0, 160, 
-      2,   0,   0,   3,   8,   0, 
-      4, 128,  13,   0, 255, 129, 
-      3,   0, 255, 160,   7,   0, 
-      0,   2,   7,   0,   4, 128, 
-      7,   0, 170, 128,   6,   0, 
-      0,   2,   7,   0,   4, 128, 
-      7,   0, 170, 128,  88,   0, 
-      0,   4,   7,   0,   4, 128, 
-      8,   0, 170, 128,   3,   0, 
-    170, 160,   7,   0, 170, 128, 
-     88,   0,   0,   4,   8,   0, 
-      4, 128,   8,   0, 170, 128, 
-      4,   0,   0, 160,  13,   0, 
-    170, 128,   2,   0,   0,   3, 
-      9,   0,   4, 128,   4,   0, 
-      0, 128,   8,   0, 170, 129, 
-      4,   0,   0,   4,   9,   0, 
-     20, 128,   9,   0, 170, 128, 
-      3,   0, 255, 129,   3,   0, 
-     85, 160,   2,   0,   0,   3, 
-     10,   0,   8, 128,   7,   0, 
-    170, 128,   8,   0, 170, 160, 
-      6,   0,   0,   2,  11,   0, 
-      4, 128,   7,   0, 170, 128, 
-     88,   0,   0,   4,  10,   0, 
-      8, 128,  10,   0, 255, 128, 
-     11,   0, 170, 128,   5,   0, 
-     85, 160,   4,   0,   0,   4, 
-     10,   0,   8, 128,  10,   0, 
-      0, 128,  10,   0, 255, 129, 
+      5,   0,  85, 128,   6,   0, 
+    255, 160,  88,   0,   0,   4, 
+      5,   0,  10, 128,   5,   0, 
+    164, 128,   3,   0, 170, 160, 
       3,   0,  85, 160,   2,   0, 
-      0,   3,   8,   0,   4, 128, 
-      4,   0,   0, 129,   8,   0, 
-    170, 128,   4,   0,   0,   4, 
-      8,   0,  20, 128,   8,   0, 
-    170, 128,   3,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   8,   0,   4, 128, 
-     10,   0, 255, 128,   8,   0, 
-    170, 128,  88,   0,   0,   4, 
-      8,   0,   4, 128,  10,   0, 
-    255, 128,   8,   0, 170, 128, 
-      3,   0, 170, 160,   4,   0, 
-      0,   4,  10,   0,   8, 128, 
-      7,   0, 170, 128,  10,   0, 
-     85, 160,  10,   0, 170, 160, 
-      5,   0,   0,   3,  13,   0, 
-      5, 128,   7,   0, 170, 128, 
-      5,   0, 231, 160,   6,   0, 
-      0,   2,  11,   0,   4, 128, 
-     13,   0, 170, 128,  88,   0, 
-      0,   4,  10,   0,   8, 128, 
-     10,   0, 255, 128,  11,   0, 
-    170, 128,   5,   0,  85, 160, 
-      4,   0,   0,   4,   7,   0, 
-      4, 128,   7,   0, 170, 128, 
-     10,   0,   0, 160,  10,   0, 
-      0, 129,   5,   0,   0,   3, 
-      7,   0,  20, 128,  10,   0, 
-    255, 128,   7,   0, 170, 128, 
-      1,   0,   0,   2,  13,   0, 
-     17, 128,  13,   0,   0, 128, 
-      5,   0,   0,   3,   7,   0, 
-      4, 128,   7,   0, 170, 128, 
-     13,   0,   0, 128,   4,   0, 
-      0,   4,  13,   0,   7, 128, 
-      3,   0, 170, 128,  10,   0, 
-      0, 160,  10,   0, 228, 129, 
-      5,   0,   0,   3,  13,   0, 
-     23, 128,   3,   0,   0, 128, 
-     13,   0, 228, 128,   5,   0, 
-      0,   3,  13,   0,   7, 128, 
-      5,   0,   0, 128,  13,   0, 
-    228, 128,   4,   0,   0,   4, 
-     14,   0,   7, 128,  10,   0, 
-    228, 128,   4,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   9,   0,   4, 128, 
-      9,   0, 170, 128,  14,   0, 
-      0, 128,  88,   0,   0,   4, 
-      9,   0,   4, 128,  14,   0, 
-      0, 128,   9,   0, 170, 128, 
-      3,   0, 170, 160,   2,   0, 
-      0,   3,   8,   0,   4, 128, 
-      8,   0, 170, 128,   9,   0, 
-    170, 128,  90,   0,   0,   4, 
-      7,   0,   4, 128,   7,   0, 
-    170, 128,  13,   0,   0, 128, 
-      8,   0, 170, 128,  95,   0, 
-      0,   3,  11,   0,  15, 128, 
-     11,   0, 244, 128,   0,   8, 
-    228, 160,   4,   0,   0,   4, 
-      2,   0,   7, 128,  11,   0, 
-    228, 128,   7,   0, 170, 128, 
-      2,   0, 228, 128,   2,   0, 
-      0,   3,   1,   0,   8, 128, 
-      1,   0, 255, 128,   7,   0, 
-    170, 128,  95,   0,   0,   3, 
-      9,   0,  15, 128,   9,   0, 
-    244, 128,   0,   8, 228, 160, 
-      4,   0,   0,   4,   2,   0, 
-      7, 128,   9,   0, 228, 128, 
-      3,   0,  85, 128,   2,   0, 
-    228, 128,   2,   0,   0,   3, 
-      1,   0,   8, 128,   3,   0, 
-     85, 128,   1,   0, 255, 128, 
-      5,   0,   0,   3,   3,   0, 
-      2, 128,   6,   0, 170, 128, 
-     14,   0,  85, 128,  88,   0, 
-      0,   4,   3,   0,   2, 128, 
-     14,   0,  85, 128,   3,   0, 
-     85, 128,   3,   0, 170, 160, 
-      4,   0,   0,   4,   6,   0, 
-      4, 128,   5,   0,  85, 128, 
-     10,   0,   0, 160,  10,   0, 
-     85, 129,   4,   0,   0,   4, 
-      7,   0,   4, 128,   5,   0, 
-     85, 128,  10,   0,  85, 160, 
-     10,   0, 170, 160,   5,   0, 
-      0,   3,   9,   0,   5, 128, 
-      5,   0,  85, 128,   5,   0, 
-    231, 160,   6,   0,   0,   2, 
-      8,   0,   4, 128,   9,   0, 
-    170, 128,  88,   0,   0,   4, 
-      7,   0,   4, 128,   7,   0, 
-    170, 128,   8,   0, 170, 128, 
-      5,   0,  85, 160,   5,   0, 
-      0,   3,   6,   0,  20, 128, 
-      6,   0, 170, 128,   7,   0, 
-    170, 128,   1,   0,   0,   2, 
-      9,   0,  17, 128,   9,   0, 
-      0, 128,   5,   0,   0,   3, 
-      6,   0,   4, 128,   6,   0, 
-    170, 128,   9,   0,   0, 128, 
-      2,   0,   0,   3,   7,   0, 
-      4, 128,   5,   0,  85, 128, 
-      8,   0, 170, 160,   6,   0, 
-      0,   2,   5,   0,   2, 128, 
-      5,   0,  85, 128,  88,   0, 
-      0,   4,   5,   0,   2, 128, 
-      7,   0, 170, 128,   5,   0, 
-     85, 128,   5,   0,  85, 160, 
-      4,   0,   0,   4,   5,   0, 
-      2, 128,  10,   0,  85, 128, 
-      5,   0,  85, 129,   3,   0, 
-     85, 160,   2,   0,   0,   3, 
-      5,   0,   4, 128,   4,   0, 
-      0, 129,   5,   0, 170, 128, 
-      4,   0,   0,   4,   5,   0, 
-     20, 128,   5,   0, 170, 128, 
-      3,   0, 255, 129,   3,   0, 
-     85, 160,   5,   0,   0,   3, 
-      5,   0,   4, 128,   5,   0, 
-     85, 128,   5,   0, 170, 128, 
-     88,   0,   0,   4,   5,   0, 
-      2, 128,   5,   0,  85, 128, 
+      0,   3,   3,   0,   8, 128, 
+      3,   0, 255, 128,   5,   0, 
+     85, 128,  88,   0,   0,   4, 
+      3,   0,   8, 128,   3,   0, 
+    255, 129,   3,   0, 170, 160, 
+      3,   0,  85, 160,  88,   0, 
+      0,   4,   3,   0,   8, 128, 
       5,   0, 170, 128,   3,   0, 
-    170, 160,   2,   0,   0,   3, 
-      3,   0,   2, 128,   3,   0, 
-     85, 128,   5,   0,  85, 128, 
-     90,   0,   0,   4,   3,   0, 
-      2, 128,   6,   0, 170, 128, 
-     13,   0,  85, 128,   3,   0, 
-     85, 128,  95,   0,   0,   3, 
-      9,   0,  15, 128,  12,   0, 
-    244, 128,   0,   8, 228, 160, 
-      4,   0,   0,   4,   2,   0, 
-      7, 128,   9,   0, 228, 128, 
-      3,   0,  85, 128,   2,   0, 
-    228, 128,   2,   0,   0,   3, 
-      1,   0,   8, 128,   1,   0, 
-    255, 128,   3,   0,  85, 128, 
-      4,   0,   0,   4,   9,   0, 
-      3, 128,   0,   0, 228, 128, 
-      5,   0, 255, 128,   0,   0, 
-    228, 144,   1,   0,   0,   2, 
-      9,   0,  12, 128,   3,   0, 
-    170, 160,  95,   0,   0,   3, 
-     11,   0,  15, 128,   9,   0, 
-    228, 128,   1,   8, 228, 160, 
-      5,   0,   0,   3,   5,   0, 
-      6, 128,  11,   0, 208, 128, 
-      0,   0, 248, 160,  90,   0, 
-      0,   4,   3,   0,   2, 128, 
-      5,   0, 233, 128,   5,   0, 
-    233, 128,   3,   0,   0, 160, 
+    255, 128,   3,   0, 170, 160, 
       2,   0,   0,   3,   5,   0, 
+      2, 128,   1,   0, 255, 129, 
+      6,   0,  85, 161,   5,   0, 
+      0,   3,   5,   0,   4, 128, 
+      1,   0,   0, 128,   6,   0, 
+     85, 161,  88,   0,   0,   4, 
+      7,   0,   8, 128,   5,   0, 
+     85, 128,   3,   0, 170, 161, 
+      3,   0,  85, 161,   1,   0, 
+      0,   2,   8,   0,  12, 128, 
+      3,   0, 170, 160,   1,   0, 
+      0,   2,   9,   0,  12, 128, 
+      3,   0, 170, 160,   1,   0, 
+      0,   2,  10,   0,   7, 128, 
+      7,   0, 228, 128,   1,   0, 
+      0,   2,  10,   0,   8, 128, 
+      6,   0,  85, 128,   1,   0, 
+      0,   2,  11,   0,   1, 128, 
+      3,   0, 170, 160,  38,   0, 
+      0,   1,   0,   0, 228, 240, 
+      2,   0,   0,   3,  11,   0, 
+      6, 128,  11,   0,   0, 128, 
+      7,   0, 248, 160,  88,   0, 
+      0,   4,  11,   0,   8, 128, 
+     11,   0,  85, 128,   3,   0, 
+    255, 128,   3,   0, 170, 160, 
+     88,   0,   0,   4,  11,   0, 
       2, 128,  11,   0, 255, 129, 
-      3,   0, 255, 160,   7,   0, 
-      0,   2,   3,   0,   2, 128, 
-      3,   0,  85, 128,   6,   0, 
-      0,   2,   3,   0,   2, 128, 
-      3,   0,  85, 128,  88,   0, 
-      0,   4,   3,   0,   2, 128, 
-      5,   0,  85, 128,   3,   0, 
-    170, 160,   3,   0,  85, 128, 
-     88,   0,   0,   4,   5,   0, 
-      2, 128,   5,   0,  85, 128, 
-      4,   0,   0, 160,  11,   0, 
-    170, 128,   2,   0,   0,   3, 
-      5,   0,   4, 128,   4,   0, 
-      0, 128,   5,   0,  85, 129, 
-      4,   0,   0,   4,   5,   0, 
-     20, 128,   5,   0, 170, 128, 
-      3,   0, 255, 129,   3,   0, 
-     85, 160,   5,   0,   0,   3, 
-      5,   0,   4, 128,  14,   0, 
-    170, 128,   5,   0, 170, 128, 
-     88,   0,   0,   4,   5,   0, 
-      4, 128,  14,   0, 170, 128, 
-      5,   0, 170, 128,   3,   0, 
-    170, 160,   4,   0,   0,   4, 
-      5,   0,   8, 128,   3,   0, 
-     85, 128,  10,   0,   0, 160, 
-     10,   0, 170, 129,   4,   0, 
-      0,   4,   6,   0,   4, 128, 
-      3,   0,  85, 128,  10,   0, 
-     85, 160,  10,   0, 170, 160, 
-      5,   0,   0,   3,  11,   0, 
-      5, 128,   3,   0,  85, 128, 
-      5,   0, 231, 160,   6,   0, 
-      0,   2,   7,   0,   4, 128, 
-     11,   0, 170, 128,  88,   0, 
-      0,   4,   6,   0,   4, 128, 
-      6,   0, 170, 128,   7,   0, 
-    170, 128,   5,   0,  85, 160, 
-      5,   0,   0,   3,   5,   0, 
-     24, 128,   5,   0, 255, 128, 
-      6,   0, 170, 128,   1,   0, 
-      0,   2,  11,   0,  17, 128, 
-     11,   0,   0, 128,   5,   0, 
-      0,   3,   5,   0,   8, 128, 
-      5,   0, 255, 128,  11,   0, 
-      0, 128,   2,   0,   0,   3, 
-      6,   0,   4, 128,   3,   0, 
-     85, 128,   8,   0, 170, 160, 
-      6,   0,   0,   2,   3,   0, 
-      2, 128,   3,   0,  85, 128, 
-     88,   0,   0,   4,   3,   0, 
-      2, 128,   6,   0, 170, 128, 
-      3,   0,  85, 128,   5,   0, 
-     85, 160,   4,   0,   0,   4, 
-      3,   0,   2, 128,  10,   0, 
-    170, 128,   3,   0,  85, 129, 
-      3,   0,  85, 160,   2,   0, 
-      0,   3,   5,   0,   2, 128, 
-      4,   0,   0, 129,   5,   0, 
-     85, 128,   4,   0,   0,   4, 
-      5,   0,  18, 128,   5,   0, 
-     85, 128,   3,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   5,   0,   2, 128, 
-      3,   0,  85, 128,   5,   0, 
-     85, 128,  88,   0,   0,   4, 
-      3,   0,   2, 128,   3,   0, 
-     85, 128,   5,   0,  85, 128, 
-      3,   0, 170, 160,   2,   0, 
-      0,   3,   3,   0,   2, 128, 
-      5,   0, 170, 128,   3,   0, 
-     85, 128,  90,   0,   0,   4, 
-      3,   0,   2, 128,   5,   0, 
-    255, 128,  13,   0, 170, 128, 
-      3,   0,  85, 128,  95,   0, 
-      0,   3,   6,   0,  15, 128, 
-      6,   0, 244, 128,   0,   8, 
-    228, 160,   4,   0,   0,   4, 
-      2,   0,   7, 128,   6,   0, 
-    228, 128,   4,   0, 170, 128, 
-      2,   0, 228, 128,   2,   0, 
-      0,   3,   1,   0,   8, 128, 
-      4,   0, 170, 128,   1,   0, 
-    255, 128,  95,   0,   0,   3, 
-      6,   0,  15, 128,   9,   0, 
-    244, 128,   0,   8, 228, 160, 
-      4,   0,   0,   4,   2,   0, 
-      7, 128,   6,   0, 228, 128, 
-      3,   0,  85, 128,   2,   0, 
-    228, 128,   2,   0,   0,   3, 
-      1,   0,   8, 128,   3,   0, 
-     85, 128,   1,   0, 255, 128, 
-     95,   0,   0,   3,   6,   0, 
-     15, 128,   8,   0, 244, 128, 
-      0,   8, 228, 160,   4,   0, 
-      0,   4,   2,   0,   7, 128, 
-      6,   0, 228, 128,   4,   0, 
-     85, 128,   2,   0, 228, 128, 
-      2,   0,   0,   3,   1,   0, 
-      8, 128,   4,   0,  85, 128, 
-      1,   0, 255, 128,   2,   0, 
-      0,   3,   0,   0,   8, 128, 
-      0,   0, 255, 128,  10,   0, 
-    255, 160,   5,   0,   0,   3, 
-      0,   0,   8, 128,   0,   0, 
-    255, 128,   8,   0, 255, 160, 
-      4,   0,   0,   4,   6,   0, 
-      3, 128,   0,   0, 228, 128, 
-      0,   0, 255, 128,   0,   0, 
-    228, 144,   1,   0,   0,   2, 
-      6,   0,  12, 128,   3,   0, 
-    170, 160,  95,   0,   0,   3, 
-      8,   0,  15, 128,   6,   0, 
-    228, 128,   1,   8, 228, 160, 
-      5,   0,   0,   3,   0,   0, 
-      3, 128,   8,   0, 228, 128, 
-      0,   0, 238, 160,  90,   0, 
-      0,   4,   0,   0,   1, 128, 
-      0,   0, 228, 128,   0,   0, 
-    228, 128,   3,   0,   0, 160, 
-      2,   0,   0,   3,   0,   0, 
-      2, 128,   8,   0, 255, 129, 
-      3,   0, 255, 160,   7,   0, 
-      0,   2,   0,   0,   1, 128, 
-      0,   0,   0, 128,   6,   0, 
-      0,   2,   0,   0,   1, 128, 
-      0,   0,   0, 128,  88,   0, 
-      0,   4,   0,   0,   1, 128, 
-      0,   0,  85, 128,   3,   0, 
-    170, 160,   0,   0,   0, 128, 
-     88,   0,   0,   4,   0,   0, 
-      2, 128,   0,   0,  85, 128, 
-      4,   0,   0, 160,   8,   0, 
-    170, 128,   5,   0,   0,   3, 
-      0,   0,   4, 128,   0,   0, 
-    170, 128,   0,   0, 255, 128, 
-      2,   0,   0,   3,   0,   0, 
-      8, 128,   0,   0,  85, 129, 
-      4,   0,   0, 128,   4,   0, 
-      0,   4,   0,   0,  24, 128, 
-      0,   0, 255, 128,   3,   0, 
-    255, 129,   3,   0,  85, 160, 
-      2,   0,   0,   3,   3,   0, 
-      2, 128,   0,   0,   0, 128, 
-      8,   0, 170, 160,   6,   0, 
-      0,   2,   4,   0,   2, 128, 
-      0,   0,   0, 128,  88,   0, 
-      0,   4,   3,   0,   2, 128, 
-      3,   0,  85, 128,   4,   0, 
-     85, 128,   5,   0,  85, 160, 
-      4,   0,   0,   4,   3,   0, 
-      2, 128,   0,   0, 170, 128, 
-      3,   0,  85, 129,   3,   0, 
-     85, 160,   2,   0,   0,   3, 
-      0,   0,   2, 128,   4,   0, 
-      0, 129,   0,   0,  85, 128, 
-      4,   0,   0,   4,   0,   0, 
-     18, 128,   0,   0,  85, 128, 
-      3,   0, 255, 129,   3,   0, 
-     85, 160,   5,   0,   0,   3, 
-      0,   0,   2, 128,   3,   0, 
-     85, 128,   0,   0,  85, 128, 
-     88,   0,   0,   4,   0,   0, 
-      2, 128,   3,   0,  85, 128, 
-      0,   0,  85, 128,   3,   0, 
-    170, 160,   4,   0,   0,   4, 
-      3,   0,   2, 128,   0,   0, 
-    170, 128,   4,   0, 255, 129, 
-      3,   0,  85, 160,   5,   0, 
-      0,   3,   0,   0,   8, 128, 
-      0,   0, 255, 128,   3,   0, 
-     85, 128,  88,   0,   0,   4, 
-      0,   0,   8, 128,   3,   0, 
-     85, 128,   0,   0, 255, 128, 
-      3,   0, 170, 160,   2,   0, 
-      0,   3,   0,   0,   2, 128, 
-      0,   0, 255, 128,   0,   0, 
-     85, 128,   4,   0,   0,   4, 
-      0,   0,   8, 128,   0,   0, 
-      0, 128,  10,   0,  85, 160, 
-     10,   0, 170, 160,   5,   0, 
-      0,   3,   4,   0,   5, 128, 
-      0,   0,   0, 128,   5,   0, 
-    231, 160,   6,   0,   0,   2, 
-      3,   0,   2, 128,   4,   0, 
-    170, 128,  88,   0,   0,   4, 
-      0,   0,   8, 128,   0,   0, 
-    255, 128,   3,   0,  85, 128, 
-      5,   0,  85, 160,   4,   0, 
-      0,   4,   0,   0,   1, 128, 
-      0,   0,   0, 128,  10,   0, 
-      0, 160,   0,   0, 170, 129, 
-      5,   0,   0,   3,   0,   0, 
-     17, 128,   0,   0, 255, 128, 
-      0,   0,   0, 128,   1,   0, 
-      0,   2,   4,   0,  17, 128, 
-      4,   0,   0, 128,   5,   0, 
-      0,   3,   0,   0,   1, 128, 
-      0,   0,   0, 128,   4,   0, 
-      0, 128,   4,   0,   0,   4, 
-      0,   0,   4, 128,   3,   0, 
-    170, 128,  10,   0,   0, 160, 
-      0,   0, 170, 129,   5,   0, 
-      0,   3,   0,   0,  20, 128, 
-      3,   0,   0, 128,   0,   0, 
-    170, 128,   5,   0,   0,   3, 
-      0,   0,   4, 128,   5,   0, 
-      0, 128,   0,   0, 170, 128, 
-     90,   0,   0,   4,   0,   0, 
-      1, 128,   0,   0,   0, 128, 
-      0,   0, 170, 128,   0,   0, 
-     85, 128,  95,   0,   0,   3, 
-      3,   0,  15, 128,   6,   0, 
-    244, 128,   0,   8, 228, 160, 
-      4,   0,   0,   4,   0,   0, 
-     14, 128,   3,   0, 144, 128, 
-      0,   0,   0, 128,   2,   0, 
-    144, 128,   2,   0,   0,   3, 
-      0,   0,   1, 128,   0,   0, 
-      0, 128,   1,   0, 255, 128, 
-     95,   0,   0,   3,   3,   0, 
-     15, 128,   7,   0, 244, 128, 
-      0,   8, 228, 160,   4,   0, 
-      0,   4,   0,   0,  14, 128, 
-      3,   0, 144, 128,   2,   0, 
-    255, 128,   0,   0, 228, 128, 
-      2,   0,   0,   3,   0,   0, 
-      1, 128,   2,   0, 255, 128, 
-      0,   0,   0, 128,   6,   0, 
-      0,   2,   1,   0,   8, 128, 
-      0,   0,   0, 128,   2,   0, 
-      0,   3,   0,   0,   1, 128, 
-      0,   0,   0, 128,   9,   0, 
+     11,   0,   0, 128,  11,   0, 
+     85, 128,   2,   0,   0,   3, 
+     12,   0,   1, 128,   5,   0, 
+    255, 128,  11,   0, 255, 128, 
+     88,   0,   0,   4,  12,   0, 
+      6, 128,  12,   0,   0, 129, 
+      6,   0, 248, 128,   0,   0, 
+    248, 128,  88,   0,   0,   4, 
+     12,   0,   8, 128,  12,   0, 
+      0, 129,   1,   0, 255, 128, 
+      1,   0,  85, 128,   2,   0, 
+      0,   3,  11,   0,   2, 128, 
+     11,   0,  85, 128,   6,   0, 
+     85, 161,   2,   0,   0,   3, 
+     13,   0,   1, 128,   1,   0, 
+    170, 129,  11,   0,  85, 128, 
+     88,   0,   0,   4,  13,   0, 
+      2, 128,  11,   0, 255, 129, 
+      9,   0,   0, 160,   9,   0, 
      85, 160,  88,   0,   0,   4, 
-      0,   0,   1, 128,   0,   0, 
-      0, 128,   1,   0, 255, 128, 
-      9,   0, 170, 160,   5,   0, 
-      0,   3,   1,   0,   7, 128, 
-      0,   0,   0, 128,   0,   0, 
-    249, 128,  43,   0,   0,   0, 
-      1,   0,   0,   2,   0,   8, 
-      7, 128,   1,   0, 228, 128, 
-      1,   0,   0,   2,   0,   8, 
-      8, 128,   3,   0,  85, 160, 
-    255, 255,   0,   0
+     13,   0,   2, 128,   3,   0, 
+    255, 129,   9,   0, 170, 160, 
+     13,   0,  85, 128,   5,   0, 
+      0,   3,  13,   0,   1, 128, 
+     13,   0,  85, 128,  13,   0, 
+      0, 128,  88,   0,   0,   4, 
+     13,   0,  12, 128,  12,   0, 
+      0, 129,   3,   0, 148, 128, 
+      0,   0,  68, 128,   2,   0, 
+      0,   3,  11,   0,   2, 128, 
+      1,   0, 170, 128,  11,   0, 
+     85, 128,   5,   0,   0,   3, 
+     11,   0,   2, 128,  13,   0, 
+     85, 128,  11,   0,  85, 128, 
+      5,   0,   0,   3,  12,   0, 
+      1, 128,  12,   0, 255, 128, 
+     11,   0,  85, 139,   4,   0, 
+      0,   4,   8,   0,   3, 128, 
+     13,   0, 238, 128,  11,   0, 
+     85, 128,   0,   0, 228, 144, 
+     95,   0,   0,   3,  14,   0, 
+     15, 128,   8,   0, 228, 128, 
+      1,   8, 228, 160,   2,   0, 
+      0,   3,  15,   0,   1, 128, 
+     14,   0, 170, 129,   3,   0, 
+    255, 160,  88,   0,   0,   4, 
+     14,   0,  15, 128,  15,   0, 
+      0, 128,   8,   0,  84, 160, 
+     14,   0, 210, 128,   5,   0, 
+      0,   3,  15,   0,   6, 128, 
+     11,   0,  85, 128,  13,   0, 
+    248, 128,  90,   0,   0,   4, 
+     11,   0,   2, 128,  15,   0, 
+    233, 129,  14,   0, 233, 128, 
+      3,   0, 170, 160,  90,   0, 
+      0,   4,  15,   0,   2, 128, 
+     14,   0, 233, 128,  14,   0, 
+    233, 128,   3,   0, 170, 160, 
+      6,   0,   0,   2,  15,   0, 
+      2, 128,  15,   0,  85, 128, 
+      5,   0,   0,   3,  11,   0, 
+      2, 128,  11,   0,  85, 128, 
+     15,   0,  85, 128,  11,   0, 
+      0,   3,  15,   0,   2, 128, 
+     11,   0,  85, 128,  10,   0, 
+      0, 160,  10,   0,   0,   3, 
+     11,   0,   2, 128,  15,   0, 
+     85, 128,  10,   0,  85, 160, 
+      5,   0,   0,   3,  11,   0, 
+      2, 128,  11,   0,  85, 128, 
+     14,   0, 255, 128,  90,   0, 
+      0,   4,  14,   0,   8, 128, 
+     14,   0, 233, 128,  14,   0, 
+    233, 129,   9,   0, 255, 160, 
+     88,   0,   0,   4,  11,   0, 
+      2, 128,  14,   0, 255, 128, 
+      3,   0, 170, 160,  11,   0, 
+     85, 128,   2,   0,   0,   3, 
+     11,   0,   2, 128,  11,   0, 
+     85, 128,  14,   0,   0, 128, 
+      2,   0,   0,   3,  11,   0, 
+      2, 128,   3,   0,   0, 128, 
+     11,   0,  85, 129,   5,   0, 
+      0,   3,  14,   0,   9, 128, 
+     14,   0, 165, 128,   0,   0, 
+    230, 160,  90,   0,   0,   4, 
+     15,   0,   2, 128,  14,   0, 
+    236, 128,  12,   0, 233, 128, 
+      3,   0, 170, 160,  90,   0, 
+      0,   4,  14,   0,   1, 128, 
+     14,   0, 236, 128,  14,   0, 
+    236, 128,   3,   0,   0, 160, 
+      7,   0,   0,   2,  14,   0, 
+      1, 128,  14,   0,   0, 128, 
+      6,   0,   0,   2,  14,   0, 
+      1, 128,  14,   0,   0, 128, 
+     88,   0,   0,   4,  14,   0, 
+      1, 128,  15,   0,   0, 128, 
+      3,   0, 170, 160,  14,   0, 
+      0, 128,   6,   0,   0,   2, 
+     14,   0,   8, 128,  14,   0, 
+      0, 128,   5,   0,   0,   3, 
+     15,   0,  17, 128,  14,   0, 
+    255, 128,  15,   0,  85, 139, 
+      2,   0,   0,   3,  15,   0, 
+      2, 128,  14,   0,   0, 128, 
+      3,   0, 255, 161,  88,   0, 
+      0,   4,  14,   0,   8, 128, 
+     15,   0,  85, 128,  14,   0, 
+    255, 128,   8,   0, 170, 160, 
+      4,   0,   0,   4,  14,   0, 
+      8, 128,  12,   0,   0, 128, 
+     14,   0, 255, 129,   3,   0, 
+     85, 160,   2,   0,   0,   3, 
+     15,   0,   2, 128,  11,   0, 
+     85, 128,  10,   0, 170, 160, 
+      5,   0,   0,   3,  15,   0, 
+     18, 128,   1,   0,   0, 128, 
+     15,   0,  85, 128,   5,   0, 
+      0,   3,  15,   0,   4, 128, 
+     14,   0, 255, 128,  15,   0, 
+     85, 128,  88,   0,   0,   4, 
+     14,   0,   8, 128,  14,   0, 
+    255, 128,  15,   0, 170, 128, 
+      3,   0, 170, 160,   2,   0, 
+      0,   3,  15,   0,   4, 128, 
+     14,   0,   0, 129,   6,   0, 
+     85, 161,  88,   0,   0,   4, 
+     15,   0,   1, 128,  15,   0, 
+    170, 128,   3,   0, 170, 160, 
+     15,   0,   0, 128,   5,   0, 
+      0,   3,  15,   0,   8, 128, 
+     15,   0,   0, 128,  15,   0, 
+      0, 128,   5,   0,   0,   3, 
+     14,   0,   8, 128,  14,   0, 
+    255, 128,  15,   0, 255, 128, 
+     41,   0,   5,   2,  11,   0, 
+    255, 128,  11,   0, 255, 129, 
+     42,   0,   0,   0,  90,   0, 
+      0,   4,  15,   0,   8, 128, 
+     14,   0, 233, 128,  14,   0, 
+    233, 128,   3,   0,   0, 160, 
+      7,   0,   0,   2,  15,   0, 
+      8, 128,  15,   0, 255, 128, 
+      6,   0,   0,   2,  15,   0, 
+      8, 128,  15,   0, 255, 128, 
+      5,   0,   0,   3,  15,   0, 
+      8, 128,   2,   0, 255, 128, 
+     15,   0, 255, 128,   6,   0, 
+      0,   2,  15,   0,   8, 128, 
+     15,   0, 255, 128,  90,   0, 
+      0,   4,  14,   0,   2, 128, 
+      3,   0, 233, 128,  14,   0, 
+    233, 128,   3,   0, 170, 160, 
+      5,   0,   0,   3,  14,   0, 
+     18, 128,  15,   0, 255, 128, 
+     14,   0,  85, 128,  88,   0, 
+      0,   4,  14,   0,   4, 128, 
+     15,   0, 170, 128,   3,   0, 
+    170, 160,   7,   0, 255, 128, 
+     88,   0,   0,   4,  14,   0, 
+      2, 128,  14,   0, 170, 128, 
+      3,   0, 170, 160,  14,   0, 
+     85, 128,   4,   0,   0,   4, 
+     11,   0,   2, 128,  11,   0, 
+     85, 139,   5,   0, 170, 129, 
+      3,   0,  85, 160,  11,   0, 
+      0,   3,  14,   0,   4, 128, 
+     11,   0,  85, 128,   3,   0, 
+    170, 160,   5,   0,   0,   3, 
+     11,   0,   2, 128,  14,   0, 
+    170, 128,  14,   0,  85, 128, 
+     90,   0,   0,   4,  14,   0, 
+      2, 128,   4,   0, 228, 128, 
+     12,   0, 233, 128,   3,   0, 
+    170, 160,   5,   0,   0,   3, 
+     14,   0,  18, 128,   4,   0, 
+    170, 128,  14,   0,  85, 139, 
+     88,   0,   0,   4,  14,   0, 
+      2, 128,   5,   0,  85, 128, 
+      3,   0, 170, 160,  14,   0, 
+     85, 128,   5,   0,   0,   3, 
+     14,   0,   4, 128,  15,   0, 
+      0, 128,  14,   0,  85, 128, 
+      5,   0,   0,   3,  11,   0, 
+      2, 128,  11,   0,  85, 128, 
+     14,   0, 170, 128,   2,   0, 
+      0,   3,  14,   0,   4, 128, 
+     15,   0,  85, 129,   3,   0, 
+     85, 160,   4,   0,   0,   4, 
+     15,   0,   1, 128,  12,   0, 
+      0, 128,   6,   0,   0, 129, 
+      3,   0,  85, 160,   5,   0, 
+      0,   3,  14,   0,   4, 128, 
+     14,   0, 170, 128,  15,   0, 
+      0, 128,  88,   0,   0,   4, 
+     14,   0,   4, 128,  15,   0, 
+      0, 128,  14,   0, 170, 128, 
+      3,   0, 170, 160,   5,   0, 
+      0,   3,  14,   0,   2, 128, 
+     14,   0,  85, 128,  14,   0, 
+     85, 128,   4,   0,   0,   4, 
+     14,   0,   2, 128,  14,   0, 
+    170, 128,  14,   0,  85, 128, 
+     14,   0, 255, 128,   4,   0, 
+      0,   4,  14,   0,   4, 128, 
+     14,   0,   0, 128,   7,   0, 
+      0, 160,   7,   0,  85, 160, 
+      5,   0,   0,   3,  15,   0, 
+      5, 128,  14,   0,   0, 128, 
+      4,   0, 197, 160,   6,   0, 
+      0,   2,  15,   0,   2, 128, 
+     15,   0, 170, 128,  88,   0, 
+      0,   4,  14,   0,   4, 128, 
+     14,   0, 170, 128,  15,   0, 
+     85, 128,   8,   0, 170, 160, 
+      4,   0,   0,   4,  14,   0, 
+      1, 128,  14,   0,   0, 128, 
+     10,   0, 255, 160,  12,   0, 
+      0, 129,   5,   0,   0,   3, 
+     14,   0,  17, 128,  14,   0, 
+    170, 128,  14,   0,   0, 128, 
+      1,   0,   0,   2,  15,   0, 
+     17, 128,  15,   0,   0, 128, 
+      5,   0,   0,   3,  14,   0, 
+      1, 128,  14,   0,   0, 128, 
+     15,   0,   0, 128,   5,   0, 
+      0,   3,  11,   0,   2, 128, 
+     11,   0,  85, 128,  14,   0, 
+      0, 128,   4,   0,   0,   4, 
+     12,   0,   1, 128,   1,   0, 
+    255, 128,  10,   0, 255, 160, 
+     12,   0,   0, 129,   5,   0, 
+      0,   3,  12,   0,  17, 128, 
+      4,   0, 255, 128,  12,   0, 
+      0, 128,   5,   0,   0,   3, 
+     12,   0,   1, 128,   5,   0, 
+      0, 128,  12,   0,   0, 128, 
+     90,   0,   0,   4,  14,   0, 
+      8, 128,  11,   0,  85, 128, 
+     12,   0,   0, 128,  14,   0, 
+     85, 128,  43,   0,   0,   0, 
+      5,   0,   0,   3,  11,   0, 
+      2, 128,  12,   0, 255, 128, 
+     13,   0,   0, 139,   4,   0, 
+      0,   4,   9,   0,   3, 128, 
+     13,   0, 238, 129,  13,   0, 
+      0, 128,   0,   0, 228, 144, 
+     95,   0,   0,   3,  15,   0, 
+     15, 128,   9,   0, 228, 128, 
+      1,   8, 228, 160,   2,   0, 
+      0,   3,  12,   0,   1, 128, 
+     15,   0, 170, 129,   3,   0, 
+    255, 160,  88,   0,   0,   4, 
+     15,   0,  15, 128,  12,   0, 
+      0, 128,   8,   0,  84, 160, 
+     15,   0, 210, 128,   5,   0, 
+      0,   3,  13,   0,   5, 128, 
+     13,   0,   0, 128,  13,   0, 
+    246, 129,  90,   0,   0,   4, 
+     12,   0,   8, 128,  13,   0, 
+    232, 129,  15,   0, 233, 128, 
+      3,   0, 170, 160,  90,   0, 
+      0,   4,  13,   0,   1, 128, 
+     15,   0, 233, 128,  15,   0, 
+    233, 128,   3,   0, 170, 160, 
+      6,   0,   0,   2,  13,   0, 
+      1, 128,  13,   0,   0, 128, 
+      5,   0,   0,   3,  12,   0, 
+      8, 128,  12,   0, 255, 128, 
+     13,   0,   0, 128,  11,   0, 
+      0,   3,  13,   0,   1, 128, 
+     12,   0, 255, 128,  10,   0, 
+      0, 160,  10,   0,   0,   3, 
+     12,   0,   8, 128,  13,   0, 
+      0, 128,  10,   0,  85, 160, 
+      5,   0,   0,   3,  12,   0, 
+      8, 128,  12,   0, 255, 128, 
+     15,   0, 255, 128,  90,   0, 
+      0,   4,  13,   0,   1, 128, 
+     15,   0, 233, 128,  15,   0, 
+    233, 129,   9,   0, 255, 160, 
+     88,   0,   0,   4,  12,   0, 
+      8, 128,  13,   0,   0, 128, 
+      3,   0, 170, 160,  12,   0, 
+    255, 128,   2,   0,   0,   3, 
+     12,   0,   8, 128,  12,   0, 
+    255, 128,  15,   0,   0, 128, 
+      2,   0,   0,   3,  12,   0, 
+      8, 128,   3,   0,   0, 128, 
+     12,   0, 255, 129,   2,   0, 
+      0,   3,  13,   0,   1, 128, 
+     12,   0, 255, 128,  10,   0, 
+    170, 160,   5,   0,   0,   3, 
+     13,   0,  17, 128,   1,   0, 
+      0, 128,  13,   0,   0, 128, 
+      5,   0,   0,   3,  13,   0, 
+      2, 128,  13,   0,  85, 128, 
+      5,   0, 255, 160,   5,   0, 
+      0,   3,  13,   0,  12, 128, 
+     15,   0, 148, 128,   0,   0, 
+    228, 160,  90,   0,   0,   4, 
+     14,   0,   1, 128,  13,   0, 
+    238, 128,  12,   0, 233, 128, 
+      3,   0, 170, 160,  90,   0, 
+      0,   4,  13,   0,   4, 128, 
+     13,   0, 238, 128,  13,   0, 
+    238, 128,   3,   0,   0, 160, 
+      7,   0,   0,   2,  13,   0, 
+      4, 128,  13,   0, 170, 128, 
+      6,   0,   0,   2,  13,   0, 
+      4, 128,  13,   0, 170, 128, 
+     88,   0,   0,   4,  12,   0, 
+      1, 128,  12,   0,   0, 128, 
+      3,   0, 170, 160,  13,   0, 
+    170, 128,   6,   0,   0,   2, 
+     13,   0,   4, 128,  12,   0, 
+      0, 128,   5,   0,   0,   3, 
+     13,   0,  24, 128,  13,   0, 
+    170, 128,  14,   0,   0, 139, 
+      2,   0,   0,   3,  14,   0, 
+      1, 128,  12,   0,   0, 128, 
+      3,   0, 255, 161,  88,   0, 
+      0,   4,  13,   0,   4, 128, 
+     14,   0,   0, 128,  13,   0, 
+    170, 128,   8,   0, 170, 160, 
+      4,   0,   0,   4,  13,   0, 
+      4, 128,  11,   0,  85, 128, 
+     13,   0, 170, 129,   3,   0, 
+     85, 160,   5,   0,   0,   3, 
+     14,   0,   1, 128,  13,   0, 
+    170, 128,  13,   0,   0, 128, 
+     88,   0,   0,   4,  13,   0, 
+      4, 128,  13,   0, 170, 128, 
+     14,   0,   0, 128,   3,   0, 
+    170, 160,   2,   0,   0,   3, 
+     14,   0,   1, 128,  12,   0, 
+      0, 129,   6,   0,  85, 161, 
+     88,   0,   0,   4,  13,   0, 
+      8, 128,  14,   0,   0, 128, 
+      3,   0, 170, 160,  13,   0, 
+    255, 128,   5,   0,   0,   3, 
+     14,   0,   2, 128,  13,   0, 
+    255, 128,  13,   0, 255, 128, 
+      5,   0,   0,   3,  13,   0, 
+      4, 128,  13,   0, 170, 128, 
+     14,   0,  85, 128,  41,   0, 
+      5,   2,  11,   0, 255, 128, 
+     11,   0, 255, 129,  42,   0, 
+      0,   0,  90,   0,   0,   4, 
+     11,   0,   8, 128,   4,   0, 
+    228, 128,  12,   0, 233, 128, 
+      3,   0, 170, 160,   5,   0, 
+      0,   3,  11,   0,  24, 128, 
+      4,   0, 170, 128,  11,   0, 
+    255, 139,  88,   0,   0,   4, 
+     11,   0,   8, 128,   5,   0, 
+     85, 128,   3,   0, 170, 160, 
+     11,   0, 255, 128,  90,   0, 
+      0,   4,  12,   0,   2, 128, 
+      3,   0, 233, 128,  15,   0, 
+    233, 128,   3,   0, 170, 160, 
+     90,   0,   0,   4,  12,   0, 
+      4, 128,  15,   0, 233, 128, 
+     15,   0, 233, 128,   3,   0, 
+      0, 160,  88,   0,   0,   4, 
+     14,   0,   1, 128,  14,   0, 
+      0, 128,   3,   0, 170, 160, 
+      7,   0, 255, 128,   4,   0, 
+      0,   4,  12,   0,   8, 128, 
+     12,   0, 255, 139,   5,   0, 
+    170, 129,   3,   0,  85, 160, 
+      5,   0,   0,   3,  13,   0, 
+      8, 128,  13,   0, 255, 128, 
+     11,   0, 255, 128,   4,   0, 
+      0,   4,  14,   0,   2, 128, 
+      1,   0, 255, 128,  10,   0, 
+    255, 160,  11,   0,  85, 129, 
+      5,   0,   0,   3,  14,   0, 
+     18, 128,   4,   0, 255, 128, 
+     14,   0,  85, 128,   7,   0, 
+      0,   2,  12,   0,   4, 128, 
+     12,   0, 170, 128,   6,   0, 
+      0,   2,  12,   0,   4, 128, 
+     12,   0, 170, 128,   5,   0, 
+      0,   3,  12,   0,   4, 128, 
+      2,   0, 255, 128,  12,   0, 
+    170, 128,   6,   0,   0,   2, 
+     12,   0,   4, 128,  12,   0, 
+    170, 128,   5,   0,   0,   3, 
+     12,   0,  18, 128,  12,   0, 
+    170, 128,  12,   0,  85, 128, 
+     88,   0,   0,   4,  12,   0, 
+      2, 128,  14,   0,   0, 128, 
+      3,   0, 170, 160,  12,   0, 
+     85, 128,  11,   0,   0,   3, 
+     14,   0,   1, 128,  12,   0, 
+    255, 128,   3,   0, 170, 160, 
+      5,   0,   0,   3,  12,   0, 
+      2, 128,  12,   0,  85, 128, 
+     14,   0,   0, 128,   5,   0, 
+      0,   3,  12,   0,   2, 128, 
+     13,   0, 255, 128,  12,   0, 
+     85, 128,   2,   0,   0,   3, 
+     12,   0,   4, 128,  13,   0, 
+      0, 129,   3,   0,  85, 160, 
+      4,   0,   0,   4,  12,   0, 
+      8, 128,  11,   0,  85, 128, 
+      6,   0,   0, 129,   3,   0, 
+     85, 160,   5,   0,   0,   3, 
+     12,   0,   4, 128,  12,   0, 
+    255, 128,  12,   0, 170, 128, 
+     88,   0,   0,   4,  12,   0, 
+      4, 128,  12,   0, 255, 128, 
+     12,   0, 170, 128,   3,   0, 
+    170, 160,   5,   0,   0,   3, 
+     11,   0,   8, 128,  11,   0, 
+    255, 128,  11,   0, 255, 128, 
+      4,   0,   0,   4,  11,   0, 
+      8, 128,  12,   0, 170, 128, 
+     11,   0, 255, 128,  13,   0, 
+    170, 128,   5,   0,   0,   3, 
+     12,   0,   4, 128,   5,   0, 
+      0, 128,  14,   0,  85, 128, 
+      4,   0,   0,   4,  12,   0, 
+      8, 128,  12,   0,   0, 128, 
+      7,   0,   0, 160,   7,   0, 
+     85, 160,   5,   0,   0,   3, 
+     14,   0,   5, 128,  12,   0, 
+      0, 128,   4,   0, 197, 160, 
+      6,   0,   0,   2,  13,   0, 
+      1, 128,  14,   0, 170, 128, 
+     88,   0,   0,   4,  12,   0, 
+      8, 128,  12,   0, 255, 128, 
+     13,   0,   0, 128,   8,   0, 
+    170, 160,   4,   0,   0,   4, 
+     11,   0,   2, 128,  12,   0, 
+      0, 128,  10,   0, 255, 160, 
+     11,   0,  85, 129,   5,   0, 
+      0,   3,  11,   0,  18, 128, 
+     12,   0, 255, 128,  11,   0, 
+     85, 128,   1,   0,   0,   2, 
+     14,   0,  17, 128,  14,   0, 
+      0, 128,   5,   0,   0,   3, 
+     11,   0,   2, 128,  11,   0, 
+     85, 128,  14,   0,   0, 128, 
+      5,   0,   0,   3,  11,   0, 
+      2, 128,  11,   0,  85, 128, 
+     12,   0,  85, 128,  90,   0, 
+      0,   4,  13,   0,   4, 128, 
+     11,   0,  85, 128,  12,   0, 
+    170, 128,  11,   0, 255, 128, 
+     43,   0,   0,   0,   5,   0, 
+      0,   3,  11,   0,   2, 128, 
+     13,   0,  85, 128,  14,   0, 
+    255, 128,  95,   0,   0,   3, 
+     12,   0,  15, 128,   8,   0, 
+    244, 128,   0,   8, 228, 160, 
+      4,   0,   0,   4,  12,   0, 
+      7, 128,  12,   0, 228, 128, 
+     11,   0,  85, 128,  10,   0, 
+    228, 128,   4,   0,   0,   4, 
+      8,   0,   1, 128,  14,   0, 
+    255, 128,  13,   0,  85, 128, 
+     10,   0, 255, 128,   5,   0, 
+      0,   3,   8,   0,   2, 128, 
+     13,   0,  85, 128,  13,   0, 
+    170, 128,  95,   0,   0,   3, 
+     14,   0,  15, 128,   9,   0, 
+    244, 128,   0,   8, 228, 160, 
+      4,   0,   0,   4,  10,   0, 
+      7, 128,  14,   0, 228, 128, 
+      8,   0,  85, 128,  12,   0, 
+    228, 128,   4,   0,   0,   4, 
+     10,   0,   8, 128,  13,   0, 
+    170, 128,  13,   0,  85, 128, 
+      8,   0,   0, 128,   1,   0, 
+      0,   2,  11,   0,   1, 128, 
+     11,   0, 170, 128,  39,   0, 
+      0,   0,   6,   0,   0,   2, 
+      0,   0,   1, 128,  10,   0, 
+    255, 128,   2,   0,   0,   3, 
+      0,   0,   2, 128,  10,   0, 
+    255, 128,  11,   0,   0, 160, 
+     88,   0,   0,   4,   0,   0, 
+      1, 128,   0,   0,  85, 128, 
+      0,   0,   0, 128,  11,   0, 
+     85, 160,   5,   0,   0,   3, 
+      2,   0,   7, 128,   0,   0, 
+      0, 128,  10,   0, 228, 128, 
+     43,   0,   0,   0,   1,   0, 
+      0,   2,   0,   8,   7, 128, 
+      2,   0, 228, 128,   1,   0, 
+      0,   2,   0,   8,   8, 128, 
+      3,   0,  85, 160, 255, 255, 
+      0,   0
 };
 
 } // namespace edgemod::shaders

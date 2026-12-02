@@ -71,6 +71,10 @@ struct RecordedDraw {
     bool      isCube;
 };
 
+struct SubMeshCenter {
+    float center[3];
+};
+
 struct EntityScopeEntry {
     const void* entity;
     bool        isDynamic;
@@ -90,6 +94,7 @@ std::vector<RecordedDraw>     s_frameDraws;
 std::unordered_map<EntitySubPair, uint32_t, EntitySubPairHash> s_frameOccurMap;
 std::unordered_map<ObjKey, D3DMATRIX, ObjKeyHash>              s_prevWorldMap;
 std::unordered_map<ObjKey, D3DMATRIX, ObjKeyHash>              s_currWorldMap;
+std::unordered_map<uintptr_t, SubMeshCenter>                   s_subMeshCenterMap;
 
 bool       s_hasCurrViewProj = false;
 D3DMATRIX  s_currView{};
@@ -212,6 +217,27 @@ void ExtractCameraForward(const D3DMATRIX& view, float outFwd[3]) {
     outFwd[2] = fz;
 }
 
+D3DMATRIX LerpMat4(const D3DMATRIX& a, const D3DMATRIX& b, float t) {
+    D3DMATRIX r{};
+    float s = 1.0f - t;
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            r.m[i][j] = a.m[i][j] * s + b.m[i][j] * t;
+        }
+    }
+    return r;
+}
+
+bool ProjectPointNdc(const float p[3], const D3DMATRIX& m, float outNdc[2]) {
+    float x = p[0] * m._11 + p[1] * m._21 + p[2] * m._31 + m._41;
+    float y = p[0] * m._12 + p[1] * m._22 + p[2] * m._32 + m._42;
+    float w = p[0] * m._14 + p[1] * m._24 + p[2] * m._34 + m._44;
+    if (w <= 1e-4f) return false;
+    outNdc[0] = x / w;
+    outNdc[1] = y / w;
+    return true;
+}
+
 struct CubeSymTable {
     float m[24][3][3]{};
     CubeSymTable() {
@@ -273,9 +299,10 @@ bool AlignCubePrevWorld(
     const D3DMATRIX& prevWorld,
     const D3DMATRIX& currWorld,
     const float cLocal[3],
+    float maxStepDist,
     D3DMATRIX* outAligned
 ) {
-    // Reject large world-space teleports (respawn / level jump)
+    // Reject large world-space teleports (respawn / level jump) while allowing fast platforms & falls
     float prevCx = cLocal[0] * prevWorld._11 + cLocal[1] * prevWorld._21 + cLocal[2] * prevWorld._31 + prevWorld._41;
     float prevCy = cLocal[0] * prevWorld._12 + cLocal[1] * prevWorld._22 + cLocal[2] * prevWorld._32 + prevWorld._42;
     float prevCz = cLocal[0] * prevWorld._13 + cLocal[1] * prevWorld._23 + cLocal[2] * prevWorld._33 + prevWorld._43;
@@ -285,7 +312,7 @@ bool AlignCubePrevWorld(
     float dx = currCx - prevCx;
     float dy = currCy - prevCy;
     float dz = currCz - prevCz;
-    if (dx * dx + dy * dy + dz * dz > 45.0f * 45.0f) {
+    if (dx * dx + dy * dy + dz * dz > maxStepDist * maxStepDist) {
         return false;
     }
 
@@ -693,20 +720,38 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
     dev->SetPixelShaderConstantF(0, velParams, 1);
     dev->SetPixelShaderConstantF(1, texelSize, 1);
 
+    // Center FP16 linear depth around ~1.2 (ULP ~1 world unit) even under 16x ortho camera distance boost.
+    float depthRef = 0.0f;
+    const uint8_t* wsCur = GetWorldScreen();
+    if (wsCur != nullptr) {
+        const float* lookAt = reinterpret_cast<const float*>(wsCur + 0x1c);
+        float focusDist = -(
+            lookAt[0] * s_currView._13 +
+            lookAt[1] * s_currView._23 +
+            lookAt[2] * s_currView._33 +
+            s_currView._43
+        );
+        if (std::isfinite(focusDist) && focusDist > 1200.0f) {
+            depthRef = focusDist - 1200.0f;
+        }
+    }
+
+    const float maxCubeStepDist = (std::max)(90.0f, 1800.0f * dt);
     const uint8_t mode = (g_blurMode <= 2u) ? g_blurMode : 2u;
     for (const RecordedDraw& d : s_frameDraws) {
         D3DMATRIX currWVP = MulMat4(d.currWorld, s_currVP);
         D3DMATRIX currWV  = MulMat4(d.currWorld, s_currView);
         D3DMATRIX prevWVP{};
+        D3DMATRIX prevWV{};
 
         const D3DMATRIX* pPrevWorld = nullptr;
         D3DMATRIX alignedPrev{};
-        if (d.isDynamic && mode != 0u) {
+        if (d.isDynamic) {
             auto it = s_prevWorldMap.find(d.key);
             if (it != s_prevWorldMap.end()) {
                 pPrevWorld = &it->second;
                 if (d.isCube) {
-                    if (AlignCubePrevWorld(*pPrevWorld, d.currWorld, d.localCenter, &alignedPrev)) {
+                    if (AlignCubePrevWorld(*pPrevWorld, d.currWorld, d.localCenter, maxCubeStepDist, &alignedPrev)) {
                         pPrevWorld = &alignedPrev;
                     } else {
                         pPrevWorld = nullptr;
@@ -718,26 +763,73 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
         if (mode == 0u) {
             // Camera only
             prevWVP = MulMat4(d.currWorld, s_prevVP);
+            prevWV  = MulMat4(d.currWorld, s_prevView);
+            if (pPrevWorld != nullptr) {
+                // Clamp dynamic object blur so camera-tracked objects static on view stay sharp
+                D3DMATRIX screenPrevWVP = MulMat4(*pPrevWorld, s_prevVP);
+                float currNdc[2]{}, modeNdc[2]{}, scrNdc[2]{};
+                if (ProjectPointNdc(d.localCenter, currWVP, currNdc) &&
+                    ProjectPointNdc(d.localCenter, prevWVP, modeNdc) &&
+                    ProjectPointNdc(d.localCenter, screenPrevWVP, scrNdc)) {
+                    float vmx = currNdc[0] - modeNdc[0], vmy = currNdc[1] - modeNdc[1];
+                    float vsx = currNdc[0] - scrNdc[0],  vsy = currNdc[1] - scrNdc[1];
+                    float vmSq = vmx * vmx + vmy * vmy;
+                    if (vmSq > 1e-10f) {
+                        float proj = std::clamp((vmx * vsx + vmy * vsy) / vmSq, 0.0f, 1.0f);
+                        if (proj < 0.999f) {
+                            prevWVP = LerpMat4(currWVP, prevWVP, proj);
+                            prevWV  = LerpMat4(currWV,  prevWV,  proj);
+                        }
+                    }
+                }
+            }
         } else if (mode == 1u) {
             // Object only
             if (pPrevWorld != nullptr) {
                 prevWVP = MulMat4(*pPrevWorld, s_currVP);
+                prevWV  = MulMat4(*pPrevWorld, s_currView);
+                // When camera tracks the object so its screen-space translation is smaller than world translation
+                // (e.g. cube on a fast-moving platform), switch to screen-space prevWVP to cancel camera follow
+                // while preserving local spin/roll blur.
+                D3DMATRIX screenPrevWVP = MulMat4(*pPrevWorld, s_prevVP);
+                float currNdc[2]{}, modeNdc[2]{}, scrNdc[2]{};
+                if (ProjectPointNdc(d.localCenter, currWVP, currNdc) &&
+                    ProjectPointNdc(d.localCenter, prevWVP, modeNdc) &&
+                    ProjectPointNdc(d.localCenter, screenPrevWVP, scrNdc)) {
+                    float vmx = currNdc[0] - modeNdc[0], vmy = currNdc[1] - modeNdc[1];
+                    float vsx = currNdc[0] - scrNdc[0],  vsy = currNdc[1] - scrNdc[1];
+                    if (vsx * vsx + vsy * vsy < vmx * vmx + vmy * vmy) {
+                        prevWVP = screenPrevWVP;
+                        prevWV  = MulMat4(*pPrevWorld, s_prevView);
+                    }
+                }
             } else {
                 prevWVP = currWVP;
+                prevWV  = currWV;
             }
         } else {
             // Both camera + object
-            if (pPrevWorld != nullptr) {
-                prevWVP = MulMat4(*pPrevWorld, s_prevVP);
+            if (d.isDynamic) {
+                if (pPrevWorld != nullptr) {
+                    prevWVP = MulMat4(*pPrevWorld, s_prevVP);
+                    prevWV  = MulMat4(*pPrevWorld, s_prevView);
+                } else {
+                    // Dynamic entity without valid history (spawn / respawn / teleport): zero velocity for 1 frame
+                    prevWVP = currWVP;
+                    prevWV  = currWV;
+                }
             } else {
                 prevWVP = MulMat4(d.currWorld, s_prevVP);
+                prevWV  = MulMat4(d.currWorld, s_prevView);
             }
         }
 
-        const float currWvZ[4] = {currWV._13, currWV._23, currWV._33, currWV._43};
+        const float currWvZ[4] = {currWV._13, currWV._23, currWV._33, currWV._43 + depthRef};
+        const float prevWvZ[4] = {prevWV._13, prevWV._23, prevWV._33, prevWV._43 + depthRef};
         dev->SetVertexShaderConstantF(0, &currWVP._11, 4);
         dev->SetVertexShaderConstantF(4, &prevWVP._11, 4);
         dev->SetVertexShaderConstantF(8, currWvZ, 1);
+        dev->SetVertexShaderConstantF(9, prevWvZ, 1);
 
         dev->SetRenderState(D3DRS_CULLMODE, d.cullMode);
         dev->SetRenderState(D3DRS_DEPTHBIAS, d.depthBias);
@@ -830,7 +922,7 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
     dev->SetPixelShader(s_res.psGather);
     {
         const float gatherCfg[4] = {
-            0.015f, // 15 world units soft Z transition
+            0.005f, // 5 world units soft Z transition (after 3D depth-at-center extrapolation)
             0.35f,  // skip pixels below 0.35 px velocity
             static_cast<float>(s_frameSeedIdx & 63u),
             0.0f
@@ -1072,22 +1164,35 @@ void __cdecl MotionBlur_RecordSubMeshDraw(
     bool isCube    = (isDynamic && !s_entityStack.empty()) ? s_entityStack.back().isCube : false;
 
     float localCenter[3] = {0.0f, 0.0f, 0.0f};
-    if (isCube && posBegin != nullptr && numVerts >= 8u && numVerts <= 4096u) {
-        const float* fp = reinterpret_cast<const float*>(posBegin);
-        float minX = fp[0], maxX = fp[0];
-        float minY = fp[1], maxY = fp[1];
-        float minZ = fp[2], maxZ = fp[2];
-        for (UINT i = 1; i < numVerts; ++i) {
-            float vx = fp[i * 3u + 0u];
-            float vy = fp[i * 3u + 1u];
-            float vz = fp[i * 3u + 2u];
-            if (vx < minX) minX = vx; else if (vx > maxX) maxX = vx;
-            if (vy < minY) minY = vy; else if (vy > maxY) maxY = vy;
-            if (vz < minZ) minZ = vz; else if (vz > maxZ) maxZ = vz;
+    if (isDynamic && posBegin != nullptr && numVerts >= 3u && numVerts <= 4096u) {
+        uintptr_t smKey = reinterpret_cast<uintptr_t>(subMesh);
+        auto bIt = s_subMeshCenterMap.find(smKey);
+        if (bIt != s_subMeshCenterMap.end()) {
+            for (int i = 0; i < 3; ++i) {
+                localCenter[i] = bIt->second.center[i];
+            }
+        } else {
+            const float* fp = reinterpret_cast<const float*>(posBegin);
+            float minX = fp[0], maxX = fp[0];
+            float minY = fp[1], maxY = fp[1];
+            float minZ = fp[2], maxZ = fp[2];
+            for (UINT i = 1; i < numVerts; ++i) {
+                float vx = fp[i * 3u + 0u];
+                float vy = fp[i * 3u + 1u];
+                float vz = fp[i * 3u + 2u];
+                if (vx < minX) minX = vx; else if (vx > maxX) maxX = vx;
+                if (vy < minY) minY = vy; else if (vy > maxY) maxY = vy;
+                if (vz < minZ) minZ = vz; else if (vz > maxZ) maxZ = vz;
+            }
+            SubMeshCenter b{};
+            b.center[0] = 0.5f * (minX + maxX);
+            b.center[1] = 0.5f * (minY + maxY);
+            b.center[2] = 0.5f * (minZ + maxZ);
+            s_subMeshCenterMap[smKey] = b;
+            for (int i = 0; i < 3; ++i) {
+                localCenter[i] = b.center[i];
+            }
         }
-        localCenter[0] = 0.5f * (minX + maxX);
-        localCenter[1] = 0.5f * (minY + maxY);
-        localCenter[2] = 0.5f * (minZ + maxZ);
     }
 
     ObjKey key{reinterpret_cast<uintptr_t>(entityPtr), reinterpret_cast<uintptr_t>(subMesh), 0u};
@@ -1121,6 +1226,7 @@ void __cdecl ResetMotionBlurHistory() {
     s_hasLastQpc   = false;
     s_prevWorldMap.clear();
     s_currWorldMap.clear();
+    s_subMeshCenterMap.clear();
 }
 
 void __cdecl ResetMotionBlurEntity(const void* entityPtr) {

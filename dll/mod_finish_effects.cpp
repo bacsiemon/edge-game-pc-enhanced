@@ -940,13 +940,16 @@ static void RenderMobileFinishEffect(IDirect3DDevice9* dev, uint32_t curFrame, u
 }
 
 static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float t, double pauseTicks) {
-    float bh = t * 0.80f;
-    if (bh >= 50.0f) return;
-    float scaleX = 1.0f - bh * (90.0f / 4096.0f);
+    // Classic iOS Cube::Draw / Cube::UpdateWinner (Edge 1.0..1.62) 30 Hz animation:
+    // 50-tick duration, linear width taper (4096 - 90*t), quadratic vertical stretch,
+    // and 450-deg (1.25-wave) cosine horizontal sway, kept fully opaque with the
+    // Java J2ME color palettes & strobe shading.
+    if (t >= 50.0f) return;
+    float scaleX = 1.0f - t * (90.0f / 4096.0f);
     if (scaleX <= 0.0f) return;
 
-    // Exact J2ME a.d(Graphics, int) linear vertical stretch: ((bh * 2867) % 245760) / 3 + 4096
-    float scaleY = 1.0f + std::fmod(bh * 2867.0f, 245760.0f) / (3.0f * 4096.0f);
+    float accel = t + (t * t - t) / 10.0f;
+    float scaleY = 1.0f + (accel * 327.0f) / 4096.0f;
 
     D3DMATRIX view{};
     float rx =  0.70710678f, ry = 0.0f,        rz = -0.70710678f;
@@ -978,7 +981,7 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
     float h0 = (s * 1.63299316f) * perspCorr; // exact 1x cube screen height along U
     float w0 = (s * 1.41421356f) * perspCorr; // exact 1x cube screen width along R
 
-    // Pinned bottom tip (matches cube bottom vertex at t=0, stays anchored through t=57)
+    // Pinned bottom tip (matches cube bottom vertex at t=0, stays anchored through t=50)
     float baseX = pX - ux * (0.5f * h0);
     float baseY = pY - uy * (0.5f * h0);
     float baseZ = pZ - uz * (0.5f * h0);
@@ -986,7 +989,7 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
     float totalH = h0 * scaleY;
     float halfWFull = 0.5f * w0 * scaleX;
 
-    // Exact J2ME palettes & per-frame strobe synced to ~24 Hz Java tick cadence
+    // Keep Java J2ME palettes & per-frame strobe synced to ~24 Hz Java tick cadence
     uint32_t javaTick = g_winFx.startFrame + static_cast<uint32_t>(std::floor((static_cast<double>(t) + pauseTicks) * 0.80));
     const uint32_t* pal = (theme >= 2u) ? kJavaPaletteDark : kJavaPaletteLight;
     uint32_t baseRgb = pal[javaTick % 13u];
@@ -1002,16 +1005,16 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
     std::vector<FinishVert> verts;
     verts.reserve(static_cast<size_t>(kBandSegs) * 48u);
 
-    // Exact J2ME a.d(Graphics, int) horizontal sway for 0.spr (50x59 px idle cube):
-    // angleDeg = y_spr * 5 + as * 15 = (1 - u) * 295 + bh * 15
-    // wobblePx = (cos256(angleDeg) * (30 * u) * (scaleY_fp / 3)) >> 20 = 10 * u * scaleY * cos(...)
-    // Divided by 50 px cube width => 0.20 * scaleY * u * w0, with a ~1.5-frame ease-in at t=0.
-    float swayEaseIn = std::clamp(bh / 1.2f, 0.0f, 1.0f);
+    // Exact classic iOS Cube::Draw horizontal sway for 0.spr (66x79 px, 30 slices i=0..30):
+    // angleDeg = 15 * (i + frame) = (1 - u) * 450 + t * 15
+    // wobblePx = (GetCos(angleDeg) * (30 * u) * (scaleY_fp / 3)) >> 20 = 10 * u * scaleY * cos(...)
+    // Divided by 66 px cube width => (10/66) * scaleY * u * w0, with a brief ~1.2-tick ease-in at t=0.
+    float swayEaseIn = std::clamp(t / 1.2f, 0.0f, 1.0f);
     swayEaseIn = swayEaseIn * (2.0f - swayEaseIn);
 
     auto wobbleAt = [&](float u) -> float {
-        float angRad = ((1.0f - u) * 295.0f + bh * 15.0f) * kDeg2Rad;
-        float amp = (0.20f * scaleY * swayEaseIn) * (u * w0);
+        float angRad = ((1.0f - u) * 450.0f + t * 15.0f) * kDeg2Rad;
+        float amp = ((10.0f / 66.0f) * scaleY * swayEaseIn) * (u * w0);
         return std::cos(angRad) * amp;
     };
     auto makePt = [&](float u, float xOff, float outP[3]) {

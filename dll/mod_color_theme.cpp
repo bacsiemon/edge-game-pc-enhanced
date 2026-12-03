@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace edgemod {
@@ -587,35 +588,21 @@ static void FillThemeTexturePixels(const TargetTexSpec& spec, D3DLOCKED_RECT* lr
             uint32_t cRight = PackArgb(0xffu, LerpRgb8(pal[9], pal[10], t));
             uint32_t cTop   = PackArgb(0xffu, pal[6]);
             uint32_t* row = reinterpret_cast<uint32_t*>(base + y * lr->Pitch);
-            for (int x = 0; x < 32; ++x)  row[x] = cLeft;
-            for (int x = 32; x < 48; ++x) row[x] = cRight;
-            for (int x = 48; x < 64; ++x) row[x] = cTop;
+            for (int x = 0; x < 28; ++x)  row[x] = cLeft;
+            for (int x = 28; x < 56; ++x) row[x] = cRight;
+            for (int x = 56; x < 64; ++x) row[x] = cTop;
         }
     } else if (spec.kind == TEX_FALLING_PLATFORM) {
         Rgb8 cTopRgb   = isJava ? kJavaFallingPalette[spec.themeIdx][0] : ScaleRgb(pal[0], 0.9f);
         Rgb8 cLeftRgb  = isJava ? kJavaFallingPalette[spec.themeIdx][1] : LerpRgb8(pal[2], pal[3], 0.25f);
         Rgb8 cRightRgb = isJava ? kJavaFallingPalette[spec.themeIdx][2] : LerpRgb8(pal[4], pal[5], 0.25f);
-        Rgb8 cLbevRgb  = isJava ? cTopRgb                                : ScaleRgb(pal[1], 0.9f);
-        Rgb8 cRbevRgb  = isJava ? cTopRgb                                : ScaleRgb(pal[1], 0.9f);
         uint32_t cTop   = PackArgb(0xffu, cTopRgb);
-        uint32_t cLbev  = PackArgb(0xffu, cLbevRgb);
-        uint32_t cRbev  = PackArgb(0xffu, cRbevRgb);
         uint32_t cLeft  = PackArgb(0xffu, cLeftRgb);
         uint32_t cRight = PackArgb(0xffu, cRightRgb);
         for (int y = 0; y < 64; ++y) {
             uint32_t* row = reinterpret_cast<uint32_t*>(base + y * lr->Pitch);
             for (int x = 0; x < 64; ++x) {
-                uint32_t col;
-                if (x >= 53 || y >= 53) {
-                    col = (y > x) ? cLeft : cRight;
-                } else if (x <= 37 && y <= 37) {
-                    col = cTop;
-                } else if (y > x) {
-                    col = cLbev;
-                } else {
-                    col = cRbev;
-                }
-                row[x] = col;
+                row[x] = (x >= 53 || y >= 53) ? ((y > x) ? cLeft : cRight) : cTop;
             }
         }
     } else {
@@ -660,25 +647,13 @@ static IDirect3DTexture9* CreateMobileFallingTexture(IDirect3DDevice9* dev, uint
         const Rgb8* pal = kAndroidLevelPalette[themeIdx];
         float t = static_cast<float>(std::clamp(bucket, 0, 15)) / 15.0f;
         uint32_t cTop   = PackArgb(0xffu, ScaleRgb(pal[0], 0.9f));
-        uint32_t cLbev  = PackArgb(0xffu, ScaleRgb(pal[1], 0.9f));
-        uint32_t cRbev  = cLbev;
         uint32_t cLeft  = PackArgb(0xffu, LerpRgb8(pal[2], pal[3], t));
         uint32_t cRight = PackArgb(0xffu, LerpRgb8(pal[4], pal[5], t));
         auto* base = static_cast<uint8_t*>(lr.pBits);
         for (int y = 0; y < 64; ++y) {
             uint32_t* row = reinterpret_cast<uint32_t*>(base + y * lr.Pitch);
             for (int x = 0; x < 64; ++x) {
-                uint32_t col;
-                if (x >= 53 || y >= 53) {
-                    col = (y > x) ? cLeft : cRight;
-                } else if (x <= 37 && y <= 37) {
-                    col = cTop;
-                } else if (y > x) {
-                    col = cLbev;
-                } else {
-                    col = cRbev;
-                }
-                row[x] = col;
+                row[x] = (x >= 53 || y >= 53) ? ((y > x) ? cLeft : cRight) : cTop;
             }
         }
         tex->UnlockRect(0);
@@ -713,8 +688,11 @@ static void* GetVanillaPlanetD3DTex(uint8_t themeIdx) {
     return GetVanillaThemeD3DTex(g_pcPlanetSp, 4, themeIdx);
 }
 
+static void ReleaseWallSubMeshBuffers();
+
 static void ReleaseCachedTexturesOnDeviceChange(IDirect3DDevice9* d3dDev) {
     if (d3dDev == nullptr || d3dDev == g_cachedDev) return;
+    ReleaseWallSubMeshBuffers();
     for (int t = 0; t < 2; ++t) {
         for (int i = 0; i < kTargetTexCount; ++i) {
             if (g_themeTex[t][i] != nullptr) {
@@ -1268,12 +1246,31 @@ static bool IsLevelWallHash(uint32_t hash0) {
     return false;
 }
 
+static IDirect3DDevice9* GetD3DDevice() {
+    uint8_t* renderer = GetRenderer();
+    return (renderer != nullptr) ? *reinterpret_cast<IDirect3DDevice9**>(renderer + 0xcc) : nullptr;
+}
+
 struct CachedWallSubMesh {
-    IDirect3DVertexBuffer9* vb = nullptr;
-    uint32_t numVerts = 0;
-    uint32_t stride   = 0;
-    uint32_t uvOff    = 0;
-    std::vector<float> origV;
+    uint8_t*                sm          = nullptr;
+    IDirect3DVertexBuffer9* vb          = nullptr;
+    IDirect3DIndexBuffer9*  ib          = nullptr;
+    uint32_t                numVerts    = 0;
+    uint32_t                primCount   = 0;
+    uint32_t                flags       = 0;
+    uint32_t                stride      = 0;
+    uint32_t                uvOff       = 0;
+    bool                    hasWorldMat = false;
+    float                   worldMat[16]{};
+    IDirect3DVertexBuffer9* cleanVb        = nullptr;
+    IDirect3DIndexBuffer9*  cleanIb        = nullptr;
+    uint32_t                cleanNumVerts  = 0;
+    uint32_t                cleanPrimCount = 0;
+    std::vector<float>      cleanPos;
+    std::vector<float>      origV;
+
+    IDirect3DVertexBuffer9* ActiveVb() const { return (cleanVb != nullptr) ? cleanVb : vb; }
+    uint32_t ActiveNumVerts() const { return (cleanVb != nullptr) ? cleanNumVerts : numVerts; }
 };
 
 static uint8_t* s_cachedLevelModel  = nullptr;
@@ -1281,13 +1278,40 @@ static int      s_cachedHeightTiles = 0;
 static uint8_t  s_appliedWallGrad   = 0;
 static std::vector<CachedWallSubMesh> s_wallSubMeshes;
 
-static void CollectLevelWallSubMeshes(uint8_t* nodePtr, std::vector<CachedWallSubMesh>& out) {
+static void ReleaseWallSubMeshBuffers() {
+    for (auto& entry : s_wallSubMeshes) {
+        if (entry.cleanVb != nullptr) {
+            entry.cleanVb->Release();
+            entry.cleanVb = nullptr;
+        }
+        if (entry.cleanIb != nullptr) {
+            entry.cleanIb->Release();
+            entry.cleanIb = nullptr;
+        }
+    }
+    s_wallSubMeshes.clear();
+    s_cachedLevelModel = nullptr;
+    s_cachedHeightTiles = 0;
+    s_appliedWallGrad = 0;
+}
+
+static void CollectLevelWallSubMeshes(uint8_t* rootModel, uint8_t* nodePtr, std::vector<CachedWallSubMesh>& out) {
     if (nodePtr == nullptr) return;
     uint8_t* node = *reinterpret_cast<uint8_t**>(nodePtr);
     while (node != nullptr) {
         using GetMeshFn = uint8_t*(__thiscall*)(void*);
         uint8_t* meshObj = (*reinterpret_cast<GetMeshFn**>(node))[1](node);
         if (meshObj != nullptr) {
+            bool hasWm = false;
+            float wmBuf[16]{};
+            if (rootModel != nullptr) {
+                uint32_t matIdx = *reinterpret_cast<const uint32_t*>(node + 0x19c);
+                const float* wm = reinterpret_cast<const float*(__thiscall*)(void*, uint32_t)>(0x421830)(rootModel, matIdx);
+                if (wm != nullptr && (std::fabs(wm[0]) + std::fabs(wm[1]) + std::fabs(wm[2])) > 1e-4f) {
+                    std::memcpy(wmBuf, wm, sizeof(wmBuf));
+                    hasWm = true;
+                }
+            }
             uint8_t* sm = *reinterpret_cast<uint8_t**>(meshObj + 0x1d0);
             uint8_t* smEnd = *reinterpret_cast<uint8_t**>(meshObj + 0x1d4);
             while (sm != nullptr && sm < smEnd) {
@@ -1301,18 +1325,28 @@ static void CollectLevelWallSubMeshes(uint8_t* nodePtr, std::vector<CachedWallSu
                         uint32_t h0 = *reinterpret_cast<const uint32_t*>(tex + 0x04);
                         if (h1 == kTexturesFolderHash && IsLevelWallHash(h0)) {
                             auto* vb = *reinterpret_cast<IDirect3DVertexBuffer9**>(sm + 0xa0);
-                            uint32_t flags  = *reinterpret_cast<const uint32_t*>(sm + 0x80);
-                            uint32_t stride = *reinterpret_cast<const uint32_t*>(sm + 0x84);
+                            auto* ib = *reinterpret_cast<IDirect3DIndexBuffer9**>(sm + 0xa4);
+                            uint32_t flags     = *reinterpret_cast<const uint32_t*>(sm + 0x80);
+                            uint32_t stride    = *reinterpret_cast<const uint32_t*>(sm + 0x84);
+                            uint32_t primCount = *reinterpret_cast<const uint32_t*>(sm + 0x9c);
                             const uint8_t* p0 = *reinterpret_cast<const uint8_t* const*>(sm + 0x10);
                             const uint8_t* p1 = *reinterpret_cast<const uint8_t* const*>(sm + 0x14);
                             uint32_t numVerts = (p1 > p0) ? static_cast<uint32_t>((p1 - p0) / 12) : 0;
                             uint32_t uvOff = 12u + ((flags & 1u) ? 12u : 0u) + ((flags & 2u) ? 4u : 0u);
                             if (vb != nullptr && numVerts > 0 && (flags & 4u) != 0 && stride >= 20u && uvOff + 8u <= stride) {
                                 CachedWallSubMesh info;
+                                info.sm = sm;
                                 info.vb = vb;
+                                info.ib = ib;
                                 info.numVerts = numVerts;
+                                info.primCount = primCount;
+                                info.flags = flags;
                                 info.stride = stride;
                                 info.uvOff = uvOff;
+                                info.hasWorldMat = hasWm;
+                                if (hasWm) {
+                                    std::memcpy(info.worldMat, wmBuf, sizeof(wmBuf));
+                                }
                                 out.push_back(std::move(info));
                             }
                         }
@@ -1321,10 +1355,546 @@ static void CollectLevelWallSubMeshes(uint8_t* nodePtr, std::vector<CachedWallSu
                 sm += 0xa8;
             }
         }
-        CollectLevelWallSubMeshes(node + 0xec, out);
+        CollectLevelWallSubMeshes(rootModel, node + 0xec, out);
         node = *reinterpret_cast<uint8_t**>(node + 0xf4);
     }
 }
+
+struct WallVec3 { float x, y, z; };
+struct WallSplitPt { float t; WallVec3 pos; };
+struct WallBumperBox { float x0, y0, z0; };
+
+static inline int32_t QuantizeWallCoord(float v) {
+    return static_cast<int32_t>(std::lround(v * 100.0f));
+}
+
+static inline uint64_t PackWallCoordPair(int32_t a, int32_t b) {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(a)) << 32)
+         | static_cast<uint64_t>(static_cast<uint32_t>(b));
+}
+
+struct WallSpatialIndex {
+    std::unordered_map<uint64_t, std::vector<float>>   axisLines[3];
+    std::unordered_map<int32_t, std::vector<WallVec3>> planePoints[3];
+
+    void AddPoint(const float* p) {
+        int32_t qx = QuantizeWallCoord(p[0]);
+        int32_t qy = QuantizeWallCoord(p[1]);
+        int32_t qz = QuantizeWallCoord(p[2]);
+        axisLines[0][PackWallCoordPair(qy, qz)].push_back(p[0]);
+        axisLines[1][PackWallCoordPair(qx, qz)].push_back(p[1]);
+        axisLines[2][PackWallCoordPair(qx, qy)].push_back(p[2]);
+        WallVec3 pt{p[0], p[1], p[2]};
+        planePoints[0][qx].push_back(pt);
+        planePoints[1][qy].push_back(pt);
+        planePoints[2][qz].push_back(pt);
+    }
+
+    void Finalize() {
+        for (int axis = 0; axis < 3; ++axis) {
+            for (auto& kv : axisLines[axis]) {
+                auto& vec = kv.second;
+                std::sort(vec.begin(), vec.end());
+                size_t dst = 0;
+                for (float v : vec) {
+                    if (dst == 0 || v - vec[dst - 1] > 1e-3f) vec[dst++] = v;
+                }
+                vec.resize(dst);
+            }
+            for (auto& kv : planePoints[axis]) {
+                auto& vec = kv.second;
+                std::sort(vec.begin(), vec.end(), [](const WallVec3& a, const WallVec3& b) {
+                    if (std::fabs(a.x - b.x) > 1e-3f) return a.x < b.x;
+                    if (std::fabs(a.y - b.y) > 1e-3f) return a.y < b.y;
+                    return a.z < b.z;
+                });
+                size_t dst = 0;
+                for (const WallVec3& v : vec) {
+                    if (dst == 0
+                        || std::fabs(v.x - vec[dst - 1].x) > 1e-3f
+                        || std::fabs(v.y - vec[dst - 1].y) > 1e-3f
+                        || std::fabs(v.z - vec[dst - 1].z) > 1e-3f) {
+                        vec[dst++] = v;
+                    }
+                }
+                vec.resize(dst);
+            }
+        }
+    }
+
+    bool FindEdgeSplits(const float* pA, const float* pB, std::vector<WallSplitPt>& out) const {
+        out.clear();
+        const bool same[3] = {
+            std::fabs(pA[0] - pB[0]) < 1e-3f,
+            std::fabs(pA[1] - pB[1]) < 1e-3f,
+            std::fabs(pA[2] - pB[2]) < 1e-3f,
+        };
+        const int sameCount = (same[0] ? 1 : 0) + (same[1] ? 1 : 0) + (same[2] ? 1 : 0);
+
+        if (sameCount == 2) {
+            int axis = !same[0] ? 0 : (!same[1] ? 1 : 2);
+            int o1 = (axis + 1) % 3;
+            int o2 = (axis + 2) % 3;
+            float vA = pA[axis], vB = pB[axis];
+            float lo = (std::min)(vA, vB), hi = (std::max)(vA, vB);
+            float denom = vB - vA;
+            if (hi - lo <= 2e-3f || std::fabs(denom) <= 1e-6f) return false;
+
+            int32_t q1 = QuantizeWallCoord(0.5f * (pA[o1] + pB[o1]));
+            int32_t q2 = QuantizeWallCoord(0.5f * (pA[o2] + pB[o2]));
+            int32_t keyA = (axis == 1) ? q2 : q1;
+            int32_t keyB = (axis == 1) ? q1 : q2;
+            auto it = axisLines[axis].find(PackWallCoordPair(keyA, keyB));
+            if (it == axisLines[axis].end()) return false;
+
+            const auto& coords = it->second;
+            for (auto cur = std::upper_bound(coords.begin(), coords.end(), lo + 1e-3f);
+                 cur != coords.end() && *cur < hi - 1e-3f; ++cur) {
+                float coord = *cur;
+                float t = std::clamp((coord - vA) / denom, 0.0f, 1.0f);
+                WallVec3 pt{
+                    pA[0] + (pB[0] - pA[0]) * t,
+                    pA[1] + (pB[1] - pA[1]) * t,
+                    pA[2] + (pB[2] - pA[2]) * t,
+                };
+                if (axis == 0) pt.x = coord;
+                else if (axis == 1) pt.y = coord;
+                else pt.z = coord;
+                out.push_back({t, pt});
+            }
+            if (out.empty()) return false;
+            if (vA > vB) std::reverse(out.begin(), out.end());
+            return true;
+        }
+
+        if (sameCount == 1) {
+            int constAxis = same[0] ? 0 : (same[1] ? 1 : 2);
+            auto it = planePoints[constAxis].find(QuantizeWallCoord(0.5f * (pA[constAxis] + pB[constAxis])));
+            if (it == planePoints[constAxis].end()) return false;
+
+            float dx = pB[0] - pA[0], dy = pB[1] - pA[1], dz = pB[2] - pA[2];
+            float len2 = dx * dx + dy * dy + dz * dz;
+            if (len2 <= 1e-4f) return false;
+
+            for (const WallVec3& v : it->second) {
+                float vx = v.x - pA[0], vy = v.y - pA[1], vz = v.z - pA[2];
+                float t = (vx * dx + vy * dy + vz * dz) / len2;
+                if (t <= 0.001f || t >= 0.999f) continue;
+                float ex = vx - dx * t, ey = vy - dy * t, ez = vz - dz * t;
+                if (ex * ex + ey * ey + ez * ez < 1e-4f) {
+                    out.push_back({t, v});
+                }
+            }
+            if (out.empty()) return false;
+            std::sort(out.begin(), out.end(), [](const WallSplitPt& a, const WallSplitPt& b) {
+                return a.t < b.t;
+            });
+            return true;
+        }
+        return false;
+    }
+};
+
+static void LerpWallVertex(
+    const uint8_t* vA, const uint8_t* vB, float t, const WallVec3& exactPos,
+    uint32_t flags, uint32_t stride, uint32_t uvOff, uint8_t* dst
+) {
+    std::memcpy(dst, vA, stride);
+    auto* pD = reinterpret_cast<float*>(dst);
+    pD[0] = exactPos.x;
+    pD[1] = exactPos.y;
+    pD[2] = exactPos.z;
+
+    if ((flags & 1u) != 0u && stride >= 24u) {
+        const float* nA = reinterpret_cast<const float*>(vA + 12u);
+        const float* nB = reinterpret_cast<const float*>(vB + 12u);
+        float nx = nA[0] + (nB[0] - nA[0]) * t;
+        float ny = nA[1] + (nB[1] - nA[1]) * t;
+        float nz = nA[2] + (nB[2] - nA[2]) * t;
+        float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+        if (len > 1e-6f) {
+            float inv = 1.0f / len;
+            nx *= inv;
+            ny *= inv;
+            nz *= inv;
+        }
+        auto* nD = reinterpret_cast<float*>(dst + 12u);
+        nD[0] = nx;
+        nD[1] = ny;
+        nD[2] = nz;
+    }
+
+    if ((flags & 2u) != 0u) {
+        uint32_t colOff = 12u + ((flags & 1u) ? 12u : 0u);
+        if (colOff + 4u <= stride) {
+            for (uint32_t b = 0; b < 4u; ++b) {
+                float cA = static_cast<float>(vA[colOff + b]);
+                float cB = static_cast<float>(vB[colOff + b]);
+                dst[colOff + b] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(cA + (cB - cA) * t)), 0, 255));
+            }
+        }
+    }
+
+    if ((flags & 4u) != 0u && uvOff + 8u <= stride) {
+        const float* uvA = reinterpret_cast<const float*>(vA + uvOff);
+        const float* uvB = reinterpret_cast<const float*>(vB + uvOff);
+        auto* uvD = reinterpret_cast<float*>(dst + uvOff);
+        uvD[0] = uvA[0] + (uvB[0] - uvA[0]) * t;
+        uvD[1] = uvA[1] + (uvB[1] - uvA[1]) * t;
+    }
+}
+
+static bool IsDegenerateWallTri(const float* p0, const float* p1, const float* p2) {
+    float e1x = p1[0] - p0[0], e1y = p1[1] - p0[1], e1z = p1[2] - p0[2];
+    float e2x = p2[0] - p0[0], e2y = p2[1] - p0[1], e2z = p2[2] - p0[2];
+    float cx = e1y * e2z - e1z * e2y;
+    float cy = e1z * e2x - e1x * e2z;
+    float cz = e1x * e2y - e1y * e2x;
+    return (cx * cx + cy * cy + cz * cz) < 1e-6f;
+}
+
+static bool IsHiddenBumperRecessTri(
+    const float* p0, const float* p1, const float* p2,
+    const float* m, const std::vector<WallBumperBox>& bumperBoxes
+) {
+    if (bumperBoxes.empty()) return false;
+    const float* src[3] = {p0, p1, p2};
+    float wx[3], wy[3], wz[3];
+    for (int k = 0; k < 3; ++k) {
+        wx[k] = src[k][0] * m[0] + src[k][1] * m[4] + src[k][2] * m[8]  + m[12];
+        wy[k] = src[k][0] * m[1] + src[k][1] * m[5] + src[k][2] * m[9]  + m[13];
+        wz[k] = src[k][0] * m[2] + src[k][1] * m[6] + src[k][2] * m[10] + m[14];
+    }
+    float minX = (std::min)({wx[0], wx[1], wx[2]}), maxX = (std::max)({wx[0], wx[1], wx[2]});
+    float minY = (std::min)({wy[0], wy[1], wy[2]}), maxY = (std::max)({wy[0], wy[1], wy[2]});
+    float minZ = (std::min)({wz[0], wz[1], wz[2]}), maxZ = (std::max)({wz[0], wz[1], wz[2]});
+    constexpr float kEps = 0.25f;
+    for (const auto& b : bumperBoxes) {
+        if (minX >= b.x0 - kEps && maxX <= b.x0 + 30.0f + kEps
+            && minY >= b.y0 - kEps && maxY <= b.y0 + 30.0f + kEps
+            && minZ >= b.z0 - kEps && maxZ <= b.z0 + 30.0f + kEps) {
+            if ((maxY - minY < kEps && std::fabs(minY - b.y0) < kEps)
+                || (maxX - minX < kEps && std::fabs(minX - b.x0) < kEps)
+                || (maxZ - minZ < kEps && std::fabs(minZ - b.z0) < kEps)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static uint32_t WeldWallVertices(
+    const std::vector<uint8_t>& srcVerts,
+    const std::vector<uint32_t>& srcIndices,
+    uint32_t stride,
+    std::vector<uint8_t>& dstVerts,
+    std::vector<uint32_t>& dstIndices
+) {
+    dstVerts.clear();
+    dstVerts.reserve(srcVerts.size());
+    dstIndices.resize(srcIndices.size());
+    std::unordered_map<uint64_t, std::vector<uint32_t>> buckets;
+    buckets.reserve(srcVerts.size() / stride);
+    uint32_t weldedCount = 0u;
+
+    for (size_t ii = 0; ii < srcIndices.size(); ++ii) {
+        const uint8_t* vSrc = srcVerts.data() + static_cast<size_t>(srcIndices[ii]) * stride;
+        uint64_t hv = 14695981039346656037ull;
+        for (uint32_t b = 0; b < stride; ++b) {
+            hv ^= vSrc[b];
+            hv *= 1099511628211ull;
+        }
+        auto& bucket = buckets[hv];
+        uint32_t found = UINT32_MAX;
+        for (uint32_t cand : bucket) {
+            if (std::memcmp(dstVerts.data() + static_cast<size_t>(cand) * stride, vSrc, stride) == 0) {
+                found = cand;
+                break;
+            }
+        }
+        if (found == UINT32_MAX) {
+            found = weldedCount++;
+            const size_t oldSize = dstVerts.size();
+            dstVerts.resize(oldSize + stride);
+            std::memcpy(dstVerts.data() + oldSize, vSrc, stride);
+            bucket.push_back(found);
+        }
+        dstIndices[ii] = found;
+    }
+    return weldedCount;
+}
+
+static void UploadCleanWallBuffers(
+    IDirect3DDevice9* dev,
+    CachedWallSubMesh& entry,
+    DWORD fvf,
+    const std::vector<uint8_t>& verts,
+    uint32_t numVerts,
+    const std::vector<uint32_t>& indices
+) {
+    IDirect3DVertexBuffer9* newVb = nullptr;
+    IDirect3DIndexBuffer9*  newIb = nullptr;
+    const bool use16 = (numVerts <= 65535u);
+    const D3DFORMAT ibFmt = use16 ? D3DFMT_INDEX16 : D3DFMT_INDEX32;
+    const UINT ibBytes = static_cast<UINT>(indices.size() * (use16 ? 2u : 4u));
+
+    HRESULT hrVb = dev->CreateVertexBuffer(
+        static_cast<UINT>(verts.size()), 0, fvf, D3DPOOL_MANAGED, &newVb, nullptr
+    );
+    HRESULT hrIb = SUCCEEDED(hrVb)
+        ? dev->CreateIndexBuffer(ibBytes, 0, ibFmt, D3DPOOL_MANAGED, &newIb, nullptr)
+        : E_FAIL;
+
+    bool ok = false;
+    if (SUCCEEDED(hrVb) && SUCCEEDED(hrIb) && newVb != nullptr && newIb != nullptr) {
+        void* dstVb = nullptr;
+        void* dstIb = nullptr;
+        if (SUCCEEDED(newVb->Lock(0, 0, &dstVb, 0)) && dstVb != nullptr) {
+            std::memcpy(dstVb, verts.data(), verts.size());
+            newVb->Unlock();
+            if (SUCCEEDED(newIb->Lock(0, 0, &dstIb, 0)) && dstIb != nullptr) {
+                if (use16) {
+                    auto* d16 = static_cast<uint16_t*>(dstIb);
+                    for (size_t i = 0; i < indices.size(); ++i) d16[i] = static_cast<uint16_t>(indices[i]);
+                } else {
+                    std::memcpy(dstIb, indices.data(), ibBytes);
+                }
+                newIb->Unlock();
+                ok = true;
+            }
+        }
+    }
+
+    if (!ok) {
+        if (newVb != nullptr) newVb->Release();
+        if (newIb != nullptr) newIb->Release();
+        return;
+    }
+
+    entry.cleanVb = newVb;
+    entry.cleanIb = newIb;
+    entry.cleanNumVerts = numVerts;
+    entry.cleanPrimCount = static_cast<uint32_t>(indices.size() / 3u);
+    entry.cleanPos.resize(static_cast<size_t>(numVerts) * 3u);
+    for (uint32_t vi = 0; vi < numVerts; ++vi) {
+        const float* p = reinterpret_cast<const float*>(verts.data() + vi * entry.stride);
+        entry.cleanPos[vi * 3u + 0u] = p[0];
+        entry.cleanPos[vi * 3u + 1u] = p[1];
+        entry.cleanPos[vi * 3u + 2u] = p[2];
+    }
+}
+
+static void BuildCleanWallSubMeshes(IDirect3DDevice9* dev, std::vector<CachedWallSubMesh>& meshes) {
+    if (dev == nullptr || meshes.empty()) return;
+
+    struct RawMeshData {
+        std::vector<uint8_t>  verts;
+        std::vector<uint32_t> indices;
+        DWORD                 fvf = 0;
+        bool                  valid = false;
+    };
+
+    std::vector<WallBumperBox> bumperBoxes;
+    if (uint8_t* lvl = GetLevel(); lvl != nullptr) {
+        int16_t bumperCount = *reinterpret_cast<const int16_t*>(lvl + 0x0c);
+        uint8_t* const* bumpers = *reinterpret_cast<uint8_t* const* const*>(lvl + 0x10);
+        if (bumperCount > 0 && bumpers != nullptr) {
+            bumperBoxes.reserve(static_cast<size_t>(bumperCount));
+            for (int i = 0; i < bumperCount; ++i) {
+                const uint8_t* b = bumpers[i];
+                if (b == nullptr) continue;
+                bumperBoxes.push_back({
+                    static_cast<float>(*reinterpret_cast<const int32_t*>(b + 0x08)),
+                    static_cast<float>(*reinterpret_cast<const int32_t*>(b + 0x10)),
+                    static_cast<float>(*reinterpret_cast<const int32_t*>(b + 0x0c)),
+                });
+            }
+        }
+    }
+
+    std::vector<RawMeshData> rawList(meshes.size());
+    WallSpatialIndex spatial;
+
+    for (size_t mi = 0; mi < meshes.size(); ++mi) {
+        const auto& entry = meshes[mi];
+        if (entry.vb == nullptr || entry.ib == nullptr || entry.numVerts < 3u || entry.primCount == 0u) continue;
+
+        D3DVERTEXBUFFER_DESC vbDesc{};
+        D3DINDEXBUFFER_DESC  ibDesc{};
+        if (FAILED(entry.vb->GetDesc(&vbDesc)) || FAILED(entry.ib->GetDesc(&ibDesc))) continue;
+        if (ibDesc.Format != D3DFMT_INDEX16 && ibDesc.Format != D3DFMT_INDEX32) continue;
+
+        const size_t vbBytes = static_cast<size_t>(entry.numVerts) * entry.stride;
+        const size_t idxCount = static_cast<size_t>(entry.primCount) * 3u;
+        const size_t idxElemSize = (ibDesc.Format == D3DFMT_INDEX16) ? 2u : 4u;
+        if (vbDesc.Size < vbBytes || ibDesc.Size < idxCount * idxElemSize) continue;
+
+        void* vbPtr = nullptr;
+        if (FAILED(entry.vb->Lock(0, 0, &vbPtr, D3DLOCK_READONLY)) || vbPtr == nullptr) continue;
+        rawList[mi].verts.resize(vbBytes);
+        std::memcpy(rawList[mi].verts.data(), vbPtr, vbBytes);
+        entry.vb->Unlock();
+
+        void* ibPtr = nullptr;
+        if (FAILED(entry.ib->Lock(0, 0, &ibPtr, D3DLOCK_READONLY)) || ibPtr == nullptr) {
+            rawList[mi].verts.clear();
+            continue;
+        }
+        rawList[mi].indices.resize(idxCount);
+        if (ibDesc.Format == D3DFMT_INDEX16) {
+            const uint16_t* src = static_cast<const uint16_t*>(ibPtr);
+            for (size_t i = 0; i < idxCount; ++i) rawList[mi].indices[i] = src[i];
+        } else {
+            const uint32_t* src = static_cast<const uint32_t*>(ibPtr);
+            for (size_t i = 0; i < idxCount; ++i) rawList[mi].indices[i] = src[i];
+        }
+        entry.ib->Unlock();
+
+        rawList[mi].fvf = vbDesc.FVF;
+        rawList[mi].valid = true;
+
+        for (uint32_t vi = 0; vi < entry.numVerts; ++vi) {
+            spatial.AddPoint(reinterpret_cast<const float*>(rawList[mi].verts.data() + vi * entry.stride));
+        }
+    }
+    spatial.Finalize();
+
+    struct TriWork { uint32_t i0, i1, i2; uint8_t depth; };
+    std::vector<TriWork>     work;
+    std::vector<WallSplitPt> splits;
+    std::vector<uint32_t>    splitVertIds;
+
+    for (size_t mi = 0; mi < meshes.size(); ++mi) {
+        if (!rawList[mi].valid) continue;
+        auto& entry = meshes[mi];
+        std::vector<uint8_t> workVerts = rawList[mi].verts;
+        std::vector<uint32_t> rawOutIndices;
+        rawOutIndices.reserve(rawList[mi].indices.size() + 512u);
+        uint32_t curNumVerts = entry.numVerts;
+        uint32_t modifiedCount = 0u;
+
+        const size_t triCount = rawList[mi].indices.size() / 3u;
+        for (size_t ti = 0; ti < triCount; ++ti) {
+            uint32_t a0 = rawList[mi].indices[ti * 3u + 0u];
+            uint32_t a1 = rawList[mi].indices[ti * 3u + 1u];
+            uint32_t a2 = rawList[mi].indices[ti * 3u + 2u];
+            if (a0 >= curNumVerts || a1 >= curNumVerts || a2 >= curNumVerts) continue;
+
+            work.clear();
+            work.push_back({a0, a1, a2, 0u});
+            while (!work.empty()) {
+                TriWork tw = work.back();
+                work.pop_back();
+
+                const float* tp0 = reinterpret_cast<const float*>(workVerts.data() + tw.i0 * entry.stride);
+                const float* tp1 = reinterpret_cast<const float*>(workVerts.data() + tw.i1 * entry.stride);
+                const float* tp2 = reinterpret_cast<const float*>(workVerts.data() + tw.i2 * entry.stride);
+                if (IsDegenerateWallTri(tp0, tp1, tp2)) {
+                    ++modifiedCount;
+                    continue;
+                }
+
+                bool didSplit = false;
+                if (tw.depth < 4u) {
+                    const uint32_t triIdx[3] = {tw.i0, tw.i1, tw.i2};
+                    for (int edge = 0; edge < 3; ++edge) {
+                        uint32_t e0 = triIdx[edge];
+                        uint32_t e1 = triIdx[(edge + 1) % 3];
+                        uint32_t e2 = triIdx[(edge + 2) % 3];
+                        const float* p0 = reinterpret_cast<const float*>(workVerts.data() + e0 * entry.stride);
+                        const float* p1 = reinterpret_cast<const float*>(workVerts.data() + e1 * entry.stride);
+                        if (!spatial.FindEdgeSplits(p0, p1, splits)) continue;
+
+                        splitVertIds.clear();
+                        splitVertIds.reserve(splits.size());
+                        for (const WallSplitPt& sp : splits) {
+                            uint32_t newIdx = curNumVerts++;
+                            workVerts.resize(static_cast<size_t>(curNumVerts) * entry.stride);
+                            LerpWallVertex(
+                                workVerts.data() + e0 * entry.stride,
+                                workVerts.data() + e1 * entry.stride,
+                                sp.t, sp.pos, entry.flags, entry.stride, entry.uvOff,
+                                workVerts.data() + newIdx * entry.stride
+                            );
+                            splitVertIds.push_back(newIdx);
+                        }
+
+                        uint32_t prev = e0;
+                        for (uint32_t nid : splitVertIds) {
+                            work.push_back({prev, nid, e2, static_cast<uint8_t>(tw.depth + 1u)});
+                            prev = nid;
+                        }
+                        work.push_back({prev, e1, e2, static_cast<uint8_t>(tw.depth + 1u)});
+                        ++modifiedCount;
+                        didSplit = true;
+                        break;
+                    }
+                }
+
+                if (!didSplit) {
+                    if (entry.hasWorldMat && IsHiddenBumperRecessTri(tp0, tp1, tp2, entry.worldMat, bumperBoxes)) {
+                        ++modifiedCount;
+                        continue;
+                    }
+                    rawOutIndices.push_back(tw.i0);
+                    rawOutIndices.push_back(tw.i1);
+                    rawOutIndices.push_back(tw.i2);
+                }
+            }
+        }
+
+        if (modifiedCount == 0u || rawOutIndices.empty()) continue;
+
+        std::vector<uint8_t>  outVerts;
+        std::vector<uint32_t> outIndices;
+        uint32_t weldedNumVerts = WeldWallVertices(workVerts, rawOutIndices, entry.stride, outVerts, outIndices);
+        UploadCleanWallBuffers(dev, entry, rawList[mi].fvf, outVerts, weldedNumVerts, outIndices);
+    }
+}
+
+struct ScopedWallCleanSwap {
+    struct Saved {
+        uint8_t*                sm;
+        IDirect3DVertexBuffer9* vb;
+        IDirect3DIndexBuffer9*  ib;
+        uint32_t                primCount;
+        const void*             posBegin;
+        const void*             posEnd;
+    };
+    std::vector<Saved> swapped;
+
+    explicit ScopedWallCleanSwap(std::vector<CachedWallSubMesh>& meshes) {
+        swapped.reserve(meshes.size());
+        for (auto& entry : meshes) {
+            if (entry.sm == nullptr || entry.cleanVb == nullptr || entry.cleanIb == nullptr || entry.cleanPos.empty()) {
+                continue;
+            }
+            swapped.push_back({
+                entry.sm,
+                *reinterpret_cast<IDirect3DVertexBuffer9**>(entry.sm + 0xa0),
+                *reinterpret_cast<IDirect3DIndexBuffer9**>(entry.sm + 0xa4),
+                *reinterpret_cast<uint32_t*>(entry.sm + 0x9c),
+                *reinterpret_cast<const void**>(entry.sm + 0x10),
+                *reinterpret_cast<const void**>(entry.sm + 0x14),
+            });
+            *reinterpret_cast<IDirect3DVertexBuffer9**>(entry.sm + 0xa0) = entry.cleanVb;
+            *reinterpret_cast<IDirect3DIndexBuffer9**>(entry.sm + 0xa4)  = entry.cleanIb;
+            *reinterpret_cast<uint32_t*>(entry.sm + 0x9c)                = entry.cleanPrimCount;
+            *reinterpret_cast<const void**>(entry.sm + 0x10)             = entry.cleanPos.data();
+            *reinterpret_cast<const void**>(entry.sm + 0x14)             = entry.cleanPos.data() + entry.cleanPos.size();
+        }
+    }
+
+    ~ScopedWallCleanSwap() {
+        for (const auto& sv : swapped) {
+            *reinterpret_cast<IDirect3DVertexBuffer9**>(sv.sm + 0xa0) = sv.vb;
+            *reinterpret_cast<IDirect3DIndexBuffer9**>(sv.sm + 0xa4)  = sv.ib;
+            *reinterpret_cast<uint32_t*>(sv.sm + 0x9c)                = sv.primCount;
+            *reinterpret_cast<const void**>(sv.sm + 0x10)             = sv.posBegin;
+            *reinterpret_cast<const void**>(sv.sm + 0x14)             = sv.posEnd;
+        }
+    }
+};
 
 struct PreviewPlanetVert {
     float x, y, z, u, v;
@@ -1352,7 +1922,7 @@ static void AddPreviewPlanetBox(
     float z0 = cz - halfW, z1 = cz + halfW;
     float y0 = topY - height, y1 = topY;
 
-    // Top face (+Y): solid top band across PC (x=56..63) and Mobile/Java (x=48..63)
+    // Top face (+Y): solid top band across PC and Mobile/Java (x=56..63)
     out.push_back({x0, y1, z0, 0.91f, 0.05f});
     out.push_back({x1, y1, z0, 0.98f, 0.05f});
     out.push_back({x1, y1, z1, 0.98f, 0.95f});
@@ -1531,34 +2101,47 @@ static void __fastcall Hook_StaticLevelRender(uint8_t* model, void*, int arg) {
     auto orig = reinterpret_cast<OrigFn>(0x421460);
     MotionBlurEntityScope mbScope(model, false);
     if (model == nullptr) {
-        s_cachedLevelModel = nullptr;
-        s_wallSubMeshes.clear();
+        ReleaseWallSubMeshBuffers();
         orig(model, arg);
         return;
     }
 
+    IDirect3DDevice9* dev = GetD3DDevice();
+    ReleaseCachedTexturesOnDeviceChange(dev);
+
     int heightTiles = GetLevelHeightTiles();
     std::vector<CachedWallSubMesh> live;
-    CollectLevelWallSubMeshes(model, live);
+    CollectLevelWallSubMeshes(model, model, live);
 
     bool cacheValid = (model == s_cachedLevelModel)
                    && (heightTiles == s_cachedHeightTiles)
-                   && (live.size() == s_wallSubMeshes.size())
-                   && (live.empty()
-                       || (live[0].vb == s_wallSubMeshes[0].vb
-                           && live[0].numVerts == s_wallSubMeshes[0].numVerts));
+                   && (live.size() == s_wallSubMeshes.size());
+    if (cacheValid) {
+        for (size_t i = 0; i < live.size(); ++i) {
+            if (live[i].sm != s_wallSubMeshes[i].sm
+                || live[i].vb != s_wallSubMeshes[i].vb
+                || live[i].numVerts != s_wallSubMeshes[i].numVerts) {
+                cacheValid = false;
+                break;
+            }
+        }
+    }
 
     if (!cacheValid) {
+        ReleaseWallSubMeshBuffers();
         s_wallSubMeshes = std::move(live);
+        BuildCleanWallSubMeshes(dev, s_wallSubMeshes);
         for (auto& entry : s_wallSubMeshes) {
+            IDirect3DVertexBuffer9* activeVb = entry.ActiveVb();
+            uint32_t activeNumVerts = entry.ActiveNumVerts();
             void* ptr = nullptr;
-            if (SUCCEEDED(entry.vb->Lock(0, 0, &ptr, D3DLOCK_READONLY)) && ptr != nullptr) {
-                entry.origV.resize(entry.numVerts);
+            if (activeVb != nullptr && SUCCEEDED(activeVb->Lock(0, 0, &ptr, D3DLOCK_READONLY)) && ptr != nullptr) {
+                entry.origV.resize(activeNumVerts);
                 const uint8_t* vptr = static_cast<const uint8_t*>(ptr);
-                for (uint32_t i = 0; i < entry.numVerts; ++i) {
+                for (uint32_t i = 0; i < activeNumVerts; ++i) {
                     entry.origV[i] = *reinterpret_cast<const float*>(vptr + i * entry.stride + entry.uvOff + 4u);
                 }
-                entry.vb->Unlock();
+                activeVb->Unlock();
             }
         }
         s_cachedLevelModel = model;
@@ -1571,11 +2154,13 @@ static void __fastcall Hook_StaticLevelRender(uint8_t* model, void*, int arg) {
         float span = (static_cast<float>(heightTiles) - 0.5f) * 10.0f;
         if (span < 10.0f) span = 10.0f;
         for (auto& entry : s_wallSubMeshes) {
-            if (entry.origV.size() != entry.numVerts) continue;
+            IDirect3DVertexBuffer9* activeVb = entry.ActiveVb();
+            uint32_t activeNumVerts = entry.ActiveNumVerts();
+            if (activeVb == nullptr || entry.origV.size() != activeNumVerts) continue;
             void* ptr = nullptr;
-            if (SUCCEEDED(entry.vb->Lock(0, 0, &ptr, 0)) && ptr != nullptr) {
+            if (SUCCEEDED(activeVb->Lock(0, 0, &ptr, 0)) && ptr != nullptr) {
                 uint8_t* basePtr = static_cast<uint8_t*>(ptr);
-                for (uint32_t i = 0; i < entry.numVerts; ++i) {
+                for (uint32_t i = 0; i < activeNumVerts; ++i) {
                     uint8_t* vptr = basePtr + i * entry.stride;
                     if (wantWallGrad != 0u) {
                         float y = *reinterpret_cast<const float*>(vptr + 4u);
@@ -1589,20 +2174,19 @@ static void __fastcall Hook_StaticLevelRender(uint8_t* model, void*, int arg) {
                         *reinterpret_cast<float*>(vptr + entry.uvOff + 4u) = entry.origV[i];
                     }
                 }
-                entry.vb->Unlock();
+                activeVb->Unlock();
             }
         }
         s_appliedWallGrad = wantWallGrad;
     }
 
-    orig(model, arg);
+    {
+        ScopedWallCleanSwap cleanSwap(s_wallSubMeshes);
+        orig(model, arg);
+    }
 
     if (IsGraphicsPreviewActive()) {
-        uint8_t* renderer = *reinterpret_cast<uint8_t**>(0x5f8770);
-        if (renderer != nullptr) {
-            auto* dev = *reinterpret_cast<IDirect3DDevice9**>(renderer + 0xcc);
-            RenderPreviewTopPlanets(dev);
-        }
+        RenderPreviewTopPlanets(dev);
     }
 }
 
@@ -1878,6 +2462,200 @@ static inline Rgb8 ShadeAndroidBumperRgb(Rgb8 base, float k, float boost) {
     return {ch(base.r), ch(base.g), ch(base.b)};
 }
 
+constexpr float   kPlatformDepthBiasStep    = 1.5e-6f;
+constexpr float   kFallingPlatformDepthBias = 0.75e-6f;
+constexpr float   kBumperDepthBias          = -0.75e-6f;
+constexpr uint8_t kMaxOverlapLayer          = 6u;
+constexpr float   kCutoutSeamPad            = 0.12f;
+
+struct ScopedDepthBias {
+    IDirect3DDevice9* dev = nullptr;
+    DWORD savedBias = 0;
+    bool active = false;
+
+    ScopedDepthBias(IDirect3DDevice9* d, float bias) : dev(d) {
+        if (dev != nullptr && bias != 0.0f) {
+            dev->GetRenderState(D3DRS_DEPTHBIAS, &savedBias);
+            DWORD dwBias = 0;
+            std::memcpy(&dwBias, &bias, sizeof(dwBias));
+            dev->SetRenderState(D3DRS_DEPTHBIAS, dwBias);
+            active = true;
+        }
+    }
+
+    ~ScopedDepthBias() {
+        if (active && dev != nullptr) {
+            dev->SetRenderState(D3DRS_DEPTHBIAS, savedBias);
+        }
+    }
+};
+
+struct AxisPad6 {
+    float negX = 0.0f, posX = 0.0f;
+    float negY = 0.0f, posY = 0.0f;
+    float negZ = 0.0f, posZ = 0.0f;
+};
+
+struct ScopedWorldBoxPad {
+    void* ms = nullptr;
+    bool  active = false;
+
+    ScopedWorldBoxPad() = default;
+    ~ScopedWorldBoxPad() { End(); }
+    ScopedWorldBoxPad(const ScopedWorldBoxPad&) = delete;
+    ScopedWorldBoxPad& operator=(const ScopedWorldBoxPad&) = delete;
+
+    void Begin(
+        float x0, float x1, float y0, float y1, float z0, float z1,
+        const AxisPad6& p
+    ) {
+        if (active) End();
+        if (p.negX == 0.0f && p.posX == 0.0f
+            && p.negY == 0.0f && p.posY == 0.0f
+            && p.negZ == 0.0f && p.posZ == 0.0f) {
+            return;
+        }
+        float wx = x1 - x0;
+        float wy = y1 - y0;
+        float wz = z1 - z0;
+        if (wx < 1.0f || wy < 1.0f || wz < 1.0f) return;
+
+        void* stack = *reinterpret_cast<void* const*>(0x5f87d0);
+        if (stack == nullptr) return;
+
+        float sx = (wx + p.negX + p.posX) / wx;
+        float sy = (wy + p.negY + p.posY) / wy;
+        float sz = (wz + p.negZ + p.posZ) / wz;
+        float tx = (x0 - p.negX) - x0 * sx;
+        float ty = (y0 - p.negY) - y0 * sy;
+        float tz = (z0 - p.negZ) - z0 * sz;
+
+        float mat[16] = {
+            sx,   0.0f, 0.0f, 0.0f,
+            0.0f, sy,   0.0f, 0.0f,
+            0.0f, 0.0f, sz,   0.0f,
+            tx,   ty,   tz,   1.0f,
+        };
+        reinterpret_cast<void(__thiscall*)(void*)>(0x41f750)(stack);
+        reinterpret_cast<void(__thiscall*)(void*, const float*)>(0x41f520)(stack, mat);
+        ms = stack;
+        active = true;
+    }
+
+    void End() {
+        if (!active || ms == nullptr) return;
+        reinterpret_cast<void(__thiscall*)(void*)>(0x41f610)(ms);
+        ms = nullptr;
+        active = false;
+    }
+};
+
+static bool IsLevelCellSolidOrBumper(const uint8_t* lvl, int gx, int layer, int gz) {
+    if (lvl == nullptr) return false;
+    int sizeX = static_cast<int>(*reinterpret_cast<const int16_t*>(lvl + 0x72));
+    int sizeZ = static_cast<int>(*reinterpret_cast<const int16_t*>(lvl + 0x74));
+    int heightTiles = static_cast<int>(lvl[0x70]);
+    if (gx >= 0 && gx < sizeX && gz >= 0 && gz < sizeZ && layer >= 1 && layer <= heightTiles) {
+        uint8_t* const* grid = *reinterpret_cast<uint8_t* const* const*>(lvl + 0x58);
+        if (grid != nullptr && grid[layer] != nullptr && grid[layer][gz * sizeX + gx] != 0u) {
+            return true;
+        }
+    }
+    int16_t bumperCount = *reinterpret_cast<const int16_t*>(lvl + 0x0c);
+    uint8_t* const* bumpers = *reinterpret_cast<uint8_t* const* const*>(lvl + 0x10);
+    if (bumperCount > 0 && bumpers != nullptr) {
+        int wantX = gx * 30;
+        int wantZ = gz * 30;
+        int wantY = (layer - 1) * 30;
+        for (int i = 0; i < bumperCount; ++i) {
+            const uint8_t* b = bumpers[i];
+            if (b == nullptr) continue;
+            if (*reinterpret_cast<const int32_t*>(b + 0x08) == wantX
+                && *reinterpret_cast<const int32_t*>(b + 0x0c) == wantZ
+                && *reinterpret_cast<const int32_t*>(b + 0x10) == wantY) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static AxisPad6 ComputeBumperSidePad(const uint8_t* lvl, const uint8_t* bumper, int sideIdx) {
+    AxisPad6 p{};
+    if (lvl == nullptr || bumper == nullptr) return p;
+    int gx    = *reinterpret_cast<const int32_t*>(bumper + 0x08) / 30;
+    int gz    = *reinterpret_cast<const int32_t*>(bumper + 0x0c) / 30;
+    int layer = *reinterpret_cast<const int32_t*>(bumper + 0x10) / 30 + 1;
+    bool solidAbove = IsLevelCellSolidOrBumper(lvl, gx, layer + 1, gz);
+    bool solidBelow = IsLevelCellSolidOrBumper(lvl, gx, layer - 1, gz);
+    if (sideIdx == 0 || sideIdx == 1) {
+        int outX = (sideIdx == 1) ? (gx + 1) : (gx - 1);
+        p.posY = solidAbove ? kCutoutSeamPad : 0.0f;
+        p.negY = (solidBelow || IsLevelCellSolidOrBumper(lvl, outX, layer - 1, gz)) ? kCutoutSeamPad : 0.0f;
+        p.posZ = IsLevelCellSolidOrBumper(lvl, gx, layer, gz + 1) ? kCutoutSeamPad : 0.0f;
+        p.negZ = IsLevelCellSolidOrBumper(lvl, gx, layer, gz - 1) ? kCutoutSeamPad : 0.0f;
+    } else if (sideIdx == 2 || sideIdx == 3) {
+        int outZ = (sideIdx == 2) ? (gz + 1) : (gz - 1);
+        p.posY = solidAbove ? kCutoutSeamPad : 0.0f;
+        p.negY = (solidBelow || IsLevelCellSolidOrBumper(lvl, gx, layer - 1, outZ)) ? kCutoutSeamPad : 0.0f;
+        p.posX = IsLevelCellSolidOrBumper(lvl, gx + 1, layer, gz) ? kCutoutSeamPad : 0.0f;
+        p.negX = IsLevelCellSolidOrBumper(lvl, gx - 1, layer, gz) ? kCutoutSeamPad : 0.0f;
+    }
+    return p;
+}
+
+static AxisPad6 ComputeBumperRoofPad(const uint8_t* lvl, const uint8_t* bumper) {
+    AxisPad6 p{};
+    if (lvl == nullptr || bumper == nullptr) return p;
+    int gx    = *reinterpret_cast<const int32_t*>(bumper + 0x08) / 30;
+    int gz    = *reinterpret_cast<const int32_t*>(bumper + 0x0c) / 30;
+    int layer = *reinterpret_cast<const int32_t*>(bumper + 0x10) / 30 + 1;
+    p.negX = (IsLevelCellSolidOrBumper(lvl, gx - 1, layer, gz)
+           || IsLevelCellSolidOrBumper(lvl, gx - 1, layer + 1, gz)) ? kCutoutSeamPad : 0.0f;
+    p.posX = (IsLevelCellSolidOrBumper(lvl, gx + 1, layer, gz)
+           || IsLevelCellSolidOrBumper(lvl, gx + 1, layer + 1, gz)) ? kCutoutSeamPad : 0.0f;
+    p.negZ = (IsLevelCellSolidOrBumper(lvl, gx, layer, gz - 1)
+           || IsLevelCellSolidOrBumper(lvl, gx, layer + 1, gz - 1)) ? kCutoutSeamPad : 0.0f;
+    p.posZ = (IsLevelCellSolidOrBumper(lvl, gx, layer, gz + 1)
+           || IsLevelCellSolidOrBumper(lvl, gx, layer + 1, gz + 1)) ? kCutoutSeamPad : 0.0f;
+    return p;
+}
+
+static void BeginParkedMovingPlatPad(ScopedWorldBoxPad& pad, const uint8_t* plat, int32_t state) {
+    if (plat == nullptr || state < 0 || state > 1) return;
+    const uint8_t* mpBody = *reinterpret_cast<const uint8_t* const*>(plat + state * 8 + 0x50);
+    uint8_t* lvl = GetLevel();
+    if (mpBody == nullptr || lvl == nullptr) return;
+
+    float cx = *reinterpret_cast<const float*>(mpBody + 0x30);
+    float cy = *reinterpret_cast<const float*>(mpBody + 0x34);
+    float cz = *reinterpret_cast<const float*>(mpBody + 0x38);
+    float sx = std::fabs(*reinterpret_cast<const float*>(mpBody + 0x48));
+    float sy = std::fabs(*reinterpret_cast<const float*>(mpBody + 0x4c));
+    float sz = std::fabs(*reinterpret_cast<const float*>(mpBody + 0x50));
+    if (sx < 1.0f || sy < 1.0f || sz < 1.0f) return;
+
+    int gx    = static_cast<int>(std::lround((cx - 15.0f) / 30.0f));
+    int layer = static_cast<int>(std::lround((cy - 15.0f) / 30.0f)) + 1;
+    int gz    = static_cast<int>(std::lround((cz - 15.0f) / 30.0f));
+    bool aligned = std::fabs(cx - (static_cast<float>(gx) * 30.0f + 15.0f)) < 0.05f
+                && std::fabs(cy - (static_cast<float>(layer - 1) * 30.0f + 15.0f)) < 0.05f
+                && std::fabs(cz - (static_cast<float>(gz) * 30.0f + 15.0f)) < 0.05f;
+    if (!aligned) return;
+
+    int32_t sizeKind = *reinterpret_cast<const int32_t*>(plat + 0x44);
+    AxisPad6 pp{};
+    pp.negX = IsLevelCellSolidOrBumper(lvl, gx - 1, layer, gz) ? kCutoutSeamPad : 0.0f;
+    pp.posX = IsLevelCellSolidOrBumper(lvl, gx + 1, layer, gz) ? kCutoutSeamPad : 0.0f;
+    pp.negZ = IsLevelCellSolidOrBumper(lvl, gx, layer, gz - 1) ? kCutoutSeamPad : 0.0f;
+    pp.posZ = IsLevelCellSolidOrBumper(lvl, gx, layer, gz + 1) ? kCutoutSeamPad : 0.0f;
+    pp.posY = IsLevelCellSolidOrBumper(lvl, gx, layer + 1, gz) ? kCutoutSeamPad : 0.0f;
+    pp.negY = (sizeKind != 0 && IsLevelCellSolidOrBumper(lvl, gx, layer - 1, gz)) ? kCutoutSeamPad : 0.0f;
+    float y0 = (sizeKind == 0) ? cy : (cy - 0.5f * sy);
+    float y1 = cy + 0.5f * sy;
+    pad.Begin(cx - 0.5f * sx, cx + 0.5f * sx, y0, y1, cz - 0.5f * sz, cz + 0.5f * sz, pp);
+}
+
 static bool RenderAndroidBumperSide(
     const uint8_t* bumper,
     const uint8_t* roofMesh,
@@ -1922,10 +2700,15 @@ static bool RenderAndroidBumperSide(
     float sy = *reinterpret_cast<const float*>(roofMesh + 0x4c);
     float sz = *reinterpret_cast<const float*>(roofMesh + 0x50);
 
-    float xMin = cx - 0.5f * sx, xMax = cx + 0.5f * sx;
-    float yBot = cy - 0.5f * sy, yTop = cy + 0.5f * sy;
-    float zMin = cz - 0.5f * sz, zMax = cz + 0.5f * sz;
+    float xMin0 = cx - 0.5f * sx, xMax0 = cx + 0.5f * sx;
+    float yBot0 = cy - 0.5f * sy, yTop0 = cy + 0.5f * sy;
+    float zMin0 = cz - 0.5f * sz, zMax0 = cz + 0.5f * sz;
     float dScaled = d * (sx / 30.0f);
+
+    AxisPad6 sp = ComputeBumperSidePad(lvl, bumper, sideIdx);
+    float xMin = xMin0 - sp.negX, xMax = xMax0 + sp.posX;
+    float yBot = yBot0 - sp.negY, yTop = yTop0 + sp.posY;
+    float zMin = zMin0 - sp.negZ, zMax = zMax0 + sp.posZ;
 
     uint8_t themeIdx = lvl[0x6c] & 3u;
     const Rgb8* pal = kAndroidLevelPalette[themeIdx];
@@ -1938,8 +2721,8 @@ static bool RenderAndroidBumperSide(
         int hTiles = GetLevelHeightTiles();
         float H = (static_cast<float>(hTiles) - 0.5f) * 30.0f;
         if (H < 30.0f) H = 30.0f;
-        tTop = std::clamp((yTop - 15.0f) / H, 0.0f, 1.0f);
-        tBot = std::clamp((yBot - 15.0f) / H, 0.0f, 1.0f);
+        tTop = std::clamp((yTop0 - 15.0f) / H, 0.0f, 1.0f);
+        tBot = std::clamp((yBot0 - 15.0f) / H, 0.0f, 1.0f);
     } else {
         int worldY = *reinterpret_cast<const int*>(bumper + 0x10);
         float vTop = std::fmod(std::fmod(0.75f - static_cast<float>(worldY) / 120.0f, 1.0f) + 1.0f, 1.0f);
@@ -2125,9 +2908,10 @@ static bool RenderJavaBumperSide(
     float sy = *reinterpret_cast<const float*>(roofMesh + 0x4c);
     float sz = *reinterpret_cast<const float*>(roofMesh + 0x50);
 
-    float xMin = cx - 0.5f * sx, xMax = cx + 0.5f * sx;
-    float yBot = cy - 0.5f * sy, yTop = cy + 0.5f * sy;
-    float zMin = cz - 0.5f * sz, zMax = cz + 0.5f * sz;
+    AxisPad6 sp = ComputeBumperSidePad(lvl, bumper, sideIdx);
+    float xMin = cx - 0.5f * sx - sp.negX, xMax = cx + 0.5f * sx + sp.posX;
+    float yBot = cy - 0.5f * sy - sp.negY, yTop = cy + 0.5f * sy + sp.posY;
+    float zMin = cz - 0.5f * sz - sp.negZ, zMax = cz + 0.5f * sz + sp.posZ;
     float dScaled = d * (sx / 30.0f);
 
     float px[4], py[4], pz[4];
@@ -2292,7 +3076,10 @@ static void RenderSmoothBumperRoofFlash(const uint8_t* bumper, const BumperAnimS
 }
 
 static void __fastcall Hook_BumperRender(uint8_t* bumper) {
-    using OrigFn = void(__thiscall*)(void*);
+    using OrigFn        = void(__thiscall*)(void*);
+    using SetLightingFn = void(__thiscall*)(void*, uint8_t);
+    using DrawMeshFn    = void(__thiscall*)(void*, int);
+
     MotionBlurEntityScope mbScope(bumper, true);
     if (bumper == nullptr) {
         reinterpret_cast<OrigFn>(0x484fa0)(bumper);
@@ -2305,84 +3092,103 @@ static void __fastcall Hook_BumperRender(uint8_t* bumper) {
     uint8_t* flashNode = GetBumperRoofFlashNode(roofMesh);
     BumperAnimState* animSt = UpdateBumperAnimState(bumper, bumperStyle);
 
-    if (bumperStyle == 0u) {
-        ScopedThemeLight lightGuard;
-        if (eff.playerCube != 0u) {
-            lightGuard.BeginRestorePc();
+    uint8_t* renderer = GetRenderer();
+    uint8_t* lvl      = GetLevel();
+    int bx = *reinterpret_cast<const int32_t*>(bumper + 0x08);
+    int bz = *reinterpret_cast<const int32_t*>(bumper + 0x0c);
+    int by = *reinterpret_cast<const int32_t*>(bumper + 0x10);
+
+    float x0 = static_cast<float>(bx), x1 = x0 + 30.0f;
+    float y0 = static_cast<float>(by), y1 = y0 + 30.0f;
+    float z0 = static_cast<float>(bz), z1 = z0 + 30.0f;
+    if (roofMesh != nullptr) {
+        float cx = *reinterpret_cast<const float*>(roofMesh + 0x30);
+        float cy = *reinterpret_cast<const float*>(roofMesh + 0x34);
+        float cz = *reinterpret_cast<const float*>(roofMesh + 0x38);
+        float sx = std::fabs(*reinterpret_cast<const float*>(roofMesh + 0x48));
+        float sy = std::fabs(*reinterpret_cast<const float*>(roofMesh + 0x4c));
+        float sz = std::fabs(*reinterpret_cast<const float*>(roofMesh + 0x50));
+        if (sx >= 1.0f && sy >= 1.0f && sz >= 1.0f) {
+            x0 = cx - 0.5f * sx; x1 = cx + 0.5f * sx;
+            y0 = cy - 0.5f * sy; y1 = cy + 0.5f * sy;
+            z0 = cz - 0.5f * sz; z1 = cz + 0.5f * sz;
         }
-        // Always flush tcache[0] even if styles match: Java/themed bumpers use distinct D3D9 textures
-        // on the same engine Texture* (levelwall_<t+1>.img).
-        OnColorThemeChanged();
-        g_wallDrawTarget = WALL_TARGET_BUMPER;
-        uint8_t savedVis = 0;
-        if (flashNode != nullptr) {
-            savedVis = flashNode[0x1a1];
-            flashNode[0x1a1] = 0;
-        }
-        reinterpret_cast<OrigFn>(0x484fa0)(bumper);
-        if (flashNode != nullptr) {
-            flashNode[0x1a1] = savedVis;
-        }
-        g_wallDrawTarget = WALL_TARGET_TERRAIN;
-        OnColorThemeChanged();
-        RenderSmoothBumperRoofFlash(bumper, animSt, 0u);
-        return;
     }
 
-    using SetLightingFn = void(__thiscall*)(void*, uint8_t);
-    using DrawMeshFn    = void(__thiscall*)(void*, int);
+    ScopedThemeLight lightGuard;
+    if (bumperStyle == 0u && eff.playerCube != 0u) {
+        lightGuard.BeginRestorePc();
+    }
 
-    uint8_t* renderer = GetRenderer();
+    // Always flush tcache[0] even if styles match: Java/themed bumpers use distinct D3D9 textures
+    // on the same engine Texture* (levelwall_<t+1>.img).
     OnColorThemeChanged();
     g_wallDrawTarget = WALL_TARGET_BUMPER;
 
-    int param = *reinterpret_cast<const int*>(bumper + 0x10);
-    for (int i = 0; i < 4; ++i) {
-        uint8_t* sideMesh = *reinterpret_cast<uint8_t**>(bumper + 0x54 + i * 8);
-        if (sideMesh == nullptr) continue;
+    {
+        ScopedDepthBias bumperDepthGuard(GetD3DDevice(), kBumperDepthBias);
 
-        bool customSideDrawn = false;
-        if (animSt != nullptr && roofMesh != nullptr && (i == 1 || i == 2)) {
-            if (bumperStyle == 1u && animSt->sideActive[i]) {
-                customSideDrawn = RenderAndroidBumperSide(bumper, roofMesh, i, animSt->sideElapsed[i], eff);
-            } else if (bumperStyle == 2u) {
-                if (animSt->sideActive[i]) {
-                    customSideDrawn = RenderJavaBumperSide(bumper, roofMesh, i, animSt->sideElapsed[i], false);
-                } else if (animSt->roofActive && animSt->roofElapsed * 30.0f < 4.3f) {
-                    customSideDrawn = RenderJavaBumperSide(bumper, roofMesh, i, animSt->roofElapsed, true);
+        for (int i = 0; i < 4; ++i) {
+            uint8_t* sideMesh = *reinterpret_cast<uint8_t**>(bumper + 0x54 + i * 8);
+            if (sideMesh == nullptr) continue;
+
+            bool customSideDrawn = false;
+            if (bumperStyle != 0u && animSt != nullptr && roofMesh != nullptr && (i == 1 || i == 2)) {
+                if (bumperStyle == 1u && animSt->sideActive[i]) {
+                    customSideDrawn = RenderAndroidBumperSide(bumper, roofMesh, i, animSt->sideElapsed[i], eff);
+                } else if (bumperStyle == 2u) {
+                    if (animSt->sideActive[i]) {
+                        customSideDrawn = RenderJavaBumperSide(bumper, roofMesh, i, animSt->sideElapsed[i], false);
+                    } else if (animSt->roofActive && animSt->roofElapsed * 30.0f < 4.3f) {
+                        customSideDrawn = RenderJavaBumperSide(bumper, roofMesh, i, animSt->roofElapsed, true);
+                    }
+                }
+            }
+
+            if (!customSideDrawn) {
+                ScopedWorldBoxPad sidePad;
+                sidePad.Begin(x0, x1, y0, y1, z0, z1, ComputeBumperSidePad(lvl, bumper, i));
+                uint8_t savedLight = (renderer != nullptr) ? renderer[0x03] : 1u;
+                if (renderer != nullptr) {
+                    uint8_t wantLight = 0u;
+                    if (bumperStyle == 0u
+                        && *reinterpret_cast<const uint32_t*>(sideMesh + 0x1c) != 5u
+                        && *reinterpret_cast<const uint32_t*>(sideMesh + 0x08) != 0u) {
+                        wantLight = 1u;
+                    }
+                    reinterpret_cast<SetLightingFn>(0x405e40)(renderer, wantLight);
+                }
+                Hook_SetHeightUV(sideMesh, by);
+                reinterpret_cast<DrawMeshFn>(0x421460)(sideMesh, 0);
+                if (bumperStyle == 0u && renderer != nullptr) {
+                    reinterpret_cast<SetLightingFn>(0x405e40)(renderer, savedLight);
                 }
             }
         }
 
-        if (!customSideDrawn) {
-            if (renderer != nullptr) {
+        if (roofMesh != nullptr) {
+            ScopedWorldBoxPad roofPad;
+            roofPad.Begin(x0, x1, y0, y1, z0, z1, ComputeBumperRoofPad(lvl, bumper));
+            if (bumperStyle != 0u && renderer != nullptr) {
                 reinterpret_cast<SetLightingFn>(0x405e40)(renderer, 0);
             }
-            Hook_SetHeightUV(sideMesh, param);
-            reinterpret_cast<DrawMeshFn>(0x421460)(sideMesh, 0);
-        }
-    }
-
-    if (roofMesh != nullptr) {
-        if (renderer != nullptr) {
-            reinterpret_cast<SetLightingFn>(0x405e40)(renderer, 0);
-        }
-        Hook_SetHeightUV(roofMesh, param);
-        uint8_t savedVis = 0;
-        if (flashNode != nullptr) {
-            savedVis = flashNode[0x1a1];
-            flashNode[0x1a1] = 0;
-        }
-        reinterpret_cast<DrawMeshFn>(0x421460)(roofMesh, 0);
-        if (flashNode != nullptr) {
-            flashNode[0x1a1] = savedVis;
+            Hook_SetHeightUV(roofMesh, by);
+            uint8_t savedVis = 0;
+            if (flashNode != nullptr) {
+                savedVis = flashNode[0x1a1];
+                flashNode[0x1a1] = 0;
+            }
+            reinterpret_cast<DrawMeshFn>(0x421460)(roofMesh, 0);
+            if (flashNode != nullptr) {
+                flashNode[0x1a1] = savedVis;
+            }
         }
     }
 
     g_wallDrawTarget = WALL_TARGET_TERRAIN;
     OnColorThemeChanged();
 
-    if (renderer != nullptr) {
+    if (bumperStyle != 0u && renderer != nullptr) {
         reinterpret_cast<SetLightingFn>(0x405e40)(renderer, 1);
     }
 
@@ -2518,37 +3324,6 @@ static void SyncMovingPlatEdgeUVs(uint8_t* nodePtr, bool customTheme) {
         node = *reinterpret_cast<uint8_t**>(node + 0xf4);
     }
 }
-
-static IDirect3DDevice9* GetD3DDevice() {
-    uint8_t* renderer = GetRenderer();
-    return (renderer != nullptr) ? *reinterpret_cast<IDirect3DDevice9**>(renderer + 0xcc) : nullptr;
-}
-
-constexpr float   kPlatformDepthBiasStep    = 1.5e-6f;
-constexpr float   kFallingPlatformDepthBias = 0.75e-6f;
-constexpr uint8_t kMaxOverlapLayer          = 6u;
-
-struct ScopedDepthBias {
-    IDirect3DDevice9* dev = nullptr;
-    DWORD savedBias = 0;
-    bool active = false;
-
-    ScopedDepthBias(IDirect3DDevice9* d, float bias) : dev(d) {
-        if (dev != nullptr && bias != 0.0f) {
-            dev->GetRenderState(D3DRS_DEPTHBIAS, &savedBias);
-            DWORD dwBias = 0;
-            std::memcpy(&dwBias, &bias, sizeof(dwBias));
-            dev->SetRenderState(D3DRS_DEPTHBIAS, dwBias);
-            active = true;
-        }
-    }
-
-    ~ScopedDepthBias() {
-        if (active && dev != nullptr) {
-            dev->SetRenderState(D3DRS_DEPTHBIAS, savedBias);
-        }
-    }
-};
 
 struct MovingPlatDepthPlan {
     bool skip = false;
@@ -2732,6 +3507,10 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
     float bias = static_cast<float>(1u + plan.layer) * kPlatformDepthBiasStep;
     ScopedDepthBias depthGuard(GetD3DDevice(), bias);
 
+    int32_t state = *reinterpret_cast<const int32_t*>(plat + 0x6c);
+    ScopedWorldBoxPad platPad;
+    BeginParkedMovingPlatPad(platPad, plat, state);
+
     if (bodyStyle == 0u && borderStyle == 0u && eff.terrain == 0u && eff.wallGradient == 0u) {
         if (s_anyPlatEdgeVbModified) {
             uint8_t* edgeModel = *reinterpret_cast<uint8_t**>(plat + 0x60);
@@ -2746,7 +3525,6 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
     using DrawMeshFn   = void(__thiscall*)(void*, int);
     using SetUvMatFn   = void(__cdecl*)(void*, const float*);
 
-    int32_t state = *reinterpret_cast<const int32_t*>(plat + 0x6c);
     if (state >= 0 && state <= 1) {
         uint8_t* bodyModel = *reinterpret_cast<uint8_t**>(plat + state * 8 + 0x50);
         if (bodyModel != nullptr) {
@@ -3093,14 +3871,20 @@ static int EmitTopRing(
         EmitTopQuad(out, cx - halfOuter, cx + halfOuter, cz - halfOuter, cz + halfOuter, y, col);
         return 6;
     }
-    float ox0 = cx - halfOuter, ox1 = cx + halfOuter;
-    float oz0 = cz - halfOuter, oz1 = cz + halfOuter;
-    float ix0 = cx - halfInner, ix1 = cx + halfInner;
-    float iz0 = cz - halfInner, iz1 = cz + halfInner;
-    EmitTopQuad(out + 0,  ox0, ox1, oz0, iz0, y, col); // top strip
-    EmitTopQuad(out + 6,  ox0, ox1, iz1, oz1, y, col); // bottom strip
-    EmitTopQuad(out + 12, ox0, ix0, iz0, iz1, y, col); // left strip
-    EmitTopQuad(out + 18, ix1, ox1, iz0, iz1, y, col); // right strip
+    const float ox[4] = {cx - halfOuter, cx + halfOuter, cx + halfOuter, cx - halfOuter};
+    const float oz[4] = {cz - halfOuter, cz - halfOuter, cz + halfOuter, cz + halfOuter};
+    const float ix[4] = {cx - halfInner, cx + halfInner, cx + halfInner, cx - halfInner};
+    const float iz[4] = {cz - halfInner, cz - halfInner, cz + halfInner, cz + halfInner};
+    for (int k = 0; k < 4; ++k) {
+        int kn = (k + 1) & 3;
+        BumperFlashVert* dst = out + k * 6;
+        dst[0] = {ox[k],  y, oz[k],  col};
+        dst[1] = {ox[kn], y, oz[kn], col};
+        dst[2] = {ix[kn], y, iz[kn], col};
+        dst[3] = {ox[k],  y, oz[k],  col};
+        dst[4] = {ix[kn], y, iz[kn], col};
+        dst[5] = {ix[k],  y, iz[k],  col};
+    }
     return 24;
 }
 
@@ -3109,7 +3893,7 @@ static void RenderMobileShrinker(
 ) {
     float cx   = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x04)) + 15.0f;
     float cz   = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x08)) + 15.0f;
-    float topY = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x0c)) + 0.45f;
+    float topY = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x0c)) + 0.03f;
     bool isToBig = (*reinterpret_cast<const int32_t*>(shrinker + 0x14) != 0);
 
     float smoothFrame = (ws != nullptr) ? GetVisualWsFrame(ws) : 0.0f;
@@ -3138,7 +3922,7 @@ static void RenderMobileShrinker(
     Rgb8 rgb = LerpRgb8(kAndroidPlatEdgePalette[themeIdx][i0][1], kAndroidPlatEdgePalette[themeIdx][i1][1], frac);
     D3DCOLOR col = PackArgb(static_cast<uint8_t>(alphaByte), rgb);
 
-    float halfOuter = scale * 15.0f;
+    float halfOuter = scale * 15.0f + 0.002f;
     float thick = scale * 4.0f + 1.0f;
     float halfInner = (std::max)(0.0f, halfOuter - thick);
 
@@ -3151,10 +3935,10 @@ static void RenderMobileShrinker(
 static void RenderJavaShrinker(IDirect3DDevice9* dev, const uint8_t* shrinker, const uint8_t* ws) {
     float cx   = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x04)) + 15.0f;
     float cz   = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x08)) + 15.0f;
-    float topY = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x0c)) + 0.45f;
+    float topY = static_cast<float>(*reinterpret_cast<const int32_t*>(shrinker + 0x0c)) + 0.03f;
     bool isToBig = (*reinterpret_cast<const int32_t*>(shrinker + 0x14) != 0);
 
-    constexpr float kJavaFullHalf = 14.95f;
+    constexpr float kJavaFullHalf = 15.002f;
     constexpr float kJavaCoreHalf = kJavaFullHalf * (14.0f / 50.0f);
     static const Rgb8 kJavaShrinkerDark = {0x00, 0x1d, 0x54};
     static const Rgb8 kJavaShrinkerMid  = {0x37, 0x62, 0x8b};
@@ -3852,10 +4636,7 @@ void __cdecl UpdatePausedLevelVisuals(uint8_t* ws, float dt, bool wsFrozen) {
 }
 
 void __cdecl ResetColorThemeLevelCaches() {
-    s_wallSubMeshes.clear();
-    s_cachedLevelModel = nullptr;
-    s_cachedHeightTiles = 0;
-    s_appliedWallGrad = 0;
+    ReleaseWallSubMeshBuffers();
 
     g_bumperAnimStates.clear();
     g_bumperFlashLevel = nullptr;

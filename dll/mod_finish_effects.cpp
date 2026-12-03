@@ -280,6 +280,27 @@ static void EmitQuad3D(
     out.push_back({p3[0], p3[1], p3[2], col});
 }
 
+static void EmitMiteredRingXZ(
+    std::vector<FinishVert>& out,
+    float ix0, float ix1, float iz0, float iz1,
+    float ox0, float ox1, float oz0, float oz1,
+    float y, D3DCOLOR innerCol, D3DCOLOR outerCol
+) {
+    const float ox[4] = {ox0, ox1, ox1, ox0};
+    const float oz[4] = {oz0, oz0, oz1, oz1};
+    const float ix[4] = {ix0, ix1, ix1, ix0};
+    const float iz[4] = {iz0, iz0, iz1, iz1};
+    for (int s = 0; s < 4; ++s) {
+        int sn = (s + 1) & 3;
+        out.push_back({ox[s],  y, oz[s],  outerCol});
+        out.push_back({ox[sn], y, oz[sn], outerCol});
+        out.push_back({ix[sn], y, iz[sn], innerCol});
+        out.push_back({ox[s],  y, oz[s],  outerCol});
+        out.push_back({ix[sn], y, iz[sn], innerCol});
+        out.push_back({ix[s],  y, iz[s],  innerCol});
+    }
+}
+
 static void EmitFeatheredQuadXZ(
     std::vector<FinishVert>& out,
     float ix0, float ix1, float iz0, float iz1,
@@ -292,53 +313,20 @@ static void EmitFeatheredQuadXZ(
         return (static_cast<D3DCOLOR>(a) << 24) | (rgb & 0x00ffffffu);
     };
 
-    auto emitQuadVerts = [&](float x0, float z0, D3DCOLOR c0,
-                             float x1, float z1, D3DCOLOR c1,
-                             float x2, float z2, D3DCOLOR c2,
-                             float x3, float z3, D3DCOLOR c3) {
-        out.push_back({x0, y, z0, c0});
-        out.push_back({x1, y, z1, c1});
-        out.push_back({x2, y, z2, c2});
-        out.push_back({x0, y, z0, c0});
-        out.push_back({x2, y, z2, c2});
-        out.push_back({x3, y, z3, c3});
-    };
-
     // Solid inner core
     EmitQuadXZ(out, ix0, ix1, iz0, iz1, y, makeRingCol(0.0f));
 
-    // 3 smoothstep feather rings so transitions into the outer tile have no Mach-band creases
+    // 3 concentric mitered smoothstep rings (0 T-junctions across rings and core)
     constexpr float kRadii[4] = {0.0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f};
     for (int k = 0; k < 3; ++k) {
         float rA = kRadii[k];
         float rB = kRadii[k + 1];
-        D3DCOLOR colA = makeRingCol(rA);
-        D3DCOLOR colB = makeRingCol(rB);
-
-        float ax0 = ix0 - padX * rA, ax1 = ix1 + padX * rA;
-        float az0 = iz0 - padZ * rA, az1 = iz1 + padZ * rA;
-        float bx0 = ix0 - padX * rB, bx1 = ix1 + padX * rB;
-        float bz0 = iz0 - padZ * rB, bz1 = iz1 + padZ * rB;
-
-        // North / South / West / East edge bands
-        emitQuadVerts(ax0, bz0, colB, ax1, bz0, colB, ax1, az0, colA, ax0, az0, colA);
-        emitQuadVerts(ax0, az1, colA, ax1, az1, colA, ax1, bz1, colB, ax0, bz1, colB);
-        emitQuadVerts(bx0, az0, colB, ax0, az0, colA, ax0, az1, colA, bx0, az1, colB);
-        emitQuadVerts(ax1, az0, colA, bx1, az0, colB, bx1, az1, colB, ax1, az1, colA);
-
-        // 4 corners split across the chamfer diagonal (inner vertex colA, outer 3 vertices colB)
-        auto emitCorner = [&](float xIn, float zIn, float xA, float zA, float xOut, float zOut, float xB, float zB) {
-            out.push_back({xIn,  y, zIn,  colA});
-            out.push_back({xA,   y, zA,   colB});
-            out.push_back({xB,   y, zB,   colB});
-            out.push_back({xA,   y, zA,   colB});
-            out.push_back({xOut, y, zOut, colB});
-            out.push_back({xB,   y, zB,   colB});
-        };
-        emitCorner(ax0, az0, ax0, bz0, bx0, bz0, bx0, az0);
-        emitCorner(ax1, az0, bx1, az0, bx1, bz0, ax1, bz0);
-        emitCorner(ax1, az1, ax1, bz1, bx1, bz1, bx1, az1);
-        emitCorner(ax0, az1, bx0, az1, bx0, bz1, ax0, bz1);
+        EmitMiteredRingXZ(
+            out,
+            ix0 - padX * rA, ix1 + padX * rA, iz0 - padZ * rA, iz1 + padZ * rA,
+            ix0 - padX * rB, ix1 + padX * rB, iz0 - padZ * rB, iz1 + padZ * rB,
+            y, makeRingCol(rA), makeRingCol(rB)
+        );
     }
 }
 
@@ -407,15 +395,12 @@ static void __cdecl RenderMobileFinishPlatform_Impl(const uint8_t* finish) {
     float zm = z0 - 30.0f;
     float zp = z0 + 60.0f;
 
-    float y = static_cast<float>(fz) * 30.0f + 0.06f;
+    float y = static_cast<float>(fz) * 30.0f + 0.03f;
 
     std::vector<FinishVert> verts;
     verts.reserve(30);
-    // 4 non-overlapping outer border quads forming the 3x3 ring + 1 center inner quad
-    EmitQuadXZ(verts, xm, xp, zm, z0, y, outerCol);
-    EmitQuadXZ(verts, xm, xp, z1, zp, y, outerCol);
-    EmitQuadXZ(verts, xm, x0, z0, z1, y, outerCol);
-    EmitQuadXZ(verts, x1, xp, z0, z1, y, outerCol);
+    // 4 mitered trapezoids forming the 3x3 ring (0 T-junctions) + 1 center inner quad
+    EmitMiteredRingXZ(verts, x0, x1, z0, z1, xm, xp, zm, zp, y, outerCol, outerCol);
     EmitQuadXZ(verts, x0, x1, z0, z1, y, innerCol);
 
     ScopedD3DState guard(dev);
@@ -530,7 +515,7 @@ static void __cdecl RenderJavaFinishPlatform_Impl(const uint8_t* finish) {
     float zm = z0 - 30.0f;
     float zp = z0 + 60.0f;
 
-    float y = static_cast<float>(fz) * 30.0f + 0.06f;
+    float y = static_cast<float>(fz) * 30.0f + 0.03f;
 
     std::vector<FinishVert> outerVerts;
     outerVerts.reserve(6);
@@ -545,7 +530,7 @@ static void __cdecl RenderJavaFinishPlatform_Impl(const uint8_t* finish) {
 
     // 3-ring smoothstep feathered 1x1 center halo + 4 Catmull-Rom in-place shimmering layers
     std::vector<FinishVert> blendVerts;
-    blendVerts.reserve(150 * 5);
+    blendVerts.reserve(78 * 5);
     EmitFeatheredQuadXZ(
         blendVerts,
         x0 + 2.0f, x1 - 2.0f, z0 + 2.0f, z1 - 2.0f,

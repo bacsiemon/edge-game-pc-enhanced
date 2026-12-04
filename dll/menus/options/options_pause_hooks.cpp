@@ -38,8 +38,12 @@ static void __declspec(naked) hk_pauseEnterP1() {
 }
 
 static void __cdecl PauseP1Cancel_Impl(uint8_t* pauseMenu) {
-    Game_PlaySfx(GetScreenMgr(), 0xb);
+    uint8_t* sm = GetScreenMgr();
+    Game_PlaySfx(sm, 0xb);
     if (g_optUi.popupOpen && g_optUi.popupInPause) {
+        if (sm != nullptr && sm[0xc8] != 0) {
+            SetMenuInputKeyboardMode(true);
+        }
         CloseOptPopup();
         return;
     }
@@ -93,6 +97,7 @@ static void __declspec(naked) hk_pauseIsAdj() {
 static void __cdecl PauseP1StepCursor_Impl(uint8_t* pauseMenu, int delta) {
     if (g_optUi.popupOpen && g_optUi.popupInPause) {
         SetMenuInputKeyboardMode(true);
+        SyncOptPopupMousePos();
         g_optUi.popupNeedsInitialSync = false;
         g_optUi.popupSlotPressed = false;
         if (!g_optUi.popupSlotVisible) {
@@ -283,6 +288,7 @@ static void __cdecl PauseP1Action_Impl(uint8_t* pauseMenu) {
         if (isLr) {
             if (g_optUi.popupIsGrid) {
                 SetMenuInputKeyboardMode(true);
+                SyncOptPopupMousePos();
                 g_optUi.popupNeedsInitialSync = false;
                 g_optUi.popupSlotPressed = false;
                 Game_PlaySfx(sm, 2);
@@ -294,13 +300,16 @@ static void __cdecl PauseP1Action_Impl(uint8_t* pauseMenu) {
             }
             return;
         }
-        if (!g_optUi.popupSlotVisible && sm != nullptr && sm[0xc5] != 0) {
+        if (sm != nullptr && sm[0xc5] != 0) {
             SetMenuInputKeyboardMode(true);
-            g_optUi.popupNeedsInitialSync = false;
-            g_optUi.popupSlotPressed = false;
-            g_optUi.popupSlotVisible = true;
-            Game_PlaySfx(sm, 2);
-            return;
+            SyncOptPopupMousePos();
+            if (!g_optUi.popupSlotVisible) {
+                g_optUi.popupNeedsInitialSync = false;
+                g_optUi.popupSlotPressed = false;
+                g_optUi.popupSlotVisible = true;
+                Game_PlaySfx(sm, 2);
+                return;
+            }
         }
         ApplyPopupChoice(g_optUi.popupItem, g_optUi.popupHighlight, 0xc);
         return;

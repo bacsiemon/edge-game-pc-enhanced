@@ -88,6 +88,17 @@ static void MuteUnfocusedAction_Impl(int sfxId) {
 }
 
 
+void SyncOptPopupMousePos() {
+    const uint8_t* sm = GetScreenMgr();
+    if (sm != nullptr && sm[0xa8] != 0) {
+        g_optUi.lastMouseX = *reinterpret_cast<const int*>(sm + 0xa0);
+        g_optUi.lastMouseY = *reinterpret_cast<const int*>(sm + 0xa4);
+    } else {
+        g_optUi.lastMouseX = -99999;
+        g_optUi.lastMouseY = -99999;
+    }
+}
+
 void CloseOptPopup() {
     g_optUi.popupOpen = false;
     g_optUi.popupIsGrid = false;
@@ -329,8 +340,7 @@ void OpenPopupForRow(OptItem item, int row, bool inPause) {
     g_optUi.popupSlotVisible = kbd;
     g_optUi.popupSlotPressed = false;
     g_optUi.popupNeedsInitialSync = !kbd;
-    g_optUi.lastMouseX = -99999;
-    g_optUi.lastMouseY = -99999;
+    SyncOptPopupMousePos();
     Game_PlaySfx(GetScreenMgr(), 2);
 }
 

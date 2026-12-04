@@ -294,6 +294,7 @@ const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* outFree
 OptCtrlKind        GetOptCtrlKind(OptItem item);
 const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* outFreeHeap);
 void               CommitPendingUiScale();
+void               SyncOptPopupMousePos();
 void               CloseOptPopup();
 void               EndSliderHold(bool commitSave);
 void               ResetOptUiState(bool commitUiScale);

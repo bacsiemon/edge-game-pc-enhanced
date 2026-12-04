@@ -264,6 +264,7 @@ static void __cdecl OptionsUpdate_Impl(uint8_t* optionsMenu, float dt) {
         if (g_optUi.popupOpen && !g_optUi.popupInPause) {
             if (sm[0xad] != 0) {
                 SetMenuInputKeyboardMode(true);
+                SyncOptPopupMousePos();
                 g_optUi.popupNeedsInitialSync = false;
                 g_optUi.popupSlotPressed = false;
                 Game_PlaySfx(sm, 2);
@@ -276,6 +277,7 @@ static void __cdecl OptionsUpdate_Impl(uint8_t* optionsMenu, float dt) {
                 }
             } else if (sm[0xb0] != 0) {
                 SetMenuInputKeyboardMode(true);
+                SyncOptPopupMousePos();
                 g_optUi.popupNeedsInitialSync = false;
                 g_optUi.popupSlotPressed = false;
                 Game_PlaySfx(sm, 2);
@@ -288,6 +290,7 @@ static void __cdecl OptionsUpdate_Impl(uint8_t* optionsMenu, float dt) {
                 }
             } else if (g_optUi.popupIsGrid && (sm[0xb3] != 0 || sm[0xb6] != 0)) {
                 SetMenuInputKeyboardMode(true);
+                SyncOptPopupMousePos();
                 g_optUi.popupNeedsInitialSync = false;
                 g_optUi.popupSlotPressed = false;
                 Game_PlaySfx(sm, 2);
@@ -298,9 +301,11 @@ static void __cdecl OptionsUpdate_Impl(uint8_t* optionsMenu, float dt) {
                 }
             } else if (sm[0xc8] != 0) {
                 SetMenuInputKeyboardMode(true);
+                SyncOptPopupMousePos();
                 OptionsCancel_Impl(optionsMenu);
             } else if (sm[0xc5] != 0) {
                 SetMenuInputKeyboardMode(true);
+                SyncOptPopupMousePos();
                 g_optUi.popupNeedsInitialSync = false;
                 g_optUi.popupSlotPressed = false;
                 if (!g_optUi.popupSlotVisible) {

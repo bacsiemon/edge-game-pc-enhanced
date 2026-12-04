@@ -56,13 +56,18 @@ int32_t g_aaSamples   = -1; // sentinel until loaded/migrated
 uint8_t g_finishEffect   = 0; // 0=pc, 1=mobile, 2=java
 uint8_t g_finishPlatform = 0; // 0=pc, 1=mobile, 2=java
 uint8_t g_cubeDistortion = 0; // 0=off, 1=on
+uint8_t g_hudAutoStack = 1;  // 0=off, 1=on (default: on)
 uint8_t g_timerMode   = 3;    // default: both
 float   g_timerSize   = 1.0f; // default: 1x
 uint8_t g_timerPos    = HUD_POS_TR; // default: TR (top right)
+int32_t g_timerOffX   = 0;    // relative horizontal offset (1 unit = 1% of virtH)
+int32_t g_timerOffY   = 0;    // relative vertical offset (1 unit = 1% of virtH)
 uint8_t g_edgeTimerMode = 0;  // 0=2D, 1=2D scaled, 2=3D
 uint8_t g_prismCounterType = 2; // 0=off, 1=short, 2=full
 float   g_prismCounterSize = 1.0f; // default: 1x
 uint8_t g_prismCounterPos  = HUD_POS_TR; // HudPos (0..7)
+int32_t g_prismOffX        = 0;
+int32_t g_prismOffY        = 0;
 int32_t g_timerBgOpacity   = 70; // 0..100, step 10
 int32_t g_prismBgOpacity   = 70; // 0..100, step 10
 int32_t g_timerShadowOpacity = 0;  // 0..100, step 10
@@ -72,6 +77,8 @@ float   g_speedometerSize    = 1.0f; // default: 1x
 int32_t g_speedometerBgOpacity     = 70; // 0..100, step 10
 int32_t g_speedometerShadowOpacity = 0;  // 0..100, step 10
 uint8_t g_speedometerPos     = HUD_POS_BR; // HudPos (0..7, default: BR)
+int32_t g_speedometerOffX    = 0;
+int32_t g_speedometerOffY    = 0;
 
 uint8_t g_minimapEnable         = 1;
 uint8_t g_minimapEnableOverride = 0;
@@ -84,11 +91,16 @@ uint8_t g_minimapRangeOverride  = 0;
 int32_t g_minimapBgOpacity      = 70;
 uint8_t g_minimapPos            = HUD_POS_TL; // HudPos (0..7)
 uint8_t g_minimapPosOverride    = 0;
+int32_t g_minimapOffX           = 0;
+int32_t g_minimapOffY           = 0;
+uint8_t g_minimapOffXOverride   = 0;
+uint8_t g_minimapOffYOverride   = 0;
 
 constexpr int32_t kDefMinimapWidth  = 160;
 constexpr int32_t kDefMinimapHeight = 160;
 constexpr float   kDefMinimapCellW  = 19.5f;
 constexpr float   kDefMinimapCellH  = 19.5f;
+constexpr int32_t kIniMinimapOffUnset = -999999;
 
 static int8_t  g_iniMinimapVisible      = 1;
 static int8_t  g_lastIniMinimapVisible  = -1;
@@ -106,6 +118,8 @@ static float   g_lastIniMinimapCellW    = 0.0f;
 static float   g_lastIniMinimapCellH    = 0.0f;
 static int32_t g_lastIniMinimapAlignX   = -1;
 static int32_t g_lastIniMinimapAlignY   = -1;
+static int32_t g_lastIniMinimapOffX     = kIniMinimapOffUnset;
+static int32_t g_lastIniMinimapOffY     = kIniMinimapOffUnset;
 
 int32_t g_pauseSubSwipeX     = 0;
 int32_t g_pauseSubSwipePrevX = 0;
@@ -460,6 +474,7 @@ EDGE_STATIC_WSTR(g_wstrDefault,   "default");
 EDGE_STATIC_WSTR(g_wstrClamped,   "clamped");
 EDGE_STATIC_WSTR(g_wstrTight,     "tight");
 EDGE_STATIC_WSTR(g_wstrTimeFmt,   "time format");
+EDGE_STATIC_WSTR(g_wstrHudAutoStack, "avoid overlap");
 EDGE_STATIC_WSTR(g_wstrSkipIntro, "skip intro");
 EDGE_STATIC_WSTR(g_wstrRollCancel, "roll cancel");
 EDGE_STATIC_WSTR(g_wstrMusicStart,   "music start");
@@ -469,6 +484,8 @@ EDGE_STATIC_WSTR(g_wstrTimer,        "timer");
 EDGE_STATIC_WSTR(g_wstrTimerType,    "type");
 EDGE_STATIC_WSTR(g_wstrTimerSizeLbl, "size");
 EDGE_STATIC_WSTR(g_wstrTimerPosLbl,  "position");
+EDGE_STATIC_WSTR(g_wstrHudOffXLbl,   "hor. offset");
+EDGE_STATIC_WSTR(g_wstrHudOffYLbl,   "vert. offset");
 EDGE_STATIC_WSTR(g_wstrTimerLevel,   "level");
 EDGE_STATIC_WSTR(g_wstrTimerRank,    "rank");
 EDGE_STATIC_WSTR(g_wstrTimerBoth,    "both");
@@ -653,15 +670,20 @@ enum OptItem : int {
     OPT_SKIP_INTRO,
     OPT_ROLL_CANCEL,
     OPT_TIME_FMT,
+    OPT_HUD_AUTO_STACK,
     OPT_EDGE_TIMER,
     OPT_TIMER,
     OPT_TIMER_SIZE,
     OPT_TIMER_POS,
+    OPT_TIMER_OFFSET_X,
+    OPT_TIMER_OFFSET_Y,
     OPT_TIMER_BG_OPACITY,
     OPT_TIMER_SHADOW_OPACITY,
     OPT_PRISM_COUNTER_TYPE,
     OPT_PRISM_COUNTER_SIZE,
     OPT_PRISM_COUNTER_POS,
+    OPT_PRISM_COUNTER_OFFSET_X,
+    OPT_PRISM_COUNTER_OFFSET_Y,
     OPT_PRISM_BG_OPACITY,
     OPT_PRISM_SHADOW_OPACITY,
     OPT_MINIMAP_ENABLE,
@@ -670,11 +692,15 @@ enum OptItem : int {
     OPT_MINIMAP_RANGE,
     OPT_MINIMAP_BG_OPACITY,
     OPT_MINIMAP_POS,
+    OPT_MINIMAP_OFFSET_X,
+    OPT_MINIMAP_OFFSET_Y,
     OPT_SPEEDOMETER_ENABLE,
     OPT_SPEEDOMETER_SIZE,
     OPT_SPEEDOMETER_BG_OPACITY,
     OPT_SPEEDOMETER_SHADOW_OPACITY,
     OPT_SPEEDOMETER_POS,
+    OPT_SPEEDOMETER_OFFSET_X,
+    OPT_SPEEDOMETER_OFFSET_Y,
     OPT_RESET_NORMAL_SCORE,
     OPT_RESET_TURBO_SCORE,
     OPT_BACK
@@ -731,6 +757,17 @@ struct OptUiState {
 
     bool    uiScalePending;
     float   uiScalePreview;
+
+    bool    holdActive;
+    bool    holdInPause;
+    OptItem holdItem;
+    int     holdDir;
+    double  holdStartSec;
+    double  holdLastUpdateSec;
+    double  holdAccum;
+    double  holdLastSfxSec;
+    bool    holdRepeatStarted;
+    bool    holdDirty;
 
     int     lastMouseX;
     int     lastMouseY;
@@ -1315,6 +1352,19 @@ static void SaveModSettings() {
     writeInt("blur_mode", (g_blurMode <= 2u) ? g_blurMode : 2);
     writeInt("camera_follow", (g_camFollow <= 2u) ? g_camFollow : 0);
     writeInt("roll_cancel", (g_rollCancel != 0) ? 1 : 0);
+    writeInt("hud_avoid_overlap", (g_hudAutoStack != 0) ? 1 : 0);
+    writeInt("timer_offset_x", std::clamp(g_timerOffX, -1000, 1000));
+    writeInt("timer_offset_y", std::clamp(g_timerOffY, -1000, 1000));
+    writeInt("prism_counter_offset_x", std::clamp(g_prismOffX, -1000, 1000));
+    writeInt("prism_counter_offset_y", std::clamp(g_prismOffY, -1000, 1000));
+    writeInt("minimap_offset_x", std::clamp(g_minimapOffX, -1000, 1000));
+    writeInt("minimap_offset_y", std::clamp(g_minimapOffY, -1000, 1000));
+    writeInt("minimap_offset_x_override", (g_minimapOffXOverride != 0) ? 1 : 0);
+    writeInt("minimap_offset_y_override", (g_minimapOffYOverride != 0) ? 1 : 0);
+    writeInt("minimap_offset_x_ini", (g_lastIniMinimapOffX != kIniMinimapOffUnset) ? g_lastIniMinimapOffX : g_iniMinimapOffX);
+    writeInt("minimap_offset_y_ini", (g_lastIniMinimapOffY != kIniMinimapOffUnset) ? g_lastIniMinimapOffY : g_iniMinimapOffY);
+    writeInt("speedometer_offset_x", std::clamp(g_speedometerOffX, -1000, 1000));
+    writeInt("speedometer_offset_y", std::clamp(g_speedometerOffY, -1000, 1000));
     CustomCatIni_AppendToIni(&out);
 
     wchar_t tmpPath[MAX_PATH + 16]{};
@@ -1434,7 +1484,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
     uint64_t seenMask = 0;
     uint64_t seenMask2 = 0;
     constexpr uint64_t kAllModKeysMask = (1ull << 54) - 1ull;
-    constexpr uint64_t kAllModKeysMask2 = (1ull << 32) - 1ull;
+    constexpr uint64_t kAllModKeysMask2 = (1ull << 45) - 1ull;
     uint8_t legacyColorTheme = 0;
     bool hasThemeMode = false;
 
@@ -1883,6 +1933,75 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 g_rollCancel = (iv != 0) ? 1u : 0u;
                 seenMask2 |= (1ull << 31);
             }
+        } else if (AsciiEqIc(kP, kE, "hud_avoid_overlap")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_hudAutoStack = (iv != 0) ? 1u : 0u;
+                seenMask2 |= (1ull << 32);
+            }
+        } else if (AsciiEqIc(kP, kE, "hud_auto_stack")) {
+            if (ParseAsciiInt(vP, vE, &iv) && (seenMask2 & (1ull << 32)) == 0) {
+                g_hudAutoStack = (iv != 0) ? 1u : 0u;
+            }
+        } else if (AsciiEqIc(kP, kE, "timer_offset_x")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_timerOffX = iv;
+                seenMask2 |= (1ull << 33);
+            }
+        } else if (AsciiEqIc(kP, kE, "timer_offset_y")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_timerOffY = iv;
+                seenMask2 |= (1ull << 34);
+            }
+        } else if (AsciiEqIc(kP, kE, "prism_counter_offset_x")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_prismOffX = iv;
+                seenMask2 |= (1ull << 35);
+            }
+        } else if (AsciiEqIc(kP, kE, "prism_counter_offset_y")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_prismOffY = iv;
+                seenMask2 |= (1ull << 36);
+            }
+        } else if (AsciiEqIc(kP, kE, "minimap_offset_x")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_minimapOffX = iv;
+                seenMask2 |= (1ull << 37);
+            }
+        } else if (AsciiEqIc(kP, kE, "minimap_offset_y")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_minimapOffY = iv;
+                seenMask2 |= (1ull << 38);
+            }
+        } else if (AsciiEqIc(kP, kE, "minimap_offset_x_override")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_minimapOffXOverride = (iv != 0) ? 1u : 0u;
+                seenMask2 |= (1ull << 39);
+            }
+        } else if (AsciiEqIc(kP, kE, "minimap_offset_y_override")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_minimapOffYOverride = (iv != 0) ? 1u : 0u;
+                seenMask2 |= (1ull << 40);
+            }
+        } else if (AsciiEqIc(kP, kE, "minimap_offset_x_ini")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_lastIniMinimapOffX = iv;
+                seenMask2 |= (1ull << 41);
+            }
+        } else if (AsciiEqIc(kP, kE, "minimap_offset_y_ini")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_lastIniMinimapOffY = iv;
+                seenMask2 |= (1ull << 42);
+            }
+        } else if (AsciiEqIc(kP, kE, "speedometer_offset_x")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_speedometerOffX = iv;
+                seenMask2 |= (1ull << 43);
+            }
+        } else if (AsciiEqIc(kP, kE, "speedometer_offset_y")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= -1000 && iv <= 1000) {
+                g_speedometerOffY = iv;
+                seenMask2 |= (1ull << 44);
+            }
         }
     }
 
@@ -2092,13 +2211,18 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_cubeDistortion= 0;
     g_customTheme   = MakePresetThemeSettings(0);
     g_customThemeInited = 0;
+    g_hudAutoStack  = 1;
     g_timerMode     = 3;
     g_timerSize     = 1.0f;
     g_timerPos      = HUD_POS_TR;
+    g_timerOffX     = 0;
+    g_timerOffY     = 0;
     g_edgeTimerMode = 0;
     g_prismCounterType   = 2;
     g_prismCounterSize   = 1.0f;
     g_prismCounterPos    = HUD_POS_TR;
+    g_prismOffX          = 0;
+    g_prismOffY          = 0;
     g_timerBgOpacity     = 70;
     g_prismBgOpacity     = 70;
     g_timerShadowOpacity = 0;
@@ -2108,6 +2232,8 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_speedometerBgOpacity     = 70;
     g_speedometerShadowOpacity = 0;
     g_speedometerPos           = HUD_POS_BR;
+    g_speedometerOffX          = 0;
+    g_speedometerOffY          = 0;
     g_minimapEnable         = 1;
     g_minimapEnableOverride = 0;
     g_minimapWidth          = 1.0f;
@@ -2119,6 +2245,10 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_minimapBgOpacity      = 70;
     g_minimapPos            = HUD_POS_TL;
     g_minimapPosOverride    = 0;
+    g_minimapOffX           = 0;
+    g_minimapOffY           = 0;
+    g_minimapOffXOverride   = 0;
+    g_minimapOffYOverride   = 0;
     g_lastIniMinimapVisible = -1;
     g_lastIniMinimapWidth   = 0;
     g_lastIniMinimapHeight  = 0;
@@ -2126,6 +2256,8 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_lastIniMinimapCellH   = 0.0f;
     g_lastIniMinimapAlignX  = -1;
     g_lastIniMinimapAlignY  = -1;
+    g_lastIniMinimapOffX    = kIniMinimapOffUnset;
+    g_lastIniMinimapOffY    = kIniMinimapOffUnset;
     g_displayMode           = (userSettings != nullptr && userSettings[0x1e] == 0)
                                 ? DISPLAY_MODE_WINDOWED
                                 : DISPLAY_MODE_FULLSCREEN;
@@ -2248,6 +2380,24 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
             g_minimapPosOverride = 0;
             g_lastIniMinimapAlignX = g_iniMinimapAlignX;
             g_lastIniMinimapAlignY = g_iniMinimapAlignY;
+            dirty = true;
+        }
+
+        if (g_lastIniMinimapOffX == kIniMinimapOffUnset) {
+            g_lastIniMinimapOffX = g_iniMinimapOffX;
+            dirty = true;
+        } else if (g_iniMinimapOffX != g_lastIniMinimapOffX) {
+            g_minimapOffXOverride = 0;
+            g_lastIniMinimapOffX = g_iniMinimapOffX;
+            dirty = true;
+        }
+
+        if (g_lastIniMinimapOffY == kIniMinimapOffUnset) {
+            g_lastIniMinimapOffY = g_iniMinimapOffY;
+            dirty = true;
+        } else if (g_iniMinimapOffY != g_lastIniMinimapOffY) {
+            g_minimapOffYOverride = 0;
+            g_lastIniMinimapOffY = g_iniMinimapOffY;
             dirty = true;
         }
 
@@ -2717,10 +2867,10 @@ static int GetOptParentRowForCategory(int cat, bool inPause) {
     case OPT_CAT_UI:              return 3;
     case OPT_CAT_GAMEPLAY:        return 4;
     case OPT_CAT_CUSTOMIZE_THEME: return (inPause ? 6 : 7) + (g_motionBlur != 0u ? 1 : 0);
-    case OPT_CAT_TIMER:           return 1; // row 1 in OPT_CAT_UI (below time format)
-    case OPT_CAT_PRISM_COUNTER:   return 2; // row 2 in OPT_CAT_UI (below timer)
-    case OPT_CAT_MINIMAP:         return 3; // row 3 in OPT_CAT_UI (below prism counter)
-    case OPT_CAT_SPEEDOMETER:     return 4; // row 4 in OPT_CAT_UI (below minimap)
+    case OPT_CAT_TIMER:           return 2; // row 2 in OPT_CAT_UI (below time format + avoid overlap)
+    case OPT_CAT_PRISM_COUNTER:   return 3; // row 3 in OPT_CAT_UI (below timer)
+    case OPT_CAT_MINIMAP:         return 4; // row 4 in OPT_CAT_UI (below prism counter)
+    case OPT_CAT_SPEEDOMETER:     return 5; // row 5 in OPT_CAT_UI (below minimap)
     default:                      return 0;
     }
 }
@@ -2785,28 +2935,33 @@ static int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         return 6;
     case OPT_CAT_UI:
         outItems[0] = OPT_TIME_FMT;
-        outItems[1] = OPT_CAT_BTN_TIMER;
-        outItems[2] = OPT_CAT_BTN_PRISM_COUNTER;
-        outItems[3] = OPT_CAT_BTN_MINIMAP;
-        outItems[4] = OPT_CAT_BTN_SPEEDOMETER;
-        outItems[5] = OPT_BACK;
-        return 6;
+        outItems[1] = OPT_HUD_AUTO_STACK;
+        outItems[2] = OPT_CAT_BTN_TIMER;
+        outItems[3] = OPT_CAT_BTN_PRISM_COUNTER;
+        outItems[4] = OPT_CAT_BTN_MINIMAP;
+        outItems[5] = OPT_CAT_BTN_SPEEDOMETER;
+        outItems[6] = OPT_BACK;
+        return 7;
     case OPT_CAT_TIMER:
         outItems[0] = OPT_TIMER;
         outItems[1] = OPT_TIMER_SIZE;
         outItems[2] = OPT_TIMER_BG_OPACITY;
         outItems[3] = OPT_TIMER_SHADOW_OPACITY;
         outItems[4] = OPT_TIMER_POS;
-        outItems[5] = OPT_BACK;
-        return 6;
+        outItems[5] = OPT_TIMER_OFFSET_X;
+        outItems[6] = OPT_TIMER_OFFSET_Y;
+        outItems[7] = OPT_BACK;
+        return 8;
     case OPT_CAT_PRISM_COUNTER:
         outItems[0] = OPT_PRISM_COUNTER_TYPE;
         outItems[1] = OPT_PRISM_COUNTER_SIZE;
         outItems[2] = OPT_PRISM_BG_OPACITY;
         outItems[3] = OPT_PRISM_SHADOW_OPACITY;
         outItems[4] = OPT_PRISM_COUNTER_POS;
-        outItems[5] = OPT_BACK;
-        return 6;
+        outItems[5] = OPT_PRISM_COUNTER_OFFSET_X;
+        outItems[6] = OPT_PRISM_COUNTER_OFFSET_Y;
+        outItems[7] = OPT_BACK;
+        return 8;
     case OPT_CAT_MINIMAP:
         outItems[0] = OPT_MINIMAP_ENABLE;
         outItems[1] = OPT_MINIMAP_WIDTH;
@@ -2814,16 +2969,20 @@ static int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         outItems[3] = OPT_MINIMAP_RANGE;
         outItems[4] = OPT_MINIMAP_BG_OPACITY;
         outItems[5] = OPT_MINIMAP_POS;
-        outItems[6] = OPT_BACK;
-        return 7;
+        outItems[6] = OPT_MINIMAP_OFFSET_X;
+        outItems[7] = OPT_MINIMAP_OFFSET_Y;
+        outItems[8] = OPT_BACK;
+        return 9;
     case OPT_CAT_SPEEDOMETER:
         outItems[0] = OPT_SPEEDOMETER_ENABLE;
         outItems[1] = OPT_SPEEDOMETER_SIZE;
         outItems[2] = OPT_SPEEDOMETER_BG_OPACITY;
         outItems[3] = OPT_SPEEDOMETER_SHADOW_OPACITY;
         outItems[4] = OPT_SPEEDOMETER_POS;
-        outItems[5] = OPT_BACK;
-        return 6;
+        outItems[5] = OPT_SPEEDOMETER_OFFSET_X;
+        outItems[6] = OPT_SPEEDOMETER_OFFSET_Y;
+        outItems[7] = OPT_BACK;
+        return 8;
     case OPT_CAT_GAMEPLAY: {
         int n = 0;
         outItems[n++] = OPT_UP_KEY;
@@ -2903,15 +3062,20 @@ static bool IsOptItemAdjustable(OptItem item) {
     case OPT_SKIP_INTRO:
     case OPT_ROLL_CANCEL:
     case OPT_TIME_FMT:
+    case OPT_HUD_AUTO_STACK:
     case OPT_EDGE_TIMER:
     case OPT_TIMER:
     case OPT_TIMER_SIZE:
     case OPT_TIMER_POS:
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
     case OPT_TIMER_BG_OPACITY:
     case OPT_TIMER_SHADOW_OPACITY:
     case OPT_PRISM_COUNTER_TYPE:
     case OPT_PRISM_COUNTER_SIZE:
     case OPT_PRISM_COUNTER_POS:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
     case OPT_PRISM_BG_OPACITY:
     case OPT_PRISM_SHADOW_OPACITY:
     case OPT_MINIMAP_ENABLE:
@@ -2920,11 +3084,15 @@ static bool IsOptItemAdjustable(OptItem item) {
     case OPT_MINIMAP_RANGE:
     case OPT_MINIMAP_BG_OPACITY:
     case OPT_MINIMAP_POS:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
     case OPT_SPEEDOMETER_ENABLE:
     case OPT_SPEEDOMETER_SIZE:
     case OPT_SPEEDOMETER_BG_OPACITY:
     case OPT_SPEEDOMETER_SHADOW_OPACITY:
     case OPT_SPEEDOMETER_POS:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y:
         return true;
     default:
         return false;
@@ -3002,10 +3170,19 @@ static const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* 
     case OPT_SKIP_INTRO:       return &g_wstrSkipIntro;
     case OPT_ROLL_CANCEL:      return &g_wstrRollCancel;
     case OPT_TIME_FMT:         return &g_wstrTimeFmt;
+    case OPT_HUD_AUTO_STACK:   return &g_wstrHudAutoStack;
     case OPT_EDGE_TIMER:       return &g_wstrEdgeTimer;
     case OPT_TIMER:            return &g_wstrTimerType;
     case OPT_TIMER_SIZE:       return &g_wstrTimerSizeLbl;
     case OPT_TIMER_POS:        return &g_wstrTimerPosLbl;
+    case OPT_TIMER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_X: return &g_wstrHudOffXLbl;
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_Y: return &g_wstrHudOffYLbl;
     case OPT_PRISM_COUNTER_TYPE: return &g_wstrTimerType;
     case OPT_PRISM_COUNTER_SIZE:
     case OPT_SPEEDOMETER_SIZE:   return &g_wstrTimerSizeLbl;
@@ -3061,6 +3238,7 @@ static OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_SKIP_INTRO:
     case OPT_ROLL_CANCEL:
     case OPT_TIME_FMT:
+    case OPT_HUD_AUTO_STACK:
     case OPT_MINIMAP_ENABLE:
     case OPT_SPEEDOMETER_ENABLE:
         return CTRL_TOGGLE;
@@ -3117,6 +3295,14 @@ static OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_MINIMAP_HEIGHT:
     case OPT_MINIMAP_RANGE:
     case OPT_MINIMAP_BG_OPACITY:
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y:
         return CTRL_SLIDER;
     default:
         return CTRL_NAV;
@@ -3166,7 +3352,26 @@ static void CloseOptPopup() {
     g_optUi.popupSlotPressed = false;
 }
 
+static void EndSliderHold(bool commitSave) {
+    if (g_optUi.holdActive && g_optUi.holdDirty && commitSave) {
+        if (g_optUi.holdItem == OPT_SOUNDS || g_optUi.holdItem == OPT_MUSIC) {
+            uint8_t* sm = GetScreenMgr();
+            if (sm != nullptr) Game_SaveUserSettings(sm + 0x298);
+        } else if (g_optUi.holdItem != OPT_UI_SCALE) {
+            SaveModSettings();
+        }
+    }
+    g_optUi.holdActive        = false;
+    g_optUi.holdInPause       = false;
+    g_optUi.holdItem          = OPT_NONE;
+    g_optUi.holdDir           = 0;
+    g_optUi.holdAccum         = 0.0;
+    g_optUi.holdRepeatStarted = false;
+    g_optUi.holdDirty         = false;
+}
+
 static void ResetOptUiState(bool commitUiScale) {
+    EndSliderHold(commitUiScale);
     CloseOptPopup();
     g_optUi.popupSlotVisible = false;
     g_optUi.popupNeedsInitialSync = false;
@@ -3293,6 +3498,7 @@ static int GetToggleState(OptItem item) {
     case OPT_SKIP_INTRO:  return g_skipIntro ? 1 : 0;
     case OPT_ROLL_CANCEL: return g_rollCancel ? 1 : 0;
     case OPT_TIME_FMT:    return g_timeFmt ? 1 : 0;
+    case OPT_HUD_AUTO_STACK: return g_hudAutoStack ? 1 : 0;
     case OPT_MINIMAP_ENABLE: return GetMinimapDisplayEnabled() ? 1 : 0;
     case OPT_SPEEDOMETER_ENABLE: return g_speedometerEnable ? 1 : 0;
     default:              return 0;
@@ -3706,23 +3912,50 @@ static void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
-    case OPT_TIMER_POS:
-        g_timerPos = HudPosUiIdxToPos(idx);
+    case OPT_TIMER_POS: {
+        uint8_t newPos = HudPosUiIdxToPos(idx);
+        int32_t oldAx = 0, oldAy = 0, newAx = 0, newAy = 0;
+        HudPosToAlignXY(g_timerPos, &oldAx, &oldAy);
+        HudPosToAlignXY(newPos, &newAx, &newAy);
+        if (newAx != oldAx) g_timerOffX = 0;
+        if (newAy != oldAy) g_timerOffY = 0;
+        g_timerPos = newPos;
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
+    }
     case OPT_PRISM_COUNTER_TYPE:
         g_prismCounterType = static_cast<uint8_t>(idx);
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
-    case OPT_PRISM_COUNTER_POS:
-        g_prismCounterPos = HudPosUiIdxToPos(idx);
+    case OPT_PRISM_COUNTER_POS: {
+        uint8_t newPos = HudPosUiIdxToPos(idx);
+        int32_t oldAx = 0, oldAy = 0, newAx = 0, newAy = 0;
+        HudPosToAlignXY(g_prismCounterPos, &oldAx, &oldAy);
+        HudPosToAlignXY(newPos, &newAx, &newAy);
+        if (newAx != oldAx) g_prismOffX = 0;
+        if (newAy != oldAy) g_prismOffY = 0;
+        g_prismCounterPos = newPos;
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
-    case OPT_MINIMAP_POS:
-        g_minimapPos = HudPosUiIdxToPos(idx);
+    }
+    case OPT_MINIMAP_POS: {
+        EffectiveMinimapMetrics eff{};
+        GetEffectiveMinimapMetrics(&eff);
+        uint8_t newPos = HudPosUiIdxToPos(idx);
+        int32_t newAx = 0, newAy = 0;
+        HudPosToAlignXY(newPos, &newAx, &newAy);
+        if (newAx != eff.alignX) {
+            g_minimapOffX = 0;
+            g_minimapOffXOverride = 0;
+        }
+        if (newAy != eff.alignY) {
+            g_minimapOffY = 0;
+            g_minimapOffYOverride = 0;
+        }
+        g_minimapPos = newPos;
         g_minimapPosOverride = 1;
         g_lastIniMinimapAlignX = g_iniMinimapAlignX;
         g_lastIniMinimapAlignY = g_iniMinimapAlignY;
@@ -3730,11 +3963,19 @@ static void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
         SyncLiveWorldMinimapFields();
         SaveModSettings();
         break;
-    case OPT_SPEEDOMETER_POS:
-        g_speedometerPos = HudPosUiIdxToPos(idx);
+    }
+    case OPT_SPEEDOMETER_POS: {
+        uint8_t newPos = HudPosUiIdxToPos(idx);
+        int32_t oldAx = 0, oldAy = 0, newAx = 0, newAy = 0;
+        HudPosToAlignXY(g_speedometerPos, &oldAx, &oldAy);
+        HudPosToAlignXY(newPos, &newAx, &newAy);
+        if (newAx != oldAx) g_speedometerOffX = 0;
+        if (newAy != oldAy) g_speedometerOffY = 0;
+        g_speedometerPos = newPos;
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
+    }
     default:
         break;
     }
@@ -3770,6 +4011,152 @@ static float GetMinimapDisplayMultiplier(OptItem item) {
     }
     default:
         return 1.0f;
+    }
+}
+
+static void FmtSignedIntWstr(int32_t val, EdgeWString* out) {
+    out->clear_sso();
+    val = std::clamp(val, -9999, 9999);
+    uint32_t n = 0;
+    if (val < 0) {
+        out->buf[n++] = L'-';
+        val = -val;
+    }
+    wchar_t digits[8]{};
+    int d = 0;
+    do {
+        digits[d++] = static_cast<wchar_t>(L'0' + (val % 10));
+        val /= 10;
+    } while (val > 0 && d < 7);
+    while (d > 0) {
+        out->buf[n++] = digits[--d];
+    }
+    out->buf[n] = L'\0';
+    out->size = n;
+}
+
+static bool GetHudOffsetSliderInfo(
+    OptItem item, int32_t* outMin, int32_t* outMax, int32_t* outDispVal
+) {
+    uint8_t widgetKind = 0; // 0=timer, 1=prism, 2=minimap, 3=speedometer
+    bool isX = true;
+    switch (item) {
+    case OPT_TIMER_OFFSET_X:         widgetKind = 0; isX = true;  break;
+    case OPT_TIMER_OFFSET_Y:         widgetKind = 0; isX = false; break;
+    case OPT_PRISM_COUNTER_OFFSET_X: widgetKind = 1; isX = true;  break;
+    case OPT_PRISM_COUNTER_OFFSET_Y: widgetKind = 1; isX = false; break;
+    case OPT_MINIMAP_OFFSET_X:       widgetKind = 2; isX = true;  break;
+    case OPT_MINIMAP_OFFSET_Y:       widgetKind = 2; isX = false; break;
+    case OPT_SPEEDOMETER_OFFSET_X:   widgetKind = 3; isX = true;  break;
+    case OPT_SPEEDOMETER_OFFSET_Y:   widgetKind = 3; isX = false; break;
+    default: return false;
+    }
+
+    uint8_t* sm = GetScreenMgr();
+    int32_t virtW = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x24) : 1280;
+    int32_t virtH = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x28) : 720;
+    if (virtW <= 0) virtW = 1280;
+    if (virtH <= 0) virtH = 720;
+    bool inPause = (sm != nullptr && *reinterpret_cast<const uint32_t*>(sm + 0x50) == 0x12u);
+
+    float boxW = 0.0f;
+    float boxH = 0.0f;
+    GetHudWidgetDisplaySize(widgetKind, inPause, &boxW, &boxH);
+
+    float pxPerUnit = static_cast<float>(virtH) / 100.0f;
+    if (pxPerUnit <= 0.001f) pxPerUnit = 7.2f;
+
+    int32_t alignX = 0;
+    int32_t alignY = 0;
+    int32_t rawVal = 0;
+    if (widgetKind == 0) {
+        HudPosToAlignXY(g_timerPos, &alignX, &alignY);
+        rawVal = isX ? g_timerOffX : g_timerOffY;
+    } else if (widgetKind == 1) {
+        HudPosToAlignXY(g_prismCounterPos, &alignX, &alignY);
+        rawVal = isX ? g_prismOffX : g_prismOffY;
+    } else if (widgetKind == 2) {
+        EffectiveMinimapMetrics eff{};
+        GetEffectiveMinimapMetrics(&eff);
+        alignX = eff.alignX;
+        alignY = eff.alignY;
+        if (isX) {
+            if (g_minimapOffXOverride != 0) rawVal = g_minimapOffX;
+            else if (g_minimapPosOverride != 0) rawVal = 0;
+            else rawVal = static_cast<int32_t>(std::lround(static_cast<float>(g_iniMinimapOffX) / pxPerUnit));
+        } else {
+            if (g_minimapOffYOverride != 0) rawVal = g_minimapOffY;
+            else if (g_minimapPosOverride != 0) rawVal = 0;
+            else rawVal = static_cast<int32_t>(std::lround(static_cast<float>(g_iniMinimapOffY) / pxPerUnit));
+        }
+    } else {
+        HudPosToAlignXY(g_speedometerPos, &alignX, &alignY);
+        rawVal = isX ? g_speedometerOffX : g_speedometerOffY;
+    }
+
+    float availPx = isX
+        ? (std::max)(0.0f, static_cast<float>(virtW) - boxW)
+        : (std::max)(0.0f, static_cast<float>(virtH) - boxH);
+    float availUnits = availPx / pxPerUnit;
+    int32_t align = isX ? alignX : alignY;
+    int32_t lo = 0;
+    int32_t hi = 0;
+    if (align == 0) {
+        lo = 0;
+        hi = (std::max)(0, static_cast<int32_t>(std::ceil(availUnits - 1e-4f)));
+    } else if (align == 1) {
+        int32_t half = (std::max)(0, static_cast<int32_t>(std::ceil(availUnits * 0.5f - 1e-4f)));
+        lo = -half;
+        hi = half;
+    } else {
+        lo = -(std::max)(0, static_cast<int32_t>(std::ceil(availUnits - 1e-4f)));
+        hi = 0;
+    }
+
+    if (outMin != nullptr) *outMin = lo;
+    if (outMax != nullptr) *outMax = hi;
+    if (outDispVal != nullptr) *outDispVal = std::clamp(rawVal, lo, hi);
+    return true;
+}
+
+static void SetHudOffsetSliderValue(OptItem item, int32_t newVal, int sfxId, bool save) {
+    int32_t lo = 0, hi = 0, curDisp = 0;
+    if (!GetHudOffsetSliderInfo(item, &lo, &hi, &curDisp)) return;
+    newVal = std::clamp(newVal, lo, hi);
+    uint8_t* sm = GetScreenMgr();
+
+    if (item == OPT_MINIMAP_OFFSET_X || item == OPT_MINIMAP_OFFSET_Y) {
+        bool isX = (item == OPT_MINIMAP_OFFSET_X);
+        int32_t& valRef = isX ? g_minimapOffX : g_minimapOffY;
+        uint8_t& ovrRef = isX ? g_minimapOffXOverride : g_minimapOffYOverride;
+        bool changed = (newVal != curDisp);
+        if (ovrRef == 0 || changed || valRef != newVal) {
+            valRef = newVal;
+            ovrRef = 1;
+            if (isX) g_lastIniMinimapOffX = g_iniMinimapOffX;
+            else     g_lastIniMinimapOffY = g_iniMinimapOffY;
+            if (changed && sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
+            SyncLiveWorldMinimapFields();
+            if (save) SaveModSettings();
+        }
+        return;
+    }
+
+    int32_t* pVal = nullptr;
+    switch (item) {
+    case OPT_TIMER_OFFSET_X:         pVal = &g_timerOffX; break;
+    case OPT_TIMER_OFFSET_Y:         pVal = &g_timerOffY; break;
+    case OPT_PRISM_COUNTER_OFFSET_X: pVal = &g_prismOffX; break;
+    case OPT_PRISM_COUNTER_OFFSET_Y: pVal = &g_prismOffY; break;
+    case OPT_SPEEDOMETER_OFFSET_X:   pVal = &g_speedometerOffX; break;
+    case OPT_SPEEDOMETER_OFFSET_Y:   pVal = &g_speedometerOffY; break;
+    default: return;
+    }
+    bool changed = (newVal != curDisp);
+    if (changed || *pVal != newVal) {
+        *pVal = newVal;
+        if (changed && sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
+        if (save) SaveModSettings();
     }
 }
 
@@ -3824,6 +4211,18 @@ static float GetSliderNormalized(OptItem item) {
     }
     case OPT_MINIMAP_BG_OPACITY:
         return static_cast<float>(std::clamp(g_minimapBgOpacity, 0, 100)) / 100.0f;
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y: {
+        int32_t lo = 0, hi = 0, disp = 0;
+        if (!GetHudOffsetSliderInfo(item, &lo, &hi, &disp) || hi <= lo) return 0.0f;
+        return static_cast<float>(disp - lo) / static_cast<float>(hi - lo);
+    }
     default:
         return 0.0f;
     }
@@ -3848,6 +4247,18 @@ static float GetSliderDefaultNormalized(OptItem item) {
     case OPT_MINIMAP_HEIGHT:       return 2.0f / 8.0f; // 1.0
     case OPT_MINIMAP_RANGE:        return 2.0f / 8.0f; // 1.0
     case OPT_MINIMAP_BG_OPACITY:   return 0.7f;        // 70
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y: {
+        int32_t lo = 0, hi = 0;
+        if (!GetHudOffsetSliderInfo(item, &lo, &hi, nullptr) || hi <= lo) return 0.0f;
+        return std::clamp(static_cast<float>(0 - lo) / static_cast<float>(hi - lo), 0.0f, 1.0f);
+    }
     default:                       return 0.0f;
     }
 }
@@ -3879,15 +4290,17 @@ static void SetPrismVfxValue(int idx, int sfxId, bool save) {
     }
 }
 
-static void StepSlider(OptItem item, int dir, int sfxId) {
+static bool StepSlider(OptItem item, int stepDelta, int sfxId, bool save = true) {
+    if (stepDelta == 0) return false;
     uint8_t* sm = GetScreenMgr();
     switch (item) {
     case OPT_PRISM_VFX: {
-        int next = std::clamp(static_cast<int>(g_prismVfx) + dir, 0, 3);
+        int next = std::clamp(static_cast<int>(g_prismVfx) + stepDelta, 0, 3);
         if (next != static_cast<int>(g_prismVfx)) {
-            SetPrismVfxValue(next, sfxId, true);
+            SetPrismVfxValue(next, sfxId, save);
+            return true;
         }
-        break;
+        return false;
     }
     case OPT_UI_SCALE: {
         float cur = GetEffectiveUiScaleForDisplay();
@@ -3897,34 +4310,37 @@ static void StepSlider(OptItem item, int dir, int sfxId) {
             float d = std::fabs(cur - g_uiScalePresets[i]);
             if (d < bestDiff) { bestDiff = d; nearest = i; }
         }
-        int nextIdx = std::clamp(nearest + dir, 0, 8);
+        int nextIdx = std::clamp(nearest + stepDelta, 0, 8);
         float newVal = g_uiScalePresets[nextIdx];
-        if (std::fabs(newVal - cur) > 0.001f && sfxId > 0) {
+        bool changed = (std::fabs(newVal - cur) > 0.001f);
+        if (changed && sm != nullptr && sfxId > 0) {
             Game_PlaySfx(sm, sfxId);
         }
         g_optUi.uiScalePreview = newVal;
         g_optUi.uiScalePending = true;
-        break;
+        return changed;
     }
     case OPT_SOUNDS: {
         int cur = (sm != nullptr) ? *reinterpret_cast<int*>(sm + 0x2b0) : 100;
-        int next = (dir > 0)
-            ? std::clamp((cur / 5) * 5 + 5, 0, 100)
-            : ((cur <= 0) ? 0 : std::clamp(((cur - 1) / 5) * 5, 0, 100));
+        int next = (stepDelta > 0)
+            ? std::clamp((cur / 5) * 5 + 5 * stepDelta, 0, 100)
+            : std::clamp(((cur + 4) / 5) * 5 + 5 * stepDelta, 0, 100);
         if (next != cur) {
-            SetSfxVolume(next, sfxId, true);
+            SetSfxVolume(next, sfxId, save);
+            return true;
         }
-        break;
+        return false;
     }
     case OPT_MUSIC: {
         int cur = (sm != nullptr) ? *reinterpret_cast<int*>(sm + 0x2ac) : 100;
-        int next = (dir > 0)
-            ? std::clamp((cur / 5) * 5 + 5, 0, 100)
-            : ((cur <= 0) ? 0 : std::clamp(((cur - 1) / 5) * 5, 0, 100));
+        int next = (stepDelta > 0)
+            ? std::clamp((cur / 5) * 5 + 5 * stepDelta, 0, 100)
+            : std::clamp(((cur + 4) / 5) * 5 + 5 * stepDelta, 0, 100);
         if (next != cur) {
-            SetMusicVolume(next, sfxId, true);
+            SetMusicVolume(next, sfxId, save);
+            return true;
         }
-        break;
+        return false;
     }
     case OPT_TIMER_SIZE:
     case OPT_PRISM_COUNTER_SIZE:
@@ -3933,13 +4349,14 @@ static void StepSlider(OptItem item, int dir, int sfxId) {
                       : (item == OPT_PRISM_COUNTER_SIZE) ? g_prismCounterSize
                                                          : g_speedometerSize;
         int curIdx = NearestTimerSizeIdx(valRef);
-        int nextIdx = std::clamp(curIdx + dir, 0, 7);
+        int nextIdx = std::clamp(curIdx + stepDelta, 0, 7);
         if (nextIdx != curIdx) {
             valRef = g_timerSizePresets[nextIdx];
             if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
-            SaveModSettings();
+            if (save) SaveModSettings();
+            return true;
         }
-        break;
+        return false;
     }
     case OPT_TIMER_BG_OPACITY:
     case OPT_PRISM_BG_OPACITY:
@@ -3956,15 +4373,16 @@ static void StepSlider(OptItem item, int dir, int sfxId) {
                         : (item == OPT_PRISM_SHADOW_OPACITY)   ? g_prismShadowOpacity
                                                                : g_speedometerShadowOpacity;
         int cur = std::clamp<int>(valRef, 0, 100);
-        int next = (dir > 0)
-            ? std::clamp((cur / 10) * 10 + 10, 0, 100)
-            : ((cur <= 0) ? 0 : std::clamp(((cur - 1) / 10) * 10, 0, 100));
+        int next = (stepDelta > 0)
+            ? std::clamp((cur / 10) * 10 + 10 * stepDelta, 0, 100)
+            : std::clamp(((cur + 9) / 10) * 10 + 10 * stepDelta, 0, 100);
         if (next != cur) {
             valRef = next;
             if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
-            SaveModSettings();
+            if (save) SaveModSettings();
+            return true;
         }
-        break;
+        return false;
     }
     case OPT_MINIMAP_WIDTH:
     case OPT_MINIMAP_HEIGHT:
@@ -3977,7 +4395,7 @@ static void StepSlider(OptItem item, int dir, int sfxId) {
                                                        : g_minimapRangeOverride;
         float cur = GetMinimapDisplayMultiplier(item);
         int curIdx = NearestMinimapPresetIdx(cur);
-        int nextIdx = std::clamp(curIdx + dir, 0, 8);
+        int nextIdx = std::clamp(curIdx + stepDelta, 0, 8);
         float newVal = g_uiScalePresets[nextIdx];
         if (nextIdx != curIdx || std::fabs(newVal - cur) > 0.001f) {
             valRef = newVal;
@@ -3990,12 +4408,86 @@ static void StepSlider(OptItem item, int dir, int sfxId) {
             }
             if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
             SyncLiveWorldMinimapFields();
-            SaveModSettings();
+            if (save) SaveModSettings();
+            return true;
         }
-        break;
+        return false;
+    }
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y: {
+        int32_t lo = 0, hi = 0, curDisp = 0;
+        if (GetHudOffsetSliderInfo(item, &lo, &hi, &curDisp)) {
+            int32_t next = std::clamp(curDisp + stepDelta, lo, hi);
+            if (next != curDisp) {
+                SetHudOffsetSliderValue(item, next, sfxId, save);
+                return true;
+            }
+        }
+        return false;
     }
     default:
-        break;
+        return false;
+    }
+}
+
+static void HandleSliderDirectionalPress(OptItem item, bool inPause, bool isLr, int dir) {
+    if (!isLr) {
+        EndSliderHold(true);
+        StepSlider(item, dir, 2, true);
+        return;
+    }
+    if (g_optUi.holdActive && g_optUi.holdInPause == inPause &&
+        g_optUi.holdItem == item && g_optUi.holdDir == dir) {
+        return; // hold timer owns repeat steps
+    }
+    EndSliderHold(true);
+    StepSlider(item, dir, 2, true);
+    double nowSec = GetMarqueeTimeSec();
+    g_optUi.holdActive        = true;
+    g_optUi.holdInPause       = inPause;
+    g_optUi.holdItem          = item;
+    g_optUi.holdDir           = dir;
+    g_optUi.holdStartSec      = nowSec;
+    g_optUi.holdLastUpdateSec = nowSec;
+    g_optUi.holdAccum         = 0.0;
+    g_optUi.holdLastSfxSec    = nowSec;
+    g_optUi.holdRepeatStarted = false;
+    g_optUi.holdDirty         = false;
+}
+
+static double GetSliderHoldRateNotchesPerSec(OptItem item, double heldSec) {
+    constexpr double kBaseRate = 4.0;
+    if (heldSec <= 1.0) return kBaseRate;
+    double u = std::clamp((heldSec - 1.0) / 1.5, 0.0, 1.0);
+    double u2 = u * u;
+    switch (item) {
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y:
+        return kBaseRate + 41.0 * u2; // 4 -> 45 notches/sec
+    case OPT_SOUNDS:
+    case OPT_MUSIC:
+    case OPT_TIMER_BG_OPACITY:
+    case OPT_PRISM_BG_OPACITY:
+    case OPT_MINIMAP_BG_OPACITY:
+    case OPT_SPEEDOMETER_BG_OPACITY:
+    case OPT_TIMER_SHADOW_OPACITY:
+    case OPT_PRISM_SHADOW_OPACITY:
+    case OPT_SPEEDOMETER_SHADOW_OPACITY:
+        return kBaseRate + 10.0 * u2; // 4 -> 14 notches/sec
+    default:
+        return kBaseRate + 4.0 * u2;  // 4 -> 8 notches/sec (discrete presets)
     }
 }
 
@@ -4099,6 +4591,24 @@ static void SetSliderFromNormalized(OptItem item, float norm, bool isDrag) {
         }
         break;
     }
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y: {
+        int32_t lo = 0, hi = 0;
+        if (GetHudOffsetSliderInfo(item, &lo, &hi, nullptr)) {
+            int32_t v = std::clamp(
+                lo + static_cast<int32_t>(std::lround(norm * static_cast<float>(hi - lo))),
+                lo, hi
+            );
+            SetHudOffsetSliderValue(item, v, 2, !isDrag);
+        }
+        break;
+    }
     default:
         break;
     }
@@ -4185,6 +4695,16 @@ static void ResetSliderToDefault(OptItem item, int sfxId) {
         }
         break;
     }
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y:
+        SetHudOffsetSliderValue(item, 0, sfxId, true);
+        break;
     default:
         break;
     }
@@ -4329,6 +4849,10 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
         return tmp;
     case OPT_TIME_FMT:
         return g_timeFmt ? &g_wstrNew : &g_wstrDef;
+    case OPT_HUD_AUTO_STACK:
+        Game_GetLocalizedWString(tmp, g_hudAutoStack ? 0xb : 0xc);
+        *outFreeHeap = true;
+        return tmp;
     case OPT_EDGE_TIMER:
         if (g_edgeTimerMode == 1) return &g_wstrEdgeTimer2DScaled;
         if (g_edgeTimerMode == 2) return &g_wstrEdgeTimer3D;
@@ -4397,6 +4921,19 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
         return tmp;
     case OPT_SPEEDOMETER_POS:
         return GetHudPosWstr(g_speedometerPos);
+    case OPT_TIMER_OFFSET_X:
+    case OPT_TIMER_OFFSET_Y:
+    case OPT_PRISM_COUNTER_OFFSET_X:
+    case OPT_PRISM_COUNTER_OFFSET_Y:
+    case OPT_MINIMAP_OFFSET_X:
+    case OPT_MINIMAP_OFFSET_Y:
+    case OPT_SPEEDOMETER_OFFSET_X:
+    case OPT_SPEEDOMETER_OFFSET_Y: {
+        int32_t disp = 0;
+        GetHudOffsetSliderInfo(item, nullptr, nullptr, &disp);
+        FmtSignedIntWstr(disp, tmp);
+        return tmp;
+    }
     default:
         return nullptr;
     }
@@ -4452,6 +4989,13 @@ static void ExecuteOptToggle(OptItem item, int sfxId) {
     case OPT_SKIP_INTRO:      SkipIntroAction_Impl(sfxId); break;
     case OPT_ROLL_CANCEL:     RollCancelAction_Impl(sfxId); break;
     case OPT_TIME_FMT:        TimeFmtAction_Impl(sfxId); break;
+    case OPT_HUD_AUTO_STACK:
+        g_hudAutoStack = g_hudAutoStack ? 0u : 1u;
+        if (uint8_t* sm = GetScreenMgr()) {
+            if (sfxId > 0) Game_PlaySfx(sm, sfxId);
+        }
+        SaveModSettings();
+        break;
     case OPT_MINIMAP_ENABLE:     MinimapEnableAction_Impl(sfxId); break;
     case OPT_SPEEDOMETER_ENABLE: SpeedometerEnableAction_Impl(sfxId); break;
     default: break;
@@ -4686,14 +5230,25 @@ static void DrawOptRowControlIndicator(
     if (kind == CTRL_SLIDER) {
         Game_DrawQuad(trackX, trackY, trackW, 2, &dimRgba);
         float norm = std::clamp(GetSliderNormalized(item), 0.0f, 1.0f);
-        int fillW = std::clamp(static_cast<int>(std::lround(norm * static_cast<float>(trackW))), 0, trackW);
-        if (fillW > 0) {
-            Game_DrawQuad(trackX, trackY, fillW, 2, &activeRgba);
-        }
         float defNorm = std::clamp(GetSliderDefaultNormalized(item), 0.0f, 1.0f);
+        int fillPos = std::clamp(static_cast<int>(std::lround(norm * static_cast<float>(trackW))), 0, trackW);
+        bool anchoredFill = (item == OPT_TIMER_OFFSET_X || item == OPT_TIMER_OFFSET_Y ||
+                             item == OPT_PRISM_COUNTER_OFFSET_X || item == OPT_PRISM_COUNTER_OFFSET_Y ||
+                             item == OPT_MINIMAP_OFFSET_X || item == OPT_MINIMAP_OFFSET_Y ||
+                             item == OPT_SPEEDOMETER_OFFSET_X || item == OPT_SPEEDOMETER_OFFSET_Y);
+        if (anchoredFill) {
+            int origPos = std::clamp(static_cast<int>(std::lround(defNorm * static_cast<float>(trackW))), 0, trackW);
+            int fStart = (std::min)(origPos, fillPos);
+            int fLen = (std::max)(origPos, fillPos) - fStart;
+            if (fLen > 0) {
+                Game_DrawQuad(trackX + fStart, trackY, fLen, 2, &activeRgba);
+            }
+        } else if (fillPos > 0) {
+            Game_DrawQuad(trackX, trackY, fillPos, 2, &activeRgba);
+        }
         int defX = std::clamp(trackX + static_cast<int>(std::lround(defNorm * static_cast<float>(trackW))) - 1, trackX, rightBound - 2);
         Game_DrawQuad(defX, trackY - 2, 2, 6, &defMarkRgba);
-        int knobX = std::clamp(trackX + fillW - 2, trackX, rightBound - 4);
+        int knobX = std::clamp(trackX + fillPos - 2, trackX, rightBound - 4);
         Game_DrawQuad(knobX, trackY - 3, 4, 8, &activeRgba);
     } else if (kind == CTRL_POPUP) {
         int count = GetPopupChoiceCount(item);
@@ -4988,6 +5543,60 @@ static void UpdateOptControlsPerFrame(bool inPause, int cat, int selRow, int val
         }
     }
 
+    if (g_optUi.holdActive && g_optUi.holdInPause == inPause) {
+        OptItem curItem = OPT_NONE;
+        OptItem holdItems[kMaxOptRows];
+        int holdNRows = GetOptItems(cat, inPause, holdItems);
+        if (selRow >= 0 && selRow < holdNRows) {
+            curItem = holdItems[selRow];
+        }
+        bool leftDown  = (sm[0xb2] != 0);
+        bool rightDown = (sm[0xb5] != 0);
+        bool vertDown  = (sm[0xac] != 0 || sm[0xaf] != 0);
+        int  curDir    = (!vertDown && leftDown && !rightDown) ? -1
+                       : ((!vertDown && rightDown && !leftDown) ? 1 : 0);
+        bool blocked   = (g_optUi.popupOpen && g_optUi.popupInPause == inPause)
+                      || (g_optUi.dragActive && g_optUi.dragInPause == inPause);
+        if (blocked || curDir == 0 || curItem != g_optUi.holdItem || curDir != g_optUi.holdDir ||
+            GetOptCtrlKind(curItem) != CTRL_SLIDER) {
+            EndSliderHold(true);
+        } else {
+            double nowSec = GetMarqueeTimeSec();
+            double dt = std::clamp(nowSec - g_optUi.holdLastUpdateSec, 0.0, 0.1);
+            g_optUi.holdLastUpdateSec = nowSec;
+            double heldSec = nowSec - g_optUi.holdStartSec;
+            constexpr double kTapDelaySec = 0.35;
+            if (heldSec >= kTapDelaySec) {
+                if (!g_optUi.holdRepeatStarted) {
+                    g_optUi.holdRepeatStarted = true;
+                    g_optUi.holdAccum = 1.0;
+                } else {
+                    double rate = GetSliderHoldRateNotchesPerSec(curItem, heldSec);
+                    g_optUi.holdAccum += dt * rate;
+                }
+                int steps = (std::min)(static_cast<int>(g_optUi.holdAccum), 6);
+                if (steps > 0) {
+                    g_optUi.holdAccum -= static_cast<double>(steps);
+                    bool playSfx = ((nowSec - g_optUi.holdLastSfxSec) >= 0.075);
+                    if (StepSlider(curItem, curDir * steps, playSfx ? 2 : 0, false)) {
+                        g_optUi.holdDirty = true;
+                        if (playSfx) g_optUi.holdLastSfxSec = nowSec;
+                    } else {
+                        if (g_optUi.holdDirty) {
+                            if (curItem == OPT_SOUNDS || curItem == OPT_MUSIC) {
+                                Game_SaveUserSettings(sm + 0x298);
+                            } else if (curItem != OPT_UI_SCALE) {
+                                SaveModSettings();
+                            }
+                            g_optUi.holdDirty = false;
+                        }
+                        g_optUi.holdAccum = 0.0;
+                    }
+                }
+            }
+        }
+    }
+
     if (g_optUi.uiScalePending && !g_optUi.dragActive &&
         sm[0xb2] == 0 && sm[0xb5] == 0 && sm[0xb3] == 0 && sm[0xb6] == 0) {
         CommitPendingUiScale();
@@ -5049,6 +5658,7 @@ static void UpdateOptControlsPerFrame(bool inPause, int cat, int selRow, int val
         OptItem items[kMaxOptRows];
         int nRows = GetOptItems(cat, inPause, items);
         if (selRow >= 0 && selRow < nRows && GetOptCtrlKind(items[selRow]) == CTRL_SLIDER) {
+            EndSliderHold(false);
             ResetSliderToDefault(items[selRow], 2);
         }
     }
@@ -5506,7 +6116,7 @@ static void __cdecl OptionsAction_Impl(uint8_t* optionsMenu) {
         }
     } else if (kind == CTRL_SLIDER) {
         int dir = (sm != nullptr && sm[0xb3] != 0) ? -1 : 1;
-        StepSlider(item, dir, 2);
+        HandleSliderDirectionalPress(item, false, isLr, dir);
     }
 }
 
@@ -6199,7 +6809,7 @@ static void __cdecl PauseP1Action_Impl(uint8_t* pauseMenu) {
         }
     } else if (kind == CTRL_SLIDER) {
         int dir = (sm != nullptr && sm[0xb3] != 0) ? -1 : 1;
-        StepSlider(item, dir, 2);
+        HandleSliderDirectionalPress(item, true, isLr, dir);
     }
 }
 
@@ -8531,9 +9141,30 @@ static OptItem GetActiveOptItemInCat(int cat, bool inPause, int selRow) {
     return OPT_NONE;
 }
 
+static bool IsHudCornerPreviewContext(int cat, OptItem activeItem) {
+    if (cat == OPT_CAT_UI && activeItem == OPT_HUD_AUTO_STACK) return true;
+    if (cat == OPT_CAT_TIMER && (activeItem == OPT_TIMER_POS || activeItem == OPT_TIMER_OFFSET_X || activeItem == OPT_TIMER_OFFSET_Y)) return true;
+    if (cat == OPT_CAT_PRISM_COUNTER && (activeItem == OPT_PRISM_COUNTER_POS || activeItem == OPT_PRISM_COUNTER_OFFSET_X || activeItem == OPT_PRISM_COUNTER_OFFSET_Y)) return true;
+    if (cat == OPT_CAT_MINIMAP && (activeItem == OPT_MINIMAP_POS || activeItem == OPT_MINIMAP_OFFSET_X || activeItem == OPT_MINIMAP_OFFSET_Y)) return true;
+    if (cat == OPT_CAT_SPEEDOMETER && (activeItem == OPT_SPEEDOMETER_POS || activeItem == OPT_SPEEDOMETER_OFFSET_X || activeItem == OPT_SPEEDOMETER_OFFSET_Y)) return true;
+    return false;
+}
+
+static void ResolveHoveredPosPreviewOffset(
+    uint8_t curPos, uint8_t hovPos, int32_t curOffX, int32_t curOffY,
+    int32_t* outOffX, int32_t* outOffY
+) {
+    int32_t curAx = 0, curAy = 0, hovAx = 0, hovAy = 0;
+    HudPosToAlignXY(curPos, &curAx, &curAy);
+    HudPosToAlignXY(hovPos, &hovAx, &hovAy);
+    if (outOffX != nullptr) *outOffX = (hovAx == curAx) ? curOffX : 0;
+    if (outOffY != nullptr) *outOffY = (hovAy == curAy) ? curOffY : 0;
+}
+
 bool GetHudTimerMenuPreview(
     uint32_t state, uint8_t* outMode, float* outSize, uint8_t* outPos,
-    bool* outForceSample, bool* outDockBesideMenu
+    int32_t* outOffX, int32_t* outOffY,
+    bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused
 ) {
     if (outMode == nullptr || outSize == nullptr || outPos == nullptr ||
         outForceSample == nullptr || outDockBesideMenu == nullptr) {
@@ -8542,8 +9173,11 @@ bool GetHudTimerMenuPreview(
     *outMode = g_timerMode;
     *outSize = g_timerSize;
     *outPos  = g_timerPos;
+    if (outOffX != nullptr) *outOffX = g_timerOffX;
+    if (outOffY != nullptr) *outOffY = g_timerOffY;
     *outForceSample = false;
     *outDockBesideMenu = false;
+    if (outIsFocused != nullptr) *outIsFocused = false;
 
     if (state == 9u || state == 0x12u) {
         const bool inPause = (state == 0x12u);
@@ -8565,14 +9199,17 @@ bool GetHudTimerMenuPreview(
 
         if (cat == OPT_CAT_TIMER) {
             *outForceSample = !inPause;
-            const bool isPos = (activeItem == OPT_TIMER_POS);
-            *outDockBesideMenu = !isPos;
+            const bool isPosOrOff = (activeItem == OPT_TIMER_POS || activeItem == OPT_TIMER_OFFSET_X || activeItem == OPT_TIMER_OFFSET_Y);
+            *outDockBesideMenu = !isPosOrOff;
+            if (outIsFocused != nullptr) *outIsFocused = isPosOrOff;
             if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_TIMER) {
                 *outMode = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 3));
             } else if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_TIMER_POS) {
-                *outPos  = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
+                uint8_t hovPos = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
+                *outPos  = hovPos;
+                ResolveHoveredPosPreviewOffset(g_timerPos, hovPos, g_timerOffX, g_timerOffY, outOffX, outOffY);
                 *outMode = (g_timerMode == 0) ? 3u : g_timerMode;
-            } else if (activeItem == OPT_TIMER_SIZE || activeItem == OPT_TIMER_POS ||
+            } else if (activeItem == OPT_TIMER_SIZE || isPosOrOff ||
                        activeItem == OPT_TIMER_BG_OPACITY || activeItem == OPT_TIMER_SHADOW_OPACITY) {
                 *outMode = (g_timerMode == 0) ? 3u : g_timerMode;
             } else {
@@ -8581,10 +9218,8 @@ bool GetHudTimerMenuPreview(
             return (*outMode != 0);
         }
 
-        // Companion corner preview when positioning Prism Counter, Minimap, or Speedometer
-        if ((cat == OPT_CAT_PRISM_COUNTER && activeItem == OPT_PRISM_COUNTER_POS) ||
-            (cat == OPT_CAT_MINIMAP && activeItem == OPT_MINIMAP_POS) ||
-            (cat == OPT_CAT_SPEEDOMETER && activeItem == OPT_SPEEDOMETER_POS)) {
+        // Companion corner preview when positioning Prism Counter, Minimap, Speedometer, or toggling avoid overlap
+        if (IsHudCornerPreviewContext(cat, activeItem)) {
             *outForceSample = !inPause;
             *outDockBesideMenu = false;
             *outMode = g_timerMode;
@@ -8599,7 +9234,8 @@ bool GetHudTimerMenuPreview(
 
 bool GetHudPrismCounterMenuPreview(
     uint32_t state, uint8_t* outType, float* outSize, uint8_t* outPos,
-    bool* outForceSample, bool* outDockBesideMenu
+    int32_t* outOffX, int32_t* outOffY,
+    bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused
 ) {
     if (outType == nullptr || outSize == nullptr || outPos == nullptr ||
         outForceSample == nullptr || outDockBesideMenu == nullptr) {
@@ -8608,8 +9244,11 @@ bool GetHudPrismCounterMenuPreview(
     *outType = g_prismCounterType;
     *outSize = g_prismCounterSize;
     *outPos  = g_prismCounterPos;
+    if (outOffX != nullptr) *outOffX = g_prismOffX;
+    if (outOffY != nullptr) *outOffY = g_prismOffY;
     *outForceSample = false;
     *outDockBesideMenu = false;
+    if (outIsFocused != nullptr) *outIsFocused = false;
 
     if (state == 9u || state == 0x12u) {
         const bool inPause = (state == 0x12u);
@@ -8631,14 +9270,17 @@ bool GetHudPrismCounterMenuPreview(
 
         if (cat == OPT_CAT_PRISM_COUNTER) {
             *outForceSample = !inPause;
-            const bool isPos = (activeItem == OPT_PRISM_COUNTER_POS);
-            *outDockBesideMenu = !isPos;
+            const bool isPosOrOff = (activeItem == OPT_PRISM_COUNTER_POS || activeItem == OPT_PRISM_COUNTER_OFFSET_X || activeItem == OPT_PRISM_COUNTER_OFFSET_Y);
+            *outDockBesideMenu = !isPosOrOff;
+            if (outIsFocused != nullptr) *outIsFocused = isPosOrOff;
             if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_PRISM_COUNTER_TYPE) {
                 *outType = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 2));
             } else if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_PRISM_COUNTER_POS) {
-                *outPos  = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
+                uint8_t hovPos = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
+                *outPos  = hovPos;
+                ResolveHoveredPosPreviewOffset(g_prismCounterPos, hovPos, g_prismOffX, g_prismOffY, outOffX, outOffY);
                 *outType = (g_prismCounterType == 0) ? 2u : g_prismCounterType;
-            } else if (activeItem == OPT_PRISM_COUNTER_SIZE || activeItem == OPT_PRISM_COUNTER_POS ||
+            } else if (activeItem == OPT_PRISM_COUNTER_SIZE || isPosOrOff ||
                        activeItem == OPT_PRISM_BG_OPACITY || activeItem == OPT_PRISM_SHADOW_OPACITY) {
                 *outType = (g_prismCounterType == 0) ? 2u : g_prismCounterType;
             } else {
@@ -8647,10 +9289,8 @@ bool GetHudPrismCounterMenuPreview(
             return (*outType != 0);
         }
 
-        // Companion corner preview when positioning Timer, Minimap, or Speedometer
-        if ((cat == OPT_CAT_TIMER && activeItem == OPT_TIMER_POS) ||
-            (cat == OPT_CAT_MINIMAP && activeItem == OPT_MINIMAP_POS) ||
-            (cat == OPT_CAT_SPEEDOMETER && activeItem == OPT_SPEEDOMETER_POS)) {
+        // Companion corner preview when positioning Timer, Minimap, Speedometer, or toggling avoid overlap
+        if (IsHudCornerPreviewContext(cat, activeItem)) {
             *outForceSample = !inPause;
             *outDockBesideMenu = false;
             *outType = g_prismCounterType;
@@ -8664,14 +9304,17 @@ bool GetHudPrismCounterMenuPreview(
 }
 
 bool __cdecl GetMinimapMenuPreview(
-    uint32_t state, uint8_t* outPos, bool* outForceSample, bool* outDockBesideMenu
+    uint32_t state, uint8_t* outPos, bool* outHoveringPosPopup,
+    bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused
 ) {
     if (outPos == nullptr || outForceSample == nullptr || outDockBesideMenu == nullptr) {
         return false;
     }
     *outPos = GetMinimapDisplayPos();
+    if (outHoveringPosPopup != nullptr) *outHoveringPosPopup = false;
     *outForceSample = false;
     *outDockBesideMenu = false;
+    if (outIsFocused != nullptr) *outIsFocused = false;
     if (state != 9u && state != 0x12u) return false;
     const bool inPause = (state == 0x12u);
     uint8_t* sub = inPause
@@ -8692,10 +9335,12 @@ bool __cdecl GetMinimapMenuPreview(
 
     if (cat == OPT_CAT_MINIMAP) {
         *outForceSample = !inPause;
-        const bool isPos = (activeItem == OPT_MINIMAP_POS);
-        *outDockBesideMenu = !isPos;
+        const bool isPosOrOff = (activeItem == OPT_MINIMAP_POS || activeItem == OPT_MINIMAP_OFFSET_X || activeItem == OPT_MINIMAP_OFFSET_Y);
+        *outDockBesideMenu = !isPosOrOff;
+        if (outIsFocused != nullptr) *outIsFocused = isPosOrOff;
         if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_MINIMAP_POS) {
             *outPos = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
+            if (outHoveringPosPopup != nullptr) *outHoveringPosPopup = true;
             return true;
         }
         if (activeItem == OPT_MINIMAP_ENABLE || activeItem == OPT_BACK) {
@@ -8704,10 +9349,8 @@ bool __cdecl GetMinimapMenuPreview(
         return true;
     }
 
-    // Companion corner preview when positioning Timer, Prism Counter, or Speedometer
-    if ((cat == OPT_CAT_TIMER && activeItem == OPT_TIMER_POS) ||
-        (cat == OPT_CAT_PRISM_COUNTER && activeItem == OPT_PRISM_COUNTER_POS) ||
-        (cat == OPT_CAT_SPEEDOMETER && activeItem == OPT_SPEEDOMETER_POS)) {
+    // Companion corner preview when positioning Timer, Prism Counter, Speedometer, or toggling avoid overlap
+    if (IsHudCornerPreviewContext(cat, activeItem)) {
         *outForceSample = !inPause;
         *outDockBesideMenu = false;
         return GetMinimapDisplayEnabled();
@@ -8718,7 +9361,8 @@ bool __cdecl GetMinimapMenuPreview(
 
 bool GetHudSpeedometerMenuPreview(
     uint32_t state, uint8_t* outEnable, float* outSize, uint8_t* outPos,
-    bool* outForceSample, bool* outDockBesideMenu
+    int32_t* outOffX, int32_t* outOffY,
+    bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused
 ) {
     if (outEnable == nullptr || outSize == nullptr || outPos == nullptr ||
         outForceSample == nullptr || outDockBesideMenu == nullptr) {
@@ -8727,8 +9371,11 @@ bool GetHudSpeedometerMenuPreview(
     *outEnable = g_speedometerEnable;
     *outSize   = g_speedometerSize;
     *outPos    = g_speedometerPos;
+    if (outOffX != nullptr) *outOffX = g_speedometerOffX;
+    if (outOffY != nullptr) *outOffY = g_speedometerOffY;
     *outForceSample = false;
     *outDockBesideMenu = false;
+    if (outIsFocused != nullptr) *outIsFocused = false;
 
     if (state == 9u || state == 0x12u) {
         const bool inPause = (state == 0x12u);
@@ -8750,12 +9397,15 @@ bool GetHudSpeedometerMenuPreview(
 
         if (cat == OPT_CAT_SPEEDOMETER) {
             *outForceSample = !inPause;
-            const bool isPos = (activeItem == OPT_SPEEDOMETER_POS);
-            *outDockBesideMenu = !isPos;
+            const bool isPosOrOff = (activeItem == OPT_SPEEDOMETER_POS || activeItem == OPT_SPEEDOMETER_OFFSET_X || activeItem == OPT_SPEEDOMETER_OFFSET_Y);
+            *outDockBesideMenu = !isPosOrOff;
+            if (outIsFocused != nullptr) *outIsFocused = isPosOrOff;
             if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_SPEEDOMETER_POS) {
-                *outPos = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
+                uint8_t hovPos = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
+                *outPos = hovPos;
+                ResolveHoveredPosPreviewOffset(g_speedometerPos, hovPos, g_speedometerOffX, g_speedometerOffY, outOffX, outOffY);
                 *outEnable = 1u;
-            } else if (activeItem == OPT_SPEEDOMETER_SIZE || activeItem == OPT_SPEEDOMETER_POS ||
+            } else if (activeItem == OPT_SPEEDOMETER_SIZE || isPosOrOff ||
                        activeItem == OPT_SPEEDOMETER_BG_OPACITY || activeItem == OPT_SPEEDOMETER_SHADOW_OPACITY) {
                 *outEnable = 1u;
             } else {
@@ -8764,10 +9414,8 @@ bool GetHudSpeedometerMenuPreview(
             return (*outEnable != 0);
         }
 
-        // Companion corner preview when positioning Timer, Prism Counter, or Minimap
-        if ((cat == OPT_CAT_TIMER && activeItem == OPT_TIMER_POS) ||
-            (cat == OPT_CAT_PRISM_COUNTER && activeItem == OPT_PRISM_COUNTER_POS) ||
-            (cat == OPT_CAT_MINIMAP && activeItem == OPT_MINIMAP_POS)) {
+        // Companion corner preview when positioning Timer, Prism Counter, Minimap, or toggling avoid overlap
+        if (IsHudCornerPreviewContext(cat, activeItem)) {
             *outForceSample = !inPause;
             *outDockBesideMenu = false;
             *outEnable = g_speedometerEnable;
@@ -8787,6 +9435,11 @@ void __cdecl GetEffectiveMinimapMetrics(EffectiveMinimapMetrics* out) {
     float   iniCW = (g_iniMinimapCellW > 0.001f) ? g_iniMinimapCellW : kDefMinimapCellW;
     float   iniCH = (g_iniMinimapCellH > 0.001f) ? g_iniMinimapCellH : kDefMinimapCellH;
 
+    uint8_t* sm = GetScreenMgr();
+    int32_t virtH = (sm != nullptr) ? *reinterpret_cast<const int32_t*>(sm + 0x28) : 720;
+    if (virtH <= 0) virtH = 720;
+    float pxPerUnit = static_cast<float>(virtH) / 100.0f;
+
     out->enabled = GetMinimapDisplayEnabled();
     out->width  = (g_minimapWidthOverride != 0)
         ? std::round(static_cast<float>(kDefMinimapWidth) * g_minimapWidth)
@@ -8803,14 +9456,48 @@ void __cdecl GetEffectiveMinimapMetrics(EffectiveMinimapMetrics* out) {
     out->posCorner = GetMinimapDisplayPos();
     if (g_minimapPosOverride != 0) {
         HudPosToAlignXY(out->posCorner, &out->alignX, &out->alignY);
-        out->offX = 0;
-        out->offY = 0;
     } else {
         out->alignX = g_iniMinimapAlignX;
         out->alignY = g_iniMinimapAlignY;
+    }
+
+    if (g_minimapOffXOverride != 0) {
+        out->offX = static_cast<int32_t>(std::lround(static_cast<float>(g_minimapOffX) * pxPerUnit));
+    } else if (g_minimapPosOverride != 0) {
+        out->offX = 0;
+    } else {
         out->offX = g_iniMinimapOffX;
+    }
+
+    if (g_minimapOffYOverride != 0) {
+        out->offY = static_cast<int32_t>(std::lround(static_cast<float>(g_minimapOffY) * pxPerUnit));
+    } else if (g_minimapPosOverride != 0) {
+        out->offY = 0;
+    } else {
         out->offY = g_iniMinimapOffY;
     }
+}
+
+void __cdecl ResolveMinimapPreviewAlignAndOffset(
+    const EffectiveMinimapMetrics& eff, uint8_t previewPos, bool hoveringPosPopup,
+    int32_t* outAlignX, int32_t* outAlignY, int32_t* outOffX, int32_t* outOffY
+) {
+    int32_t ax = eff.alignX;
+    int32_t ay = eff.alignY;
+    int32_t ox = eff.offX;
+    int32_t oy = eff.offY;
+    if (hoveringPosPopup) {
+        int32_t hovAx = 0, hovAy = 0;
+        HudPosToAlignXY(previewPos, &hovAx, &hovAy);
+        if (hovAx != ax) ox = 0;
+        if (hovAy != ay) oy = 0;
+        ax = hovAx;
+        ay = hovAy;
+    }
+    if (outAlignX != nullptr) *outAlignX = ax;
+    if (outAlignY != nullptr) *outAlignY = ay;
+    if (outOffX != nullptr)   *outOffX   = ox;
+    if (outOffY != nullptr)   *outOffY   = oy;
 }
 
 void __cdecl SyncLiveWorldMinimapFields() {

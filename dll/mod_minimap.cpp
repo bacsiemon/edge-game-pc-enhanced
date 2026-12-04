@@ -607,7 +607,7 @@ static void __cdecl RenderGameplayMinimap_Impl(uint8_t* ws) {
     mmX = std::clamp(mmX, 0, (std::max)(0, virtW - boxW));
 
     int32_t alignY = eff.alignY;
-    int32_t mmY = ComputeMinimapAlignedY(ws, 0x11u, alignX, alignY, eff.offY, boxH, virtH);
+    int32_t mmY = ComputeMinimapAlignedY(ws, 0x11u, alignX, alignY, eff.offX, eff.offY, boxW, boxH, virtW, virtH);
 
     RenderLiveMinimapBox(renderer, sm, ws, dev, level, eff, cellW, cellH, rot, mmX, mmY, boxW, boxH, drawAlpha);
 }
@@ -772,9 +772,11 @@ void __cdecl ResetMinimapCache() {
 void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t expectedState) {
     if (renderer == nullptr) return;
     uint8_t previewPos = 0;
+    bool hoveringPosPopup = false;
     bool forceSample = false;
     bool dockBesideMenu = false;
-    if (!GetMinimapMenuPreview(expectedState, &previewPos, &forceSample, &dockBesideMenu)) return;
+    bool isFocused = false;
+    if (!GetMinimapMenuPreview(expectedState, &previewPos, &hoveringPosPopup, &forceSample, &dockBesideMenu, &isFocused)) return;
 
     uint8_t* sm = GetScreenMgr();
     if (sm == nullptr || *reinterpret_cast<const uint32_t*>(sm + 0x50) != expectedState) return;
@@ -796,21 +798,18 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
     float menuRight = static_cast<float>(basePt[0] + menuW + 6);
 
     auto computeCornerXY = [&](int32_t boxW, int32_t boxH, int32_t* outX, int32_t* outY) {
-        bool useCorner = (g_minimapPosOverride != 0) || IsOptionsPopupOpen(expectedState == 0x12u);
-        int32_t alignX = eff.alignX;
-        int32_t alignY = eff.alignY;
-        if (useCorner) {
-            HudPosToAlignXY(previewPos, &alignX, &alignY);
-        }
-        int32_t offX   = useCorner ? 0 : eff.offX;
-        int32_t offY   = useCorner ? 0 : eff.offY;
+        int32_t alignX = 0;
+        int32_t alignY = 0;
+        int32_t offX   = 0;
+        int32_t offY   = 0;
+        ResolveMinimapPreviewAlignAndOffset(eff, previewPos, hoveringPosPopup, &alignX, &alignY, &offX, &offY);
 
         int32_t x = 0;
         if (alignX == 1) x = (virtW - boxW) / 2;
         else if (alignX == 2) x = virtW - boxW;
         x = std::clamp(x + offX, 0, (std::max)(0, virtW - boxW));
 
-        int32_t y = ComputeMinimapAlignedY(ws, expectedState, alignX, alignY, offY, boxH, virtH);
+        int32_t y = ComputeMinimapAlignedY(ws, expectedState, alignX, alignY, offX, offY, boxW, boxH, virtW, virtH);
 
         *outX = x;
         *outY = y;
@@ -850,13 +849,18 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
 
         int32_t maxAlpha = *reinterpret_cast<const int32_t*>(ws + 0x210c);
         if (maxAlpha <= 0 || maxAlpha > 255) maxAlpha = 255;
-        int32_t previewAlpha = dockBesideMenu ? maxAlpha : std::clamp((maxAlpha * 140) / 255, 1, 255);
+        int32_t previewAlpha = dockBesideMenu
+            ? maxAlpha
+            : std::clamp((maxAlpha * (isFocused ? 225 : 125)) / 255, 1, 255);
 
         RenderLiveMinimapBox(
             renderer, sm, ws, dev, level, eff,
             eff.cellW / zoom, eff.cellH / zoom, rot,
             mmX, mmY, boxW, boxH, previewAlpha
         );
+        if (!dockBesideMenu && isFocused) {
+            Game_DrawRainbowRectBorder(GetCurrentMenuRenderFrame(), mmX, mmY, boxW, boxH, 2, 255);
+        }
     } else {
         int32_t boxW = static_cast<int32_t>(std::lround(eff.width));
         int32_t boxH = static_cast<int32_t>(std::lround(eff.height));
@@ -869,8 +873,11 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
         } else {
             computeCornerXY(boxW, boxH, &mmX, &mmY);
         }
-        int32_t previewAlpha = dockBesideMenu ? 255 : 140;
+        int32_t previewAlpha = dockBesideMenu ? 255 : (isFocused ? 225 : 125);
         RenderSampleMinimapBox(renderer, dev, eff, mmX, mmY, previewAlpha);
+        if (!dockBesideMenu && isFocused) {
+            Game_DrawRainbowRectBorder(GetCurrentMenuRenderFrame(), mmX, mmY, boxW, boxH, 2, 255);
+        }
     }
 }
 

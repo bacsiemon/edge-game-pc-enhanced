@@ -153,13 +153,19 @@ inline uint8_t AlignXYToHudPos(int32_t alignX, int32_t alignY) {
     return HUD_POS_BR;
 }
 
+extern uint8_t g_hudAutoStack; // 0=off, 1=on (default 1)
+
 extern uint8_t g_timerMode;   // 0=off, 1=level, 2=rank, 3=both
 extern float   g_timerSize;   // 0.25..2.0 (presets: 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2)
 extern uint8_t g_timerPos;    // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC
+extern int32_t g_timerOffX;   // height-normalized relative offset (1 unit = 1% of virtH), default 0
+extern int32_t g_timerOffY;   // height-normalized relative offset (1 unit = 1% of virtH), default 0
 extern uint8_t g_edgeTimerMode; // 0=2D, 1=2D scaled, 2=3D
 extern uint8_t g_prismCounterType; // 0=off, 1=short, 2=full
 extern float   g_prismCounterSize; // 0.25..2.0 (presets matching g_timerSize)
 extern uint8_t g_prismCounterPos;  // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC
+extern int32_t g_prismOffX;        // height-normalized relative offset (1 unit = 1% of virtH), default 0
+extern int32_t g_prismOffY;        // height-normalized relative offset (1 unit = 1% of virtH), default 0
 extern int32_t g_timerBgOpacity;   // 0..100, step 10 (default 70)
 extern int32_t g_prismBgOpacity;   // 0..100, step 10 (default 70)
 extern int32_t g_timerShadowOpacity; // 0..100, step 10 (default 0)
@@ -169,6 +175,8 @@ extern float   g_speedometerSize;    // 0.25..2.0 (presets matching g_timerSize,
 extern int32_t g_speedometerBgOpacity;     // 0..100, step 10 (default 70)
 extern int32_t g_speedometerShadowOpacity; // 0..100, step 10 (default 0)
 extern uint8_t g_speedometerPos;     // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC (default 3)
+extern int32_t g_speedometerOffX;    // height-normalized relative offset (1 unit = 1% of virtH), default 0
+extern int32_t g_speedometerOffY;    // height-normalized relative offset (1 unit = 1% of virtH), default 0
 
 extern uint8_t g_minimapEnable;         // 0=off, 1=on, default 1
 extern uint8_t g_minimapEnableOverride; // 0=use settings.ini visible, 1=set in options menu
@@ -181,6 +189,10 @@ extern uint8_t g_minimapRangeOverride;  // 0 = use settings.ini, 1 = set in opti
 extern int32_t g_minimapBgOpacity;      // 0..100, step 10, default 70
 extern uint8_t g_minimapPos;            // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC, default 0 (TL)
 extern uint8_t g_minimapPosOverride;    // 0=use settings.ini align, 1=set in options menu
+extern int32_t g_minimapOffX;           // height-normalized relative offset (1 unit = 1% of virtH), default 0
+extern int32_t g_minimapOffY;           // height-normalized relative offset (1 unit = 1% of virtH), default 0
+extern uint8_t g_minimapOffXOverride;   // 0=use settings.ini/default, 1=set in options menu
+extern uint8_t g_minimapOffYOverride;   // 0=use settings.ini/default, 1=set in options menu
 
 struct EffectiveMinimapMetrics {
     bool    enabled;
@@ -301,18 +313,23 @@ int __cdecl DrawTextAutoFit(
 void SetSfxVolume(int newVol, int sfxId, bool save);
 void SetMusicVolume(int newVol, int sfxId, bool save);
 void SyncFocusAudioMute();
-bool GetHudTimerMenuPreview(uint32_t state, uint8_t* outMode, float* outSize, uint8_t* outPos, bool* outForceSample, bool* outDockBesideMenu);
-bool GetHudPrismCounterMenuPreview(uint32_t state, uint8_t* outType, float* outSize, uint8_t* outPos, bool* outForceSample, bool* outDockBesideMenu);
-bool GetHudSpeedometerMenuPreview(uint32_t state, uint8_t* outEnable, float* outSize, uint8_t* outPos, bool* outForceSample, bool* outDockBesideMenu);
+bool GetHudTimerMenuPreview(uint32_t state, uint8_t* outMode, float* outSize, uint8_t* outPos, int32_t* outOffX, int32_t* outOffY, bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused = nullptr);
+bool GetHudPrismCounterMenuPreview(uint32_t state, uint8_t* outType, float* outSize, uint8_t* outPos, int32_t* outOffX, int32_t* outOffY, bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused = nullptr);
+bool GetHudSpeedometerMenuPreview(uint32_t state, uint8_t* outEnable, float* outSize, uint8_t* outPos, int32_t* outOffX, int32_t* outOffY, bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused = nullptr);
 void __cdecl GetEffectiveMinimapMetrics(EffectiveMinimapMetrics* out);
+void __cdecl ResolveMinimapPreviewAlignAndOffset(
+    const EffectiveMinimapMetrics& eff, uint8_t previewPos, bool hoveringPosPopup,
+    int32_t* outAlignX, int32_t* outAlignY, int32_t* outOffX, int32_t* outOffY
+);
 void __cdecl SyncLiveWorldMinimapFields();
-bool __cdecl GetMinimapMenuPreview(uint32_t state, uint8_t* outPos, bool* outForceSample, bool* outDockBesideMenu);
+bool __cdecl GetMinimapMenuPreview(uint32_t state, uint8_t* outPos, bool* outHoveringPosPopup, bool* outForceSample, bool* outDockBesideMenu, bool* outIsFocused = nullptr);
+void __cdecl GetHudWidgetDisplaySize(uint8_t widgetKind, bool inPause, float* outW, float* outH);
 void __cdecl ResetMinimapCache();
 void __cdecl ResetSpeedometerState();
 int32_t __cdecl ComputeMinimapAlignedY(
     uint8_t* ws, uint32_t expectedState,
-    int32_t alignX, int32_t alignY, int32_t offY,
-    int32_t boxH, int32_t virtH
+    int32_t alignX, int32_t alignY, int32_t offX, int32_t offY,
+    int32_t boxW, int32_t boxH, int32_t virtW, int32_t virtH
 );
 void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t expectedState);
 void __cdecl RenderPauseHeaderTimer(int x, int y, int width);

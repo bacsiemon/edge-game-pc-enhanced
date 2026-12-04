@@ -91,7 +91,12 @@ struct ScopedUiScissor {
     }
 };
 
-constexpr int kMenuWideW = 0x170; // 368px (320 + 48 leftward expansion)
+constexpr int kMenuWideW       = 0x170; // 368px (320 + 48 leftward expansion)
+constexpr int kMenuTextLeftPad = 0x0c;  // 12px from strip edge (8px inside 2px rainbow border)
+constexpr int kOptSepOffsetX   = 9;     // 1px vertical separator at valX - 9 (8px gap to value)
+constexpr int kOptColGap       = 17;    // 8px label pad + 1px separator + 8px value pad
+
+void DrawOptColSeparator(int valX, int rowTopY, int rowH, uint32_t bgRgb, uint32_t fgRgb, bool selected);
 
 double GetMarqueeTimeSec();
 int* __cdecl GetMenuBasePt_Impl(int* outPt);

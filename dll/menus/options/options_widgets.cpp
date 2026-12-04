@@ -34,7 +34,7 @@ void ComputeOptScrollMetrics(
         out->sbX = paneLeft + menuW - 22;
         out->sbY = out->listTop;
         out->sbH = out->viewH;
-        out->rightBound = out->hasScrollbar ? (out->sbX - 6) : (paneLeft + menuW - 8);
+        out->rightBound = out->hasScrollbar ? (out->sbX - 6) : (paneLeft + menuW - kMenuTextLeftPad);
     } else {
         uint8_t* sm = GetScreenMgr();
         int scrH = (sm != nullptr) ? *reinterpret_cast<int*>(sm + 0x28) : 720;
@@ -56,7 +56,7 @@ void ComputeOptScrollMetrics(
         out->sbX = paneLeft + kMenuWideW - 22;
         out->sbY = out->listTop;
         out->sbH = out->viewH;
-        out->rightBound = out->hasScrollbar ? (out->sbX - 6) : (paneLeft + kMenuWideW - 6);
+        out->rightBound = out->hasScrollbar ? (out->sbX - 6) : (paneLeft + kMenuWideW - kMenuTextLeftPad);
     }
 
     if (out->hasScrollbar && out->contentH > 0) {
@@ -161,6 +161,17 @@ void DrawOptScrollbar(const OptScrollMetrics& m, int fadePct) {
         );
         Game_SetBlend(renderer, 3);
     }
+}
+
+void DrawOptColSeparator(
+    int valX, int rowTopY, int rowH, uint32_t bgRgb, uint32_t fgRgb, bool selected
+) {
+    if (rowH <= 8) return;
+    int topPad = (std::min)(6, rowH / 5);
+    int botPad = (std::min)(5, rowH / 6);
+    int sepH = (std::max)(8, rowH - topPad - botPad);
+    uint32_t sepRgba = RgbToRgbaOpaque(LerpRgb(bgRgb, fgRgb, selected ? 0.30f : 0.20f));
+    Game_DrawQuad(valX - kOptSepOffsetX, rowTopY + topPad, 1, sepH, &sepRgba);
 }
 
 void DrawOptRowControlIndicator(

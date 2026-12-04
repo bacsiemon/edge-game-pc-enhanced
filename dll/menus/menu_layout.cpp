@@ -397,11 +397,13 @@ static int __cdecl MenuListDrawRowText_Impl(
     const EdgeWString* ws, int x, int y, int scaleX, int scaleY,
     int extraX, int extraY, int alignFlags, int hasSub
 ) {
-    int maxW = (hasSub != 0) ? 308 : 330;
-    int res = DrawTextAutoFit(ws, x, y, scaleX, scaleY, extraX, extraY, alignFlags, maxW);
+    int xBase  = x - 0x1e;
+    int drawX  = xBase + kMenuTextLeftPad;
+    int menuW  = *reinterpret_cast<const int*>(0x589ddc);
+    int arrowX = xBase + menuW - kMenuTextLeftPad;
+    int maxW   = (hasSub != 0) ? ((arrowX - 16) - drawX) : ((xBase + menuW - kMenuTextLeftPad) - drawX);
+    int res    = DrawTextAutoFit(ws, drawX, y, scaleX, scaleY, extraX, extraY, alignFlags, maxW);
     if (hasSub != 0) {
-        int menuW = *reinterpret_cast<const int*>(0x589ddc);
-        int arrowX = (x - 0x1e) + menuW - 14;
         Game_DrawText(&g_wstrSubmenuArrow, arrowX, y, scaleX, scaleY, extraX, extraY, (alignFlags & ~0x0d) | 0x08);
     }
     return res;
@@ -437,10 +439,11 @@ static int __cdecl PauseP0DrawRowText_Impl(
     int extraX, int extraY, int alignFlags, int row, int xBase
 ) {
     bool hasSub = (row == 3); // options (Pause P0 jtbl 0x4ae430: 0=resume, 1=last checkpoint, 2=retry, 3=options, 4=main menu)
-    int maxW = hasSub ? ((xBase + kMenuWideW - 28) - x) : 336;
-    int res = DrawTextAutoFit(ws, x, y, scaleX, scaleY, extraX, extraY, alignFlags, maxW);
+    int drawX = x + (kMenuTextLeftPad - 0x18);
+    int arrowX = xBase + kMenuWideW - kMenuTextLeftPad;
+    int maxW = hasSub ? ((arrowX - 16) - drawX) : (kMenuWideW - 2 * kMenuTextLeftPad);
+    int res = DrawTextAutoFit(ws, drawX, y, scaleX, scaleY, extraX, extraY, alignFlags, maxW);
     if (hasSub) {
-        int arrowX = xBase + kMenuWideW - 12;
         Game_DrawText(&g_wstrSubmenuArrow, arrowX, y, scaleX, scaleY, extraX, extraY, (alignFlags & ~0x0d) | 0x08);
     }
     return res;
@@ -464,12 +467,12 @@ static void __declspec(naked) hk_pauseP0DrawRowText() {
     }
 }
 
-template <int MaxW>
+template <int MaxW, int ShiftX = 0>
 static int __cdecl DrawTextAutoFitConst(
     const EdgeWString* ws, int x, int y, int scaleX, int scaleY,
     int extraX, int extraY, int alignFlags
 ) {
-    return DrawTextAutoFit(ws, x, y, scaleX, scaleY, extraX, extraY, alignFlags, MaxW);
+    return DrawTextAutoFit(ws, x + ShiftX, y, scaleX, scaleY, extraX, extraY, alignFlags, MaxW);
 }
 
 static void __declspec(naked) hk_drawButtonText() {
@@ -495,6 +498,7 @@ static int __cdecl DrawMenuCategoryHeaderText_Impl(
     const EdgeWString* ws, int x, int y, int scaleX, int scaleY,
     int extraX, int extraY, int alignFlags
 ) {
+    int drawX = x + (kMenuTextLeftPad - 0x1e);
     if (menuObj != nullptr) {
         int32_t levelType = *reinterpret_cast<const int32_t*>(menuObj + 0x14);
         if (levelType >= 3 && IsCustomLevelType(levelType)) {
@@ -502,11 +506,11 @@ static int __cdecl DrawMenuCategoryHeaderText_Impl(
             if (customName != nullptr && customName[0] != L'\0') {
                 EdgeWString customWs{};
                 customWs.set_literal(customName, static_cast<uint32_t>(std::wcslen(customName)));
-                return DrawTextAutoFit(&customWs, x, y, scaleX, scaleY, extraX, extraY, alignFlags, 330);
+                return DrawTextAutoFit(&customWs, drawX, y, scaleX, scaleY, extraX, extraY, alignFlags, 348);
             }
         }
     }
-    return DrawTextAutoFit(ws, x, y, scaleX, scaleY, extraX, extraY, alignFlags, 330);
+    return DrawTextAutoFit(ws, drawX, y, scaleX, scaleY, extraX, extraY, alignFlags, 348);
 }
 
 static void __declspec(naked) hk_categoryHeaderDraw330() {
@@ -721,7 +725,7 @@ void RegisterMenuLayout() {
             patchAddEax(0x4ae02c, 0x40, 0x01, 0x70, 0x01);
             patchAddReg(0x4ae054, 0xc1, 0x42, 0x01, 0x72, 0x01);
             patchAddReg(0x4ae07d, 0xc2, 0x42, 0x01, 0x72, 0x01);
-            patchAddEax(0x4ae0bb, 0x58, 0x01, 0x88, 0x01);
+            patchAddEax(0x4ae0bb, 0x58, 0x01, 0x7c, 0x01);
             patchAddEax(0x4ae100, 0x40, 0x01, 0x70, 0x01);
             patchAddReg(0x4ae140, 0xc2, 0x4c, 0x01, 0x94, 0x01);
             patchAddReg(0x4ae171, 0xc2, 0xf8, 0x01, 0x40, 0x02);
@@ -909,6 +913,7 @@ void RegisterMenuLayout() {
             patchAddImm32(0x4a1eea, 0xc1, 0xcf, 0xff);
             patchOp1Imm8(0x4a8b72, 0x8d, 0x4f, 0xf8, 0x10);
             patchLeaImm32(0x4a8bc2, 0x8f, 0xa4, 0xbc);
+            patchOp1Imm8(0x4a9231, 0x83, 0xc2, 0x1e, static_cast<uint8_t>(kMenuTextLeftPad));
             patchOp1Imm8(0x4a92a8, 0x83, 0xc2, 0x0c, 0x24);
             patchOp1Imm8(0x4a9352, 0x83, 0xc0, 0x47, 0x5f);
             patchAddImm32(0x4a93cd, 0xc1, 0xb8, 0xd0);
@@ -920,25 +925,25 @@ void RegisterMenuLayout() {
     {
         struct AutoFitSite { uint32_t va; uint8_t exp[5]; void* fn; };
         const AutoFitSite sites[19] = {
-            {0x4b9dc6, {0xe8, 0xb5, 0xce, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<324>)},
+            {0x4b9dc6, {0xe8, 0xb5, 0xce, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<342, kMenuTextLeftPad - 0x1e>)},
             {0x4b9fbe, {0xe8, 0xbd, 0xcc, 0xfe, 0xff}, reinterpret_cast<void*>(&hk_mainMenuDrawRowText)},
-            {0x4b93dc, {0xe8, 0x9f, 0xd8, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
-            {0x4b214c, {0xe8, 0x2f, 0x4b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
+            {0x4b93dc, {0xe8, 0x9f, 0xd8, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
+            {0x4b214c, {0xe8, 0x2f, 0x4b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
             {0x4a936d, {0xe8, 0x0e, 0xd9, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
             {0x4a948f, {0xe8, 0xec, 0xd7, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
             {0x4b7fcc, {0xe8, 0xaf, 0xec, 0xfe, 0xff}, reinterpret_cast<void*>(&hk_categoryHeaderDraw330)},
             {0x4b8659, {0xe8, 0x22, 0xe6, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<256>)},
             {0x4ad41d, {0xe8, 0x5e, 0x98, 0xff, 0xff}, reinterpret_cast<void*>(&hk_pauseP0DrawRowText)},
-            {0x4ae0d0, {0xe8, 0xab, 0x8b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<334>)},
+            {0x4ae0d0, {0xe8, 0xab, 0x8b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<346>)},
             {0x4ae1df, {0xe8, 0x9c, 0x8a, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
             {0x4ae239, {0xe8, 0x42, 0x8a, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
             {0x496274, {0xe8, 0x07, 0x0a, 0x01, 0x00}, reinterpret_cast<void*>(&hk_drawButtonText)},
             {0x4a9fa2, {0xe8, 0xd9, 0xcc, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<286>)},
             {0x4aa358, {0xe8, 0x23, 0xc9, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<286>)},
-            {0x4abe08, {0xe8, 0x73, 0xae, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<338>)},
+            {0x4abe08, {0xe8, 0x73, 0xae, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x16>)},
             {0x4afabc, {0xe8, 0xbf, 0x71, 0xff, 0xff}, reinterpret_cast<void*>(&hk_categoryHeaderDraw330)},
-            {0x4b41ec, {0xe8, 0x8f, 0x2a, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
-            {0x4b5aeb, {0xe8, 0x90, 0x11, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<330>)},
+            {0x4b41ec, {0xe8, 0x8f, 0x2a, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
+            {0x4b5aeb, {0xe8, 0x90, 0x11, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
         };
         for (const auto& s : sites) {
             RegRelCall(s.va, s.exp, 5, 5, s.fn);

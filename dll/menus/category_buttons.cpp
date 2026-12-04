@@ -1002,10 +1002,10 @@ static void DrawMorphingCardHeader(
         DrawQuadRgb(drawX, drawY, drawW, drawH, borderRgb);
         DrawQuadRgb(drawX + 2, drawY + 2, drawW - 4, drawH - 4, fillRgb);
 
-        const int textX     = lerpI(bx + 0x1e, r.x + 14);
+        const int textX     = lerpI(bx + kMenuTextLeftPad, r.x + 14);
         const int textY     = lerpI(startY + startH / 2, r.y + 2 + titleOffY);
         const int textScale = lerpI(0x2000, 0x1800);
-        const int textMaxW  = lerpI(330, r.w - 28);
+        const int textMaxW  = lerpI(menuW - 2 * kMenuTextLeftPad, r.w - 28);
         SetTextRgb(textRgb);
         DrawTextAutoFit(titleWs, textX, textY, textScale, textScale, 0, 0, 0x06, textMaxW);
     } else {
@@ -1014,7 +1014,7 @@ static void DrawMorphingCardHeader(
         ));
         DrawRowHighlightBox(r, drawY, selBorderRgb, selFillRgb);
         SetTextRgb(selTextRgb);
-        DrawTextAutoFit(titleWs, bx + 0x1e, drawY + (r.h - 18) / 2, 0x2000, 0x2000, 1, 0, 0x04, 330);
+        DrawTextAutoFit(titleWs, bx + kMenuTextLeftPad, drawY + (r.h - 18) / 2, 0x2000, 0x2000, 1, 0, 0x04, menuW - 2 * kMenuTextLeftPad);
     }
 }
 
@@ -1028,7 +1028,7 @@ static void DrawStandardRow(
     } else {
         SetTextRgb(normalTextRgb);
     }
-    DrawTextAutoFit(titleWs, bx + 0x1e, r.y + (r.h - 18) / 2, 0x2000, 0x2000, 1, 0, 0x04, 330);
+    DrawTextAutoFit(titleWs, bx + kMenuTextLeftPad, r.y + (r.h - 18) / 2, 0x2000, 0x2000, 1, 0, 0x04, kMenuWideW - 2 * kMenuTextLeftPad);
 }
 
 static void DrawTurboToggleRow(
@@ -1039,10 +1039,9 @@ static void DrawTurboToggleRow(
         DrawRowHighlightBox(r, r.y, selBorderRgb, selFillRgb);
     }
 
-    const int rightBound = bx + menuW - 8;
-    const int labelX     = bx + 0x1e;
+    const int rightBound = bx + menuW - kMenuTextLeftPad;
+    const int labelX     = bx + kMenuTextLeftPad;
     const int valX       = bx + 0xf0;
-    constexpr int kMinColGap = 6;
     const int rDy        = (0x2a - r.h) / 2;
     const int lblTextY   = r.y + 0xc - rDy;
     const int valTextY   = r.y + 0x7 - rDy;
@@ -1054,7 +1053,9 @@ static void DrawTurboToggleRow(
 
     SetTextRgb(fgRgb);
     EDGE_STATIC_WSTR(kTurboLabel, "turbo mode");
-    DrawTextAutoFit(&kTurboLabel, labelX, lblTextY, 0x2000, 0x2000, 1, 0, 0x14, (valX - kMinColGap) - labelX);
+    DrawTextAutoFit(&kTurboLabel, labelX, lblTextY, 0x2000, 0x2000, 1, 0, 0x14, (valX - kOptColGap) - labelX);
+
+    DrawOptColSeparator(valX, r.y, r.h, bgRgb, fgRgb, isSelected);
 
     EdgeWString valWs{};
     valWs.clear_sso();

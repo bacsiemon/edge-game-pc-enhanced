@@ -194,7 +194,7 @@ static int __cdecl PauseP1HitTest_Impl(uint8_t* pauseMenu, const int* pt) {
     int minX = basePt[0] + 2;
     int maxX = basePt[0] + kMenuWideW - 2;
     int valXScreen = basePt[0] + kPauseOptValRelX;
-    int rightBoundScreen = scrollM.scrollable ? scrollM.rightBound : (basePt[0] + kMenuWideW - 6);
+    int rightBoundScreen = scrollM.scrollable ? scrollM.rightBound : (basePt[0] + kMenuWideW - kMenuTextLeftPad);
     int& sel = *reinterpret_cast<int*>(pauseMenu + 0x50);
     return HandleOptMouseHitTest(
         true, g_pauseOptCat, sel, pt,
@@ -263,7 +263,7 @@ static void __cdecl PauseUpdateSwipe_Impl(uint8_t* pm) {
         UpdateOptControlsPerFrame(
             true, g_pauseOptCat, selRow,
             basePt[0] + kPauseOptValRelX,
-            basePt[0] + kMenuWideW - 6
+            basePt[0] + kMenuWideW - kMenuTextLeftPad
         );
     } else if (page != 1 && (g_optUi.popupInPause || g_optUi.dragInPause || g_optUi.uiScalePending)) {
         ResetOptUiState(true);
@@ -392,10 +392,9 @@ static void DrawPauseOptionsPane(int cat, int selRow, int xBase, int yBase, int 
     uint32_t hdrBgRgba = 0xffcbcbcbu;
     Game_DrawQuad(innerLeft, yBase + slideY + 0x55, innerW, 0x20, &hdrBgRgba);
 
-    const int labelX     = paneLeft + 0x18;
-    const int rightBound = scrollM.scrollable ? scrollM.rightBound : (paneLeft + kMenuWideW - 6);
+    const int labelX     = paneLeft + kMenuTextLeftPad;
+    const int rightBound = scrollM.scrollable ? scrollM.rightBound : (paneLeft + kMenuWideW - kMenuTextLeftPad);
     const int valX       = paneLeft + kPauseOptValRelX;
-    constexpr int kMinColGap = 6;
 
     uint32_t* pFontCol = reinterpret_cast<uint32_t*>(0x5f4268);
     *pFontCol = 0xff3b3b3bu;
@@ -428,20 +427,22 @@ static void DrawPauseOptionsPane(int cat, int selRow, int xBase, int yBase, int 
         const EdgeWString* valWs = GetOptValueWstr(items[row], &valTmp, &valFree);
         bool hasArrow = IsOptSubmenuItem(items[row]);
 
-        int lblMaxW = (valWs != nullptr) ? ((valX - kMinColGap) - labelX)
-                                         : (hasArrow ? ((rightBound - 22) - labelX) : (rightBound - labelX));
+        uint32_t bgRgb = (selRow == row) ? rainbowRgb : 0xffffffu;
+        uint32_t fgRgb = 0x3b3b3bu;
+
+        int lblMaxW = (valWs != nullptr) ? ((valX - kOptColGap) - labelX)
+                                         : (hasArrow ? ((rightBound - 16) - labelX) : (rightBound - labelX));
         DrawTextAutoFit(lblWs, labelX, lblTxtAbsY, 0x2000, 0x2000, 0, 0, 0x44, lblMaxW);
         if (valWs != nullptr) {
+            DrawOptColSeparator(valX, divAbsY + 1, rH, bgRgb, fgRgb, selRow == row);
             DrawTextAutoFit(valWs, valX, valTxtAbsY, 0x2000, 0x2000, 0, 0, 0x44, rightBound - valX);
         } else if (hasArrow) {
-            Game_DrawText(&g_wstrSubmenuArrow, rightBound - 6, lblTxtAbsY, 0x2000, 0x2000, 0, 0, 0x48);
+            Game_DrawText(&g_wstrSubmenuArrow, rightBound, lblTxtAbsY, 0x2000, 0x2000, 0, 0, 0x48);
         }
         if (lblFree) lblTmp.free_if_heap();
         if (valFree) valTmp.free_if_heap();
 
         if (hasIndicator) {
-            uint32_t bgRgb = (selRow == row) ? rainbowRgb : 0xffffffu;
-            uint32_t fgRgb = 0x3b3b3bu;
             uint32_t activeRgba  = RgbToRgbaOpaque(fgRgb);
             uint32_t dimRgba     = RgbToRgbaOpaque(LerpRgb(bgRgb, fgRgb, 0.32f));
             uint32_t defMarkRgba = RgbToRgbaOpaque(LerpRgb(bgRgb, fgRgb, 0.72f));
@@ -558,7 +559,7 @@ static void __cdecl RenderPauseOptionsBody_Impl(uint8_t* ebpFrame, int slideY) {
         int popRowH = popM.scrollable
             ? ((g_optUi.popupRow == popM.backIdx) ? popM.backH : popM.rowH)
             : ComputePauseOptRowH(yBase, popNRows);
-        int popRightBound = (popM.scrollable ? popM.rightBound : (xBase + (2 * kMenuWideW) - 6 + xOffset))
+        int popRightBound = (popM.scrollable ? popM.rightBound : (xBase + (2 * kMenuWideW) - kMenuTextLeftPad + xOffset))
             - static_cast<int>(std::lround(subSwipeX));
         int popRowTopY = popM.scrollable
             ? ((g_optUi.popupRow == popM.backIdx)

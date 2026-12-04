@@ -17,8 +17,8 @@ constexpr int kMaxOptRows      = 24;
 constexpr int kOptCatEnterBase = 0x100; // sentinel exitDest = 0x100 + targetCat
 constexpr int kMainOptRowH     = 0x2a;  // expanded uniformly from 0x28 (40px) -> 42px
 constexpr int kPauseOptRowH    = 0x26;  // expanded uniformly from 0x21 (33px) -> 38px
-constexpr int kMainOptValRelX  = 0xf0;  // 120px value column (rightBound - valX)
-constexpr int kPauseOptValRelX = 0x101; // 105px value column (rightBound - valX)
+constexpr int kMainOptValRelX  = 0xf0;  // 116px value column (rightBound - valX)
+constexpr int kPauseOptValRelX = 0x101; // 99px value column (rightBound - valX)
 
 enum OptCategory : int {
     OPT_CAT_ROOT = 0,

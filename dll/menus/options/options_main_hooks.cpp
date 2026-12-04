@@ -100,7 +100,7 @@ static int __cdecl OptionsHitTest_Impl(uint8_t* optionsMenu, const int* pt) {
     int minX = basePt[0] + 2;
     int maxX = basePt[0] + menuW - 2;
     int valXScreen = basePt[0] + kMainOptValRelX;
-    int rightBoundScreen = scrollM.scrollable ? scrollM.rightBound : (basePt[0] + menuW - 8);
+    int rightBoundScreen = scrollM.scrollable ? scrollM.rightBound : (basePt[0] + menuW - kMenuTextLeftPad);
     int rowTops[kMaxOptRows];
     int hitRowH = 0;
 
@@ -341,7 +341,7 @@ static void __cdecl OptionsUpdate_Impl(uint8_t* optionsMenu, float dt) {
         int basePt[2] = {0, 0};
         reinterpret_cast<void(__cdecl*)(int*)>(0x496030)(basePt);
         int menuW = *reinterpret_cast<const int*>(0x589ddc);
-        UpdateOptControlsPerFrame(false, g_mainOptCat, selRow, basePt[0] + kMainOptValRelX, basePt[0] + menuW - 8);
+        UpdateOptControlsPerFrame(false, g_mainOptCat, selRow, basePt[0] + kMainOptValRelX, basePt[0] + menuW - kMenuTextLeftPad);
     }
 
     if (enterFrames < 8) {
@@ -435,10 +435,9 @@ static void __cdecl RenderMainOptionsBody_Impl(uint8_t* ebpFrame, uint32_t barOu
     int slotPad = scrollM.scrollable ? scrollM.slotPad : (std::max)(0, (stride - rowH) / 2);
 
     // Header text uses pre-computed RGBA at [ebp - 0x40]
-    const int rightBound = scrollM.scrollable ? scrollM.rightBound : (xBase + menuW - 8);
-    const int labelX     = xBase + 0x1e;
+    const int rightBound = scrollM.scrollable ? scrollM.rightBound : (xBase + menuW - kMenuTextLeftPad);
+    const int labelX     = xBase + kMenuTextLeftPad;
     const int valX       = xBase + kMainOptValRelX;
-    constexpr int kMinColGap = 6;
 
     uint32_t hdrRgba = *reinterpret_cast<uint32_t*>(ebpFrame - 0x40);
     *reinterpret_cast<uint32_t*>(0x5f4268) = hdrRgba;
@@ -490,13 +489,14 @@ static void __cdecl RenderMainOptionsBody_Impl(uint8_t* ebpFrame, uint32_t barOu
         const EdgeWString* valWs = GetOptValueWstr(items[row], &valTmp, &valFree);
         bool hasArrow = IsOptSubmenuItem(items[row]);
 
-        int lblMaxW = (valWs != nullptr) ? ((valX - kMinColGap) - labelX)
-                                         : (hasArrow ? ((rightBound - 22) - labelX) : (rightBound - labelX));
+        int lblMaxW = (valWs != nullptr) ? ((valX - kOptColGap) - labelX)
+                                         : (hasArrow ? ((rightBound - 16) - labelX) : (rightBound - labelX));
         DrawTextAutoFit(lblWs, labelX, lblTextY, 0x2000, 0x2000, 1, 0, 0x14, lblMaxW);
         if (valWs != nullptr) {
+            DrawOptColSeparator(valX, rowTopY, rH, bgRgb, fgRgb, selRow == row);
             DrawTextAutoFit(valWs, valX, valTextY, 0x2000, 0x2000, 1, 0, 0x14, rightBound - valX);
         } else if (hasArrow) {
-            Game_DrawText(&g_wstrSubmenuArrow, rightBound - 6, lblTextY, 0x2000, 0x2000, 1, 0, 0x18);
+            Game_DrawText(&g_wstrSubmenuArrow, rightBound, lblTextY, 0x2000, 0x2000, 1, 0, 0x18);
         }
         if (lblFree) lblTmp.free_if_heap();
         if (valFree) valTmp.free_if_heap();

@@ -6,10 +6,6 @@ namespace {
 
 using namespace edgemod;
 
-static float    g_msFooterFracX     = 0.0f;
-static bool     g_msFooterMatPushed = false;
-static uint32_t g_msFooterSavedMode = 0;
-
 // ------------------------------------------------------------------
 // PauseMenu, EndLevel, PauseConfirm, ModelNode, Scroll & Submenu helpers
 // ------------------------------------------------------------------
@@ -492,7 +488,7 @@ static void __declspec(naked) hk_interpModelNodeT() {
     }
 }
 
-static int32_t __cdecl CalcMsScroll_Impl(const uint8_t* ms, int32_t period) {
+static int32_t __cdecl CalcMsScroll_Impl(const uint8_t* ms, int32_t period, float* outFracX) {
     int32_t cur = *reinterpret_cast<const int32_t*>(ms + 0xc);
     float effScroll = static_cast<float>(cur);
     if (ms == GetMenuScreen()) {
@@ -507,50 +503,82 @@ static int32_t __cdecl CalcMsScroll_Impl(const uint8_t* ms, int32_t period) {
         }
     }
     int32_t intScroll = static_cast<int32_t>(std::floor(effScroll));
-    g_msFooterFracX = std::clamp(effScroll - static_cast<float>(intScroll), 0.0f, 0.9999f);
-    g_msFooterMatPushed = false;
-    if (g_msFooterFracX > 0.0005f) {
-        uint8_t* mstack = GetMatrixStack();
-        if (mstack != nullptr) {
-            PushUiMatrixTranslate(mstack, -g_msFooterFracX, 0.0f, &g_msFooterSavedMode);
-            g_msFooterMatPushed = true;
-        }
+    if (outFracX != nullptr) {
+        *outFracX = std::clamp(effScroll - static_cast<float>(intScroll), 0.0f, 0.9999f);
     }
     return intScroll;
 }
 
-static void __cdecl MsScrollPopAndClearScissor_Impl() {
-    if (g_msFooterMatPushed) {
-        uint8_t* mstack = GetMatrixStack();
-        if (mstack != nullptr) {
-            PopUiMatrixTranslate(mstack, g_msFooterSavedMode);
-        }
-        g_msFooterMatPushed = false;
-    }
-    g_msFooterFracX = 0.0f;
+static void __fastcall RenderMenuFooter_Impl(
+    uint8_t* ms, void* /*edx*/, uint32_t /*bgColor*/, uint32_t /*textColor*/
+) {
+    if (ms == nullptr) return;
+    uint8_t* sm = GetScreenMgr();
     uint8_t* renderer = GetRenderer();
-    if (renderer != nullptr) {
-        reinterpret_cast<void(__thiscall*)(void*)>(0x405b90)(renderer);
-    }
-}
+    if (sm == nullptr || renderer == nullptr) return;
 
-static void __declspec(naked) hk_msScrollSmooth() {
-    __asm {
-        sub eax, 0xb
-        mov DWORD PTR [ebp + 0x8], eax
-        push ecx
-        push edx
-        push ebx
-        push edi
-        call CalcMsScroll_Impl
-        add esp, 8
-        pop edx
-        pop ecx
-        mov esi, ecx
-        sub esi, eax
-        mov eax, DWORD PTR [ebp + 0x8]
-        ret
+    int basePt[2] = {0, 0};
+    GetMenuBasePt_Impl(basePt);
+    const int bx = basePt[0];
+    const int virtH = *reinterpret_cast<const int*>(sm + 0x28);
+    const int menuW = *reinterpret_cast<const int*>(0x589ddc);
+
+    // Keep footer content inside the 2px rainbow border ([bx - 4, bx + menuW + 4) x [virtH - 15, virtH - 2)),
+    // raised 2px so the bottom rainbow bar sits cleanly underneath the footer text.
+    // On ConfirmExitGameMenu (whose rainbow box shrinks to the top dialog), span the full [bx - 6, bx + menuW + 6)
+    // background down to virtH so the floating footer aligns with the dialog above it.
+    const uint8_t* sub = GetRenderingMenuSubmenu();
+    const uint32_t vtbl = (sub != nullptr) ? *reinterpret_cast<const uint32_t*>(sub) : 0u;
+    const bool isConfirmExit = (vtbl == 0x58cc18u);
+
+    const int bgX = isConfirmExit ? (bx - 6) : (bx - 4);
+    const int bgW = isConfirmExit ? (menuW + 12) : (menuW + 8);
+    const int fy  = virtH - 0xf;
+    const int bgH = isConfirmExit ? 0xf : 0xd;
+    const int scH = 0xd;
+
+    uint32_t bgRgba = 0xffffffffu; // white background matching front-end menu panel
+    Game_DrawQuad(bgX, fy, bgW, bgH, &bgRgba);
+
+    int32_t scissor[4] = {bx - 4, fy, menuW + 8, scH};
+    reinterpret_cast<void(__thiscall*)(void*, int32_t*)>(0x4060d0)(renderer, scissor);
+
+    // #7d7d7d gray credits text matching header fill gray
+    *reinterpret_cast<uint32_t*>(0x5f4268) = 0xff7d7d7du;
+
+    using GetCfgMgrPtrFn = void**(__cdecl*)();
+    using GetCfgFloatFn  = float(__thiscall*)(void*, int32_t);
+    using GetCfgIntFn    = int32_t(__thiscall*)(void*, int32_t);
+    void* cfgMgr = *reinterpret_cast<GetCfgMgrPtrFn>(0x4764c0)();
+    const int32_t scaleX = static_cast<int32_t>(
+        static_cast<double>(reinterpret_cast<GetCfgFloatFn>(0x4408c0)(cfgMgr, *reinterpret_cast<const int32_t*>(ms + 0x30))) * 4096.0
+    );
+    const int32_t scaleY = static_cast<int32_t>(
+        static_cast<double>(reinterpret_cast<GetCfgFloatFn>(0x4408c0)(cfgMgr, *reinterpret_cast<const int32_t*>(ms + 0x34))) * 4096.0
+    );
+
+    const auto* tickerWs = reinterpret_cast<const EdgeWString*>(ms + 0x10);
+    const int32_t textW = MeasureTextWidth(tickerWs, scaleX, 0);
+    const int32_t gap = reinterpret_cast<GetCfgIntFn>(0x4408f0)(cfgMgr, *reinterpret_cast<const int32_t*>(ms + 0x2c));
+    const int32_t period = textW + gap;
+
+    float fracX = 0.0f;
+    const int32_t intScroll = CalcMsScroll_Impl(ms, period, &fracX);
+    const int32_t textY = virtH - 0xd;
+
+    if (period > 0) {
+        ScopedUiMatrixTranslate matGuard(-fracX, 0.0f);
+        int32_t xOff = menuW - intScroll;
+        if (intScroll >= period && (xOff - period + textW) > -6) {
+            Game_DrawText(tickerWs, bx + xOff - period, textY, scaleX, scaleY, 0, 0, 0x14);
+        }
+        while (xOff < menuW + 6) {
+            Game_DrawText(tickerWs, bx + xOff, textY, scaleX, scaleY, 0, 0, 0x14);
+            xOff += period;
+        }
     }
+
+    reinterpret_cast<void(__thiscall*)(void*)>(0x405b90)(renderer);
 }
 
 
@@ -1044,14 +1072,12 @@ void RegisterUiSmoothTransitions() {
         RegRelCall(0x4adf88, exP2X, 11, 20, &hk_pauseP2X);
     }
 
-    // ModelNode timer, MenuScreen scroll (LevelSelect scroll is smoothed inside hk_lsRenderTileXY)
+    // ModelNode timer, MenuScreen footer (white bg, #7d7d7d text, expanded width, sub-pixel scroll)
     {
         const uint8_t exMnt[6] = {0xd9, 0x40, 0x10, 0xd9, 0x5d, 0x08};
         RegRelCall(0x425715, exMnt, 6, 6, &hk_interpModelNodeT);
-        const uint8_t exMss[11] = {0x8b, 0xf1, 0x2b, 0x77, 0x0c, 0x83, 0xe8, 0x0b, 0x89, 0x45, 0x08};
-        RegRelCall(0x49c52b, exMss, 11, 11, &hk_msScrollSmooth);
-        const uint8_t exMssPop[11] = {0x8b, 0x0d, 0x70, 0x87, 0x5f, 0x00, 0xe8, 0x16, 0x96, 0xf6, 0xff};
-        RegRelCall(0x49c56f, exMssPop, 11, 11, reinterpret_cast<void*>(&MsScrollPopAndClearScissor_Impl));
+        const uint8_t exFooter[8] = {0x55, 0x8b, 0xec, 0x83, 0xec, 0x20, 0x53, 0x56};
+        RegRelJmp(0x49c400, exFooter, 8, 5, reinterpret_cast<void*>(&RenderMenuFooter_Impl), 0x90);
     }
 
     // DrawRainbowRectBorder, State 0x17 loading pulse, OptionsMenu rainbow highlights

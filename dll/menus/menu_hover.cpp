@@ -59,6 +59,7 @@ struct MenuHoverState {
 };
 
 MenuHoverState g_hover{};
+const uint8_t* g_renderingMenuSubmenu = nullptr;
 
 static inline void GetMenuBasePt(int* outPt) {
     reinterpret_cast<void(__cdecl*)(int*)>(0x496030)(outPt);
@@ -219,7 +220,12 @@ static int HitTestMenuButton(uint32_t vtbl, int mx, int my) {
         if (mx >= bx + 0xff && mx < bx + 0xff + 0x66) return 2; // go
         return -1;
     }
-    if (vtbl == kVtblScores || vtbl == kVtblInstr) {
+    if (vtbl == kVtblScores) {
+        if (mx >= bx + 0x10 && mx < bx + 0x10 + 0x66) return 1; // back
+        if (mx >= bx + 0xfa && mx < bx + 0xfa + 0x66) return 2; // prisms / scores toggle
+        return -1;
+    }
+    if (vtbl == kVtblInstr) {
         if (mx >= bx + 0x10 && mx < bx + 0x10 + 0x66) return 1; // back
         return -1;
     }
@@ -727,7 +733,10 @@ static void __cdecl MenuSubRender_Impl(uint8_t* submenu, int frame) {
         }
     }
 
+    const uint8_t* prevRenderingSubmenu = g_renderingMenuSubmenu;
+    g_renderingMenuSubmenu = submenu;
     CallSubmenuRender(submenu, frame);
+    g_renderingMenuSubmenu = prevRenderingSubmenu;
 
     if (selOff >= 0 && ready && g_hover.slotVisible && !popupOpen && !inOpts) {
         int32_t curSel = *reinterpret_cast<const int32_t*>(submenu + selOff);
@@ -856,6 +865,10 @@ void __cdecl SetMenuInputKeyboardMode(bool isKeyboard) {
 
 int32_t __cdecl GetCurrentMenuRenderFrame() {
     return g_hover.renderFrame;
+}
+
+const uint8_t* __cdecl GetRenderingMenuSubmenu() {
+    return g_renderingMenuSubmenu;
 }
 
 bool __cdecl IsMenuRenderInteractive() {

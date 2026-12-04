@@ -102,6 +102,10 @@ double GetMarqueeTimeSec();
 int* __cdecl GetMenuBasePt_Impl(int* outPt);
 void __stdcall DrawMenuStrip_Impl(int unusedArg);
 void __cdecl DrawMenuRainbowBorder_Impl(int frame);
+const uint8_t* __cdecl GetRenderingMenuSubmenu();
+bool __cdecl IsScoresShowingPrisms();
+void __cdecl TriggerScoresCardFlip(uint8_t* scoresMenu);
+void __cdecl SyncScoresManualFlipMenu(const uint8_t* scoresMenu);
 
 // Shared smoothing state & pause visual clock
 extern float   g_uiAlpha;

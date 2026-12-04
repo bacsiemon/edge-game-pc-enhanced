@@ -156,7 +156,60 @@ namespace {
 // ------------------------------------------------------------------
 // 1. ScoresMenu, CreditsMenu, InstructionsMenu, LevelSelect, Exit overlays, ConfirmExitGame
 // ------------------------------------------------------------------
+static bool IsPointInScoresFlipBtn(int mx, int my) {
+    int basePt[2] = {0, 0};
+    GetMenuBasePt_Impl(basePt);
+    const int bx = basePt[0];
+    const int by = basePt[1];
+    const int panelH = reinterpret_cast<int32_t(__cdecl*)()>(0x496060)();
+    // Exact symmetric mirror of back button's padded hitbox ([bx + 0x0b, +0x70) x [by + panelH - 0x3f, +0x39))
+    const int left = bx + 0xf5;
+    const int top  = by + panelH - 0x3f;
+    return mx >= left && mx < left + 0x70 && my >= top && my < top + 0x39;
+}
+
+static void __fastcall ScoresUpdateWrap_Impl(uint8_t* scoresMenu, void*, float dt) {
+    if (scoresMenu != nullptr) {
+        SyncScoresManualFlipMenu(scoresMenu);
+        const int32_t enterFrames = *reinterpret_cast<const int32_t*>(scoresMenu + 0x4);
+        const int32_t exitTimer   = *reinterpret_cast<const int32_t*>(scoresMenu + 0x8);
+        uint8_t* sm = GetScreenMgr();
+        if (sm != nullptr && enterFrames >= 8 && exitTimer < 0 && sm[0xc5] != 0) {
+            TriggerScoresCardFlip(scoresMenu);
+        }
+    }
+    reinterpret_cast<void(__thiscall*)(void*, float)>(0x4af0a0)(scoresMenu, dt);
+}
+
+static void __fastcall ScoresTouchDownWrap_Impl(uint8_t* scoresMenu, void*, const int32_t* pt) {
+    if (scoresMenu != nullptr && pt != nullptr && IsPointInScoresFlipBtn(pt[0], pt[1])) {
+        *reinterpret_cast<int32_t*>(scoresMenu + 0x10) = 2;
+        return;
+    }
+    reinterpret_cast<void(__thiscall*)(void*, const int32_t*)>(0x4af1d0)(scoresMenu, pt);
+}
+
+static void __fastcall ScoresTouchMoveWrap_Impl(uint8_t* scoresMenu, void*, const int32_t* pt) {
+    if (scoresMenu != nullptr && pt != nullptr && IsPointInScoresFlipBtn(pt[0], pt[1])) {
+        *reinterpret_cast<int32_t*>(scoresMenu + 0x10) = 2;
+        return;
+    }
+    reinterpret_cast<void(__thiscall*)(void*, const int32_t*)>(0x4af2f0)(scoresMenu, pt);
+}
+
+static void __fastcall ScoresTouchUpWrap_Impl(uint8_t* scoresMenu, void*, const int32_t* pt) {
+    if (scoresMenu != nullptr && pt != nullptr && IsPointInScoresFlipBtn(pt[0], pt[1])) {
+        *reinterpret_cast<int32_t*>(scoresMenu + 0x10) = 0;
+        TriggerScoresCardFlip(scoresMenu);
+        return;
+    }
+    reinterpret_cast<void(__thiscall*)(void*, const int32_t*)>(0x4af410)(scoresMenu, pt);
+}
+
 static void __fastcall ScoresRenderWrap_Impl(uint8_t* scoresMenu, void*, uint32_t arg1) {
+    if (scoresMenu != nullptr) {
+        SyncScoresManualFlipMenu(scoresMenu);
+    }
     int32_t saved6c = *reinterpret_cast<int32_t*>(scoresMenu + 0x6c);
     if (g_extSubPtr == scoresMenu) {
         *reinterpret_cast<int32_t*>(scoresMenu + 0x6c) = static_cast<int32_t>(std::lrint(g_extEffA));
@@ -180,6 +233,10 @@ static void __fastcall CreditsRenderWrap_Impl(uint8_t* cm, void*, uint32_t arg1)
         g_creditsSubFracY = eff - static_cast<float>(static_cast<int32_t>(eff));
     }
     reinterpret_cast<void(__thiscall*)(void*, uint32_t)>(0x4a1a70)(cm, arg1);
+    if (cm[0x48] == 0) {
+        // White completion screen ("well done!") skips 0x4960c0 in vanilla; draw the matching 2px rainbow border.
+        DrawMenuRainbowBorder_Impl(static_cast<int>(arg1));
+    }
     *reinterpret_cast<float*>(cm + 0x4c) = saved4c;
     g_creditsSubFracY = 0.0f;
     g_creditsActiveObj = nullptr;
@@ -271,50 +328,45 @@ static void __declspec(naked) hk_creditsCompRb() {
     }
 }
 
+struct ScoresManualFlipState {
+    const uint8_t* menuObj    = nullptr;
+    int32_t        lastEnter  = 999;
+    bool           showPrisms = false; // false = scores/times, true = prisms
+    bool           animating  = false;
+    double         startSec   = 0.0;
+    int32_t        anchorRow  = 0;
+};
+
+static ScoresManualFlipState g_scoresFlip{};
+
 static void __cdecl ScoresCardFlip_Impl(uint8_t* sm, int32_t cardIdx, uint8_t* outBack, int32_t* outScale70, int32_t* outScaleTxt) {
+    (void)sm;
     int32_t scale = 4096;
-    if (g_extSubPtr == sm) {
-        float diff = g_extEffB - static_cast<float>(cardIdx);
-        float scaleF = 4096.0f;
-        if (diff < 0.0f) {
-            *outBack = 0;
-            if (diff < -1.0f) {
-                scaleF = (3.0f - diff) * 512.0f;
-            } else {
-                scaleF = diff * 2048.0f + 4096.0f;
-            }
-        } else {
-            float p = std::fmod(diff, 200.0f);
-            if (p < 0.0f) p += 200.0f;
-            bool back = (p >= 100.0f);
-            *outBack = back ? 1 : 0;
-            if (!back) {
-                if (diff > 8.0f && p < 8.0f) scaleF = p * 512.0f;
-                else if (p >= 91.0f) {
-                    float t = 99.0f - p;
-                    scaleF = (t > 0.0f ? t : 0.0f) * 512.0f;
-                }
-            } else {
-                if (p < 108.0f) scaleF = (p - 100.0f) * 512.0f;
-                else if (p >= 191.0f) {
-                    float t = 199.0f - p;
-                    scaleF = (t > 0.0f ? t : 0.0f) * 512.0f;
-                }
-            }
-        }
-        if (scaleF > 4096.0f) scaleF = 4096.0f;
-        scale = static_cast<int32_t>(std::lrint(scaleF));
+    if (!g_scoresFlip.animating) {
+        *outBack = g_scoresFlip.showPrisms ? 1 : 0;
     } else {
-        int32_t rawDiff = *reinterpret_cast<int32_t*>(sm + 0x74) - cardIdx;
-        int32_t p = static_cast<uint32_t>(rawDiff) % 200u;
-        bool back = (p >= 100);
-        *outBack = back ? 1 : 0;
-        if (!back) {
-            if (rawDiff > 8 && p < 8) scale = (p << 12) >> 3;
-            else if (p >= 92) scale = ((99 - p) << 12) >> 3;
+        constexpr double kHalfDurTicks = 5.5;  // ~0.37s total flip per card at 30 Hz equivalent
+        constexpr double kStaggerTicks = 0.75; // crisp diagonal cascade across visible cards
+        const int relIdx = std::clamp(cardIdx - g_scoresFlip.anchorRow * 3, 0, 14);
+        const double elapsedTicks = (GetMarqueeTimeSec() - g_scoresFlip.startSec) * 30.0;
+        const double localT = elapsedTicks - static_cast<double>(relIdx) * kStaggerTicks;
+        if (localT <= 0.0) {
+            *outBack = g_scoresFlip.showPrisms ? 0 : 1;
+            scale = 4096;
+        } else if (localT < kHalfDurTicks) {
+            *outBack = g_scoresFlip.showPrisms ? 0 : 1;
+            const double u = 1.0 - localT / kHalfDurTicks;
+            scale = static_cast<int32_t>(std::lrint(std::clamp(u, 0.0, 1.0) * 4096.0));
+        } else if (localT < 2.0 * kHalfDurTicks) {
+            *outBack = g_scoresFlip.showPrisms ? 1 : 0;
+            const double u = (localT - kHalfDurTicks) / kHalfDurTicks;
+            scale = static_cast<int32_t>(std::lrint(std::clamp(u, 0.0, 1.0) * 4096.0));
         } else {
-            if (p < 108) scale = ((p - 100) << 12) >> 3;
-            else if (p >= 192) scale = ((199 - p) << 12) >> 3;
+            *outBack = g_scoresFlip.showPrisms ? 1 : 0;
+            scale = 4096;
+        }
+        if (elapsedTicks > 14.0 * kStaggerTicks + 2.0 * kHalfDurTicks + 1.0) {
+            g_scoresFlip.animating = false;
         }
     }
     *outScale70 = (scale >= 0x3e8) ? scale : 0;
@@ -779,8 +831,12 @@ DEFINE_RB_CEG_EAX_HOOK(hk_rb_4a9390, 0x4a93a8)
 } // namespace
 
 void RegisterUiSmoothMenus() {
-    // ScoresMenu & CreditsMenu vtable[2] + CreditsMenu smooth fade/scroll/rainbows
+    // ScoresMenu vtable[1..5] (manual flip button/hotkey + smooth scroll) & CreditsMenu vtable[2]
+    RegU32(0x58d11c, 0x4af0a0, reinterpret_cast<uint32_t>(&ScoresUpdateWrap_Impl));
     RegU32(0x58d120, 0x4af660, reinterpret_cast<uint32_t>(&ScoresRenderWrap_Impl));
+    RegU32(0x58d124, 0x4af1d0, reinterpret_cast<uint32_t>(&ScoresTouchDownWrap_Impl));
+    RegU32(0x58d128, 0x4af2f0, reinterpret_cast<uint32_t>(&ScoresTouchMoveWrap_Impl));
+    RegU32(0x58d12c, 0x4af410, reinterpret_cast<uint32_t>(&ScoresTouchUpWrap_Impl));
     RegU32(0x58b9d8, 0x4a1a70, reinterpret_cast<uint32_t>(&CreditsRenderWrap_Impl));
     {
         const uint8_t exCif[10] = {0xf3, 0x0f, 0x2c, 0x43, 0x4c, 0x83, 0xf8, 0x08, 0x7d, 0x65};
@@ -871,5 +927,41 @@ void RegisterUiSmoothMenus() {
         const uint8_t exCba[8] = {0x0f, 0x57, 0xc0, 0xf3, 0x0f, 0x2a, 0xc0, 0x0f};
         RegRelJmp(0x4a94f3, exCba, 8, 5, &hk_cegBlackoutAlpha, 0x90, 0x4a9511);
     }
-
 }
+
+namespace edgemod {
+
+void __cdecl SyncScoresManualFlipMenu(const uint8_t* scoresMenu) {
+    if (scoresMenu == nullptr) return;
+    const int32_t enterFrames = *reinterpret_cast<const int32_t*>(scoresMenu + 0x4);
+    if (scoresMenu != g_scoresFlip.menuObj || enterFrames < g_scoresFlip.lastEnter) {
+        g_scoresFlip = {};
+        g_scoresFlip.menuObj = scoresMenu;
+    }
+    g_scoresFlip.lastEnter = enterFrames;
+}
+
+bool __cdecl IsScoresShowingPrisms() {
+    return g_scoresFlip.showPrisms;
+}
+
+void __cdecl TriggerScoresCardFlip(uint8_t* scoresMenu) {
+    if (scoresMenu == nullptr) return;
+    const int32_t enterFrames = *reinterpret_cast<const int32_t*>(scoresMenu + 0x4);
+    const int32_t exitTimer   = *reinterpret_cast<const int32_t*>(scoresMenu + 0x8);
+    if (enterFrames < 8 || exitTimer >= 0) return;
+
+    const int32_t scrollY = *reinterpret_cast<const int32_t*>(scoresMenu + 0x6c);
+    g_scoresFlip.menuObj    = scoresMenu;
+    g_scoresFlip.anchorRow  = (std::max)(0, scrollY / 0x66);
+    g_scoresFlip.showPrisms = !g_scoresFlip.showPrisms;
+    g_scoresFlip.animating  = true;
+    g_scoresFlip.startSec   = GetMarqueeTimeSec();
+
+    uint8_t* sm = GetScreenMgr();
+    if (sm != nullptr) {
+        Game_PlaySfx(sm, 2);
+    }
+}
+
+} // namespace edgemod

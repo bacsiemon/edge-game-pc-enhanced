@@ -250,8 +250,30 @@ void __stdcall DrawMenuStrip_Impl(int unusedArg) {
     uint8_t* sm = GetScreenMgr();
     int virtH = (sm != nullptr) ? *reinterpret_cast<int*>(sm + 0x28) : 480;
     int menuW = *reinterpret_cast<const int*>(0x589ddc);
-    uint32_t col = 0xff3b3b3bu;
-    Game_DrawQuad(basePt[0] - 6, 0, menuW + 12, virtH, &col);
+
+    // Keep PauseMenu and DebriefMenu on the original dark #3b3b3b strip.
+    // ConfirmExitGameMenu and post-game black CreditsMenu (sub[0x18]==0 && sub[0x48]!=0) draw their
+    // own expanded backgrounds without any #3b3b3b sidebars.
+    // All white front-end MenuScreen panels (including CreditsMenu completion screen sub[0x48]==0)
+    // replace the outer dark border with white up to the footer.
+    const uint8_t* sub = GetRenderingMenuSubmenu();
+    uint32_t vtbl = (sub != nullptr) ? *reinterpret_cast<const uint32_t*>(sub) : 0u;
+    constexpr uint32_t kVtblCredits     = 0x58b9d0u;
+    constexpr uint32_t kVtblConfirmExit = 0x58cc18u;
+    constexpr uint32_t kVtblDebrief     = 0x58ce58u;
+    constexpr uint32_t kVtblPause       = 0x58cf44u;
+
+    if (vtbl == kVtblConfirmExit || (vtbl == kVtblCredits && sub[0x18] == 0 && sub[0x48] != 0)) {
+        return;
+    }
+    bool keepDarkStrip = (sub == nullptr) || (vtbl == kVtblPause) || (vtbl == kVtblDebrief);
+    if (keepDarkStrip) {
+        uint32_t col = 0xff3b3b3bu;
+        Game_DrawQuad(basePt[0] - 6, 0, menuW + 12, virtH, &col);
+    } else {
+        uint32_t col = 0xffffffffu;
+        Game_DrawQuad(basePt[0] - 6, 0, menuW + 12, virtH, &col);
+    }
 }
 
 void __cdecl DrawMenuRainbowBorder_Impl(int frame) {
@@ -276,13 +298,15 @@ void __cdecl DrawMenuRainbowBorder_Impl(int frame) {
     uint32_t u = static_cast<uint32_t>(frame);
     uint32_t ucnt = static_cast<uint32_t>(cnt);
 
+    // Expand outer bounds to [bx - 6, bx + menuW + 6) x [0, virtH) at 2px thickness,
+    // enclosing the entire panel including the bottom credits footer.
     int32_t savedSrc = *reinterpret_cast<const int32_t*>(renderer + 0x18);
     int32_t savedDst = *reinterpret_cast<const int32_t*>(renderer + 0x1c);
     Game_SetBlend(renderer, 0);
-    DrawSmoothRainbowSprite(hSprites, ucnt, u + 0u, menuW, 2, bx, 4, 255);
-    DrawSmoothRainbowSprite(hSprites, ucnt, u + 1u, menuW, 2, bx, virtH - 0xf, 255);
-    DrawSmoothRainbowSprite(vSprites, ucnt, u + 2u, 2, virtH - 0x11, bx, 4, 255);
-    DrawSmoothRainbowSprite(vSprites, ucnt, u + 3u, 2, virtH - 0x11, bx + menuW - 2, 4, 255);
+    DrawSmoothRainbowSprite(hSprites, ucnt, u + 0u, menuW + 12, 2, bx - 6, 0, 255);
+    DrawSmoothRainbowSprite(hSprites, ucnt, u + 1u, menuW + 12, 2, bx - 6, virtH - 2, 255);
+    DrawSmoothRainbowSprite(vSprites, ucnt, u + 2u, 2, virtH, bx - 6, 0, 255);
+    DrawSmoothRainbowSprite(vSprites, ucnt, u + 3u, 2, virtH, bx + menuW + 4, 0, 255);
     Game_SetD3DBlend(renderer, savedSrc, savedDst);
 }
 
@@ -317,6 +341,202 @@ EDGE_STATIC_WSTR(g_wstrSubmenuArrow, ">");
 
 static inline uint32_t RgbToRgbaOpaque(uint32_t rgb) {
     return ((rgb & 0xff0000u) >> 16) | (rgb & 0x00ff00u) | ((rgb & 0x0000ffu) << 16) | 0xff000000u;
+}
+
+static void __cdecl SkipMenuHeaderOutline_Impl(int, int, int, int, const uint32_t*) {}
+
+static void __cdecl DrawExpandedMenuHeaderFill_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    // Expand vanilla header fill (bx + 4, 8, menuW - 8, 30) flush to the expanded 2px rainbow border:
+    // (bx - 4, 2, menuW + 8, 38), covering both the removed outer dark strip and 2px header outline.
+    Game_DrawQuad(x - 8, y - 6, w + 16, h + 8, rgba);
+}
+
+static void __cdecl DrawConfirmExitBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    (void)y;
+    Game_DrawQuad(x - 6, 0, w + 12, h + 4, rgba);
+}
+
+static void __cdecl DrawConfirmExitRainbow_Impl(
+    int frame, int x, int y, int w, int h, int thickness, int alpha
+) {
+    (void)y;
+    Game_DrawRainbowRectBorder(frame, x - 6, 0, w + 12, h + 4, thickness, alpha);
+}
+
+static void __cdecl DrawExpandedCreditsFadeBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    Game_DrawQuad(x - 6, y, w + 12, h, rgba);
+}
+
+static void __cdecl DrawExpandedCreditsBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    // Post-game black credits draw full-height (y == 0); expand to cover old 6px side strip cleanly.
+    if (y == 0) {
+        Game_DrawQuad(x - 6, 0, w + 12, h, rgba);
+    } else {
+        Game_DrawQuad(x, y, w, h, rgba);
+    }
+}
+
+static void __fastcall SetExpandedMenuScissor_Impl(void* renderer, void* /*edx*/, int32_t* rect) {
+    int32_t expanded[4] = {rect[0] - 4, rect[1], rect[2] + 8, rect[3]};
+    reinterpret_cast<void(__thiscall*)(void*, int32_t*)>(0x4060d0)(renderer, expanded);
+}
+
+static void __cdecl DrawLsInfoDivider_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    // Replace Level Select's lower gray info banner with a flush 1px hairline centered in the gap
+    // between the score card bottom (y + h) and the level tile grid (y + h + 12).
+    Game_DrawQuad(x - 6, y + h + 5, w + 12, 1, rgba);
+}
+
+static void __cdecl DrawScoresWellHairlines_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    if (rgba == nullptr || h <= 0) return;
+    const auto* b = reinterpret_cast<const uint8_t*>(rgba);
+    // Replace ScoresMenu's #a0a0a0 gray well with subtle ~#e0e0e0 top/bottom scroll viewport hairlines.
+    int mapped = std::clamp(255 - (255 - static_cast<int>(b[0])) / 3, 0, 255);
+    uint8_t col[4] = {
+        static_cast<uint8_t>(mapped),
+        static_cast<uint8_t>(mapped),
+        static_cast<uint8_t>(mapped),
+        b[3]
+    };
+    Game_DrawQuad(x - 4, y, w + 8, 1, col);
+    Game_DrawQuad(x - 4, y + h - 1, w + 8, 1, col);
+}
+
+static int32_t ParseEdgeWstrInt(const EdgeWString* ws) {
+    if (ws == nullptr || ws->size == 0) return 0;
+    const wchar_t* s = (ws->cap >= 8) ? ws->ptr : ws->buf;
+    if (s == nullptr) return 0;
+    int32_t val = 0;
+    for (uint32_t i = 0; i < ws->size; ++i) {
+        if (s[i] >= L'0' && s[i] <= L'9') {
+            val = val * 10 + static_cast<int32_t>(s[i] - L'0');
+        }
+    }
+    return val;
+}
+
+static void __declspec(naked) hk_scoresSkipSlot0PrismCard() {
+    __asm {
+        add esp, 0x14               // clean 5 args pushed for 0x4afb44 (DrawQuad)
+        // Compute [ebp-0x118] = (esi * 255) / 100 (button alpha 0..255), matching 0x4afca2..0x4afce0
+        imul esi, esi, 0xff
+        mov eax, 0x51eb851f
+        imul esi
+        sar edx, 5
+        mov eax, edx
+        shr eax, 0x1f
+        add eax, edx
+        mov DWORD PTR [ebp - 0x118], eax
+        // Compute [ebp-0xa0] = [ebp-0x78] >> 16 and [ebp-0x98] = [ebp-0x78] >> 8
+        // (R/G bytes of faded #3b3b3b used by level cards in the loop)
+        mov ecx, DWORD PTR [ebp - 0x78]
+        mov eax, ecx
+        sar eax, 0x10
+        mov DWORD PTR [ebp - 0xa0], eax
+        mov eax, ecx
+        sar eax, 8
+        mov DWORD PTR [ebp - 0x98], eax
+        mov eax, 0x4afd94
+        jmp eax
+    }
+}
+
+static void __declspec(naked) hk_scoresCardGridXY() {
+    __asm {
+        // In: eax = card rank, ecx = scoresMenu, esi = cardIdx (0..N-1)
+        // Out: [ebp-0x9c] = rank, [ebp-0x114] = cardIdx + 1,
+        //      edi = (cardIdx / 3) * 0x66 - [ecx + 0x6c],
+        //      esi = (cardIdx % 3) * 0x72 + 0x1a, [ebp-0x40] = esi
+        mov DWORD PTR [ebp - 0x9c], eax
+        lea eax, [esi + 1]
+        mov DWORD PTR [ebp - 0x114], eax
+        mov eax, esi
+        xor edx, edx
+        push ecx
+        mov ecx, 3
+        div ecx
+        pop ecx
+        imul edi, eax, 0x66
+        sub edi, DWORD PTR [ecx + 0x6c]
+        imul esi, edx, 0x72
+        add esi, 0x1a
+        mov DWORD PTR [ebp - 0x40], esi
+        mov eax, 0x4afe85
+        jmp eax
+    }
+}
+
+static void __cdecl ScoresDrawButtonsAndPrisms_Impl(
+    const uint8_t* scoresMenu,
+    int frame, const EdgeWString* backWs, int x, int y, int w, int h,
+    int alpha, int pressed, uint32_t borderCol, uint32_t textCol
+) {
+    using DrawBtnFn = void(__cdecl*)(int, const EdgeWString*, int, int, int, int, int, int, uint32_t, uint32_t);
+    auto drawBtn = reinterpret_cast<DrawBtnFn>(0x4961b0);
+
+    // 1. Original bottom-left "back" button
+    drawBtn(frame, backWs, x, y, w, h, alpha, pressed, borderCol, textCol);
+
+    if (scoresMenu == nullptr) return;
+    int basePt[2] = {0, 0};
+    GetMenuBasePt_Impl(basePt);
+    const int bx = basePt[0];
+    const int by = basePt[1];
+
+    // 2. Symmetric bottom-right toggling "prisms" / "scores" button (16px right margin: bx + 0xfa)
+    EDGE_STATIC_WSTR(kWstrPrisms, "prisms");
+    EDGE_STATIC_WSTR(kWstrScores, "scores");
+    const EdgeWString* flipWs = IsScoresShowingPrisms() ? &kWstrScores : &kWstrPrisms;
+    const int flipPressed = (*reinterpret_cast<const int32_t*>(scoresMenu + 0x10) == 2) ? 1 : 0;
+    drawBtn(frame, flipWs, bx + 0xfa, y, w, h, alpha, flipPressed, 0x3b3b3bu, 0x3b3b3bu);
+
+    // 3. Left-aligned HUD-style prism counter in top band (y = 40..90, vertical center cy = by + 61 = 65)
+    const int32_t collected = ParseEdgeWstrInt(reinterpret_cast<const EdgeWString*>(scoresMenu + 0x1c));
+    const int32_t total     = ParseEdgeWstrInt(reinterpret_cast<const EdgeWString*>(scoresMenu + 0x38));
+    if (total <= 0 && collected <= 0) return;
+
+    wchar_t cntBuf[32];
+    EdgeWString cntWs;
+    FormatPrismRatioWstr(collected, total, cntBuf, 32, &cntWs);
+
+    const int fadePct = std::clamp((alpha * 100 + 127) / 255, 0, 100);
+    const uint32_t rainbowRgb = GetSmoothMenuRainbow(frame);
+    const uint32_t rawIconRgb = (collected > 0) ? rainbowRgb : 0x7d7d7du;
+    const uint32_t rawTextRgb = (total > 0 && collected >= total) ? rainbowRgb : 0x3b3b3bu;
+    const uint32_t iconRgba = RgbToRgbaOpaque(Game_ColorLerp(0xffffffu, rawIconRgb, fadePct));
+    const uint32_t textRgba = RgbToRgbaOpaque(Game_ColorLerp(0xffffffu, rawTextRgb, fadePct));
+
+    constexpr int kDot = 10;
+    constexpr int kIconGap = 8;
+    const int leftX = bx + kMenuTextLeftPad;
+    const int cy    = by + 61;
+
+    Game_DrawQuad(leftX, cy - kDot / 2, kDot, kDot, &iconRgba);
+
+    uint32_t* pFontCol = reinterpret_cast<uint32_t*>(0x5f4268);
+    uint32_t savedCol = *pFontCol;
+    *pFontCol = textRgba;
+    Game_DrawText(&cntWs, leftX + kDot + kIconGap, cy, 0x2000, 0x2000, 1, 0, 0x06);
+    *pFontCol = savedCol;
+}
+
+static void __declspec(naked) hk_scoresDrawButtonsAndPrisms() {
+    __asm {
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push DWORD PTR [esp + 40]
+        push edi
+        call ScoresDrawButtonsAndPrisms_Impl
+        add esp, 44
+        ret
+    }
 }
 
 static int __cdecl MainMenuRowStrId_Impl(int row) {
@@ -468,12 +688,12 @@ static void __declspec(naked) hk_pauseP0DrawRowText() {
     }
 }
 
-template <int MaxW, int ShiftX = 0>
+template <int MaxW, int ShiftX = 0, int ShiftY = 0>
 static int __cdecl DrawTextAutoFitConst(
     const EdgeWString* ws, int x, int y, int scaleX, int scaleY,
     int extraX, int extraY, int alignFlags
 ) {
-    return DrawTextAutoFit(ws, x + ShiftX, y, scaleX, scaleY, extraX, extraY, alignFlags, MaxW);
+    return DrawTextAutoFit(ws, x + ShiftX, y + ShiftY, scaleX, scaleY, extraX, extraY, alignFlags, MaxW);
 }
 
 static void __declspec(naked) hk_drawButtonText() {
@@ -500,6 +720,7 @@ static int __cdecl DrawMenuCategoryHeaderText_Impl(
     int extraX, int extraY, int alignFlags
 ) {
     int drawX = x + (kMenuTextLeftPad - 0x1e);
+    int drawY = y + 1;
     if (menuObj != nullptr) {
         int32_t levelType = *reinterpret_cast<const int32_t*>(menuObj + 0x14);
         if (levelType >= 3 && IsCustomLevelType(levelType)) {
@@ -507,11 +728,11 @@ static int __cdecl DrawMenuCategoryHeaderText_Impl(
             if (customName != nullptr && customName[0] != L'\0') {
                 EdgeWString customWs{};
                 customWs.set_literal(customName, static_cast<uint32_t>(std::wcslen(customName)));
-                return DrawTextAutoFit(&customWs, drawX, y, scaleX, scaleY, extraX, extraY, alignFlags, 348);
+                return DrawTextAutoFit(&customWs, drawX, drawY, scaleX, scaleY, extraX, extraY, alignFlags, 348);
             }
         }
     }
-    return DrawTextAutoFit(ws, drawX, y, scaleX, scaleY, extraX, extraY, alignFlags, 348);
+    return DrawTextAutoFit(ws, drawX, drawY, scaleX, scaleY, extraX, extraY, alignFlags, 348);
 }
 
 static void __declspec(naked) hk_categoryHeaderDraw330() {
@@ -803,6 +1024,81 @@ void RegisterMenuLayout() {
             patchPush32(va, 0x38, 0x68);
         }
 
+        // Front-end menus: suppress 2px #3b3b3b header outline and expand #7d7d7d header fill flush to rainbow border
+        {
+            struct CallSite { uint32_t va; uint8_t exp[5]; };
+            const CallSite outlineSites[9] = {
+                {0x4b9d12u, {0xe8, 0x59, 0xe9, 0xfc, 0xff}}, // MainMenu
+                {0x4b2d24u, {0xe8, 0x47, 0x59, 0xfd, 0xff}}, // OptionsMenu
+                {0x4b92eau, {0xe8, 0x81, 0xf3, 0xfc, 0xff}}, // ModeSelectMenu
+                {0x4b2057u, {0xe8, 0x14, 0x66, 0xfd, 0xff}}, // ScoresSelectMenu
+                {0x4af9b7u, {0xe8, 0xb4, 0x8c, 0xfd, 0xff}}, // ScoresMenu
+                {0x4b5a03u, {0xe8, 0x68, 0x2c, 0xfd, 0xff}}, // ConfirmResetMenu
+                {0x4b7ed5u, {0xe8, 0x96, 0x07, 0xfd, 0xff}}, // LevelSelectMenu
+                {0x4b40ffu, {0xe8, 0x6c, 0x45, 0xfd, 0xff}}, // InstructionsMenu
+                {0x4a915fu, {0xe8, 0x0c, 0xf5, 0xfd, 0xff}}, // ConfirmExitGameMenu
+            };
+            for (const auto& s : outlineSites) {
+                RegRelCall(s.va, s.exp, 5, 5, reinterpret_cast<void*>(&SkipMenuHeaderOutline_Impl));
+            }
+            const CallSite fillSites[9] = {
+                {0x4b9d4au, {0xe8, 0x21, 0xe9, 0xfc, 0xff}}, // MainMenu
+                {0x4b2d5cu, {0xe8, 0x0f, 0x59, 0xfd, 0xff}}, // OptionsMenu
+                {0x4b9322u, {0xe8, 0x49, 0xf3, 0xfc, 0xff}}, // ModeSelectMenu
+                {0x4b208fu, {0xe8, 0xdc, 0x65, 0xfd, 0xff}}, // ScoresSelectMenu
+                {0x4af9feu, {0xe8, 0x6d, 0x8c, 0xfd, 0xff}}, // ScoresMenu
+                {0x4b5a3bu, {0xe8, 0x30, 0x2c, 0xfd, 0xff}}, // ConfirmResetMenu
+                {0x4b7f13u, {0xe8, 0x58, 0x07, 0xfd, 0xff}}, // LevelSelectMenu
+                {0x4b4136u, {0xe8, 0x35, 0x45, 0xfd, 0xff}}, // InstructionsMenu
+                {0x4a9197u, {0xe8, 0xd4, 0xf4, 0xfd, 0xff}}, // ConfirmExitGameMenu
+            };
+            for (const auto& s : fillSites) {
+                RegRelCall(s.va, s.exp, 5, 5, reinterpret_cast<void*>(&DrawExpandedMenuHeaderFill_Impl));
+            }
+            // ConfirmExitGameMenu animated white panel & 2px rainbow border expanded to match outer bounds
+            static const uint8_t exCegBg[5] = {0xe8, 0x93, 0xf7, 0xfd, 0xff};
+            RegRelCall(0x4a8ed8u, exCegBg, 5, 5, reinterpret_cast<void*>(&DrawConfirmExitBg_Impl));
+            static const uint8_t exCegRb[5] = {0xe8, 0x68, 0xca, 0xfe, 0xff};
+            RegRelCall(0x4a94c3u, exCegRb, 5, 5, reinterpret_cast<void*>(&DrawConfirmExitRainbow_Impl));
+
+            // Post-game black CreditsMenu fade & background expanded across old 6px side strips
+            static const uint8_t exCredFade[5] = {0xe8, 0x69, 0x6b, 0xfe, 0xff};
+            RegRelCall(0x4a1b02u, exCredFade, 5, 5, reinterpret_cast<void*>(&DrawExpandedCreditsFadeBg_Impl));
+            static const uint8_t exCredBg[5] = {0xe8, 0xbc, 0x6a, 0xfe, 0xff};
+            RegRelCall(0x4a1bafu, exCredBg, 5, 5, reinterpret_cast<void*>(&DrawExpandedCreditsBg_Impl));
+
+            // Level Select: remove gray tile-grid well & top info banner fills, switch level title to #3b3b3b,
+            // and add a flush 1px divider below the info section.
+            static const uint8_t exLsGridBg[5]  = {0xe8, 0x38, 0x06, 0xfd, 0xff};
+            static const uint8_t exLsScissor[5] = {0xe8, 0xa9, 0xdb, 0xf4, 0xff};
+            static const uint8_t exLsTitle[5]   = {0x68, 0xff, 0xff, 0xff, 0x00};
+            static const uint8_t rpLsTitle[5]   = {0x68, 0x3b, 0x3b, 0x3b, 0x00};
+            static const uint8_t exLsTopBg[5]   = {0xe8, 0x99, 0x00, 0xfd, 0xff};
+            static const uint8_t exLsBotBg[5]   = {0xe8, 0x61, 0x00, 0xfd, 0xff};
+            RegRelCall(0x4b8033u, exLsGridBg, 5, 5, reinterpret_cast<void*>(&SkipMenuHeaderOutline_Impl));
+            RegRelCall(0x4b8522u, exLsScissor, 5, 5, reinterpret_cast<void*>(&SetExpandedMenuScissor_Impl));
+            RegBytes(0x4b858au, exLsTitle, rpLsTitle, 5);
+            RegRelCall(0x4b85d2u, exLsTopBg, 5, 5, reinterpret_cast<void*>(&SkipMenuHeaderOutline_Impl));
+            RegRelCall(0x4b860au, exLsBotBg, 5, 5, reinterpret_cast<void*>(&DrawLsInfoDivider_Impl));
+
+            // Scores Menu: remove #a0a0a0 gray card well (add flush 1px top/bottom scroll hairlines),
+            // remove slot 0 prism card from the 3-col grid, draw HUD-style prism counter at top-left,
+            // and add bottom-right toggling "prisms" / "scores" manual card-flip button.
+            static const uint8_t exScScissor[5] = {0xe8, 0xc1, 0x65, 0xf5, 0xff};
+            static const uint8_t exScWell[5]    = {0xe8, 0x27, 0x8b, 0xfd, 0xff};
+            static const uint8_t exScInc[1]     = {0x41};
+            static const uint8_t rpScInc[1]     = {0x90};
+            static const uint8_t exScSkip[9]    = {0x8b, 0x8d, 0x74, 0xff, 0xff, 0xff, 0x8b, 0x55, 0xb4};
+            static const uint8_t exScGrid[12]   = {0x46, 0x89, 0x85, 0x64, 0xff, 0xff, 0xff, 0xb8, 0x56, 0x55, 0x55, 0x55};
+            static const uint8_t exScBtn[5]     = {0xe8, 0x04, 0x54, 0xfe, 0xff};
+            RegRelCall(0x4afb0au, exScScissor, 5, 5, reinterpret_cast<void*>(&SetExpandedMenuScissor_Impl));
+            RegRelCall(0x4afb44u, exScWell, 5, 5, reinterpret_cast<void*>(&DrawScoresWellHairlines_Impl));
+            RegBytes(0x4af037u, exScInc, rpScInc, 1);
+            RegRelJmp(0x4afb49u, exScSkip, 9, 5, &hk_scoresSkipSlot0PrismCard, 0x90, 0x4afd94u);
+            RegRelJmp(0x4afe56u, exScGrid, 12, 5, &hk_scoresCardGridXY, 0x90, 0x4afe85u);
+            RegRelCall(0x4b0da7u, exScBtn, 5, 5, &hk_scoresDrawButtonsAndPrisms);
+        }
+
         // Full menu width pushes (0x140 -> 0x170)
         for (uint32_t va : {0x4afb36u, 0x4abd41u, 0x4ad296u, 0x4ae022u, 0x4ae0f6u, 0x4ae267u}) {
             patchPush32(va, 0x40, 0x70);
@@ -954,22 +1250,11 @@ void RegisterMenuLayout() {
                 else              patchLeaImm32(v.va, v.modrm, v.oldV, v.oldV + 0x18u);
             }
 
-            // ScoresMenu: arrow hitTests (+0x18), symmetric 3-col cards (margin 0x1a, stride 0x72), cube card (+0x0a)
+            // ScoresMenu: arrow hitTests (+0x18); 3-col cards & slot-0 removal handled by hk_scoresCardGridXY
             patchAddImm32(0x4af243, 0xc1, 0x82, 0x9a);
             patchAddEaxImm32(0x4af2a3, 0x82, 0x9a);
             patchAddImm32(0x4af48d, 0xc1, 0x82, 0x9a);
             patchAddEaxImm32(0x4af4ca, 0x82, 0x9a);
-            patchOp1Imm8(0x4afb78, 0x83, 0xc2, 0x10, 0x1a);
-            patchOp1Imm8(0x4afba0, 0x83, 0xc2, 0x12, 0x1c);
-            patchOp1Imm8(0x4afbe1, 0x8d, 0x51, 0x50, 0x5a);
-            patchOp1Imm8(0x4afbfa, 0x83, 0xc1, 0x29, 0x33);
-            patchOp1Imm8(0x4afc5a, 0x83, 0xc1, 0x50, 0x5a);
-            patchOp1Imm8(0x4afc92, 0x83, 0xc0, 0x10, 0x1a);
-            patchLeaSibImm8(0x4afcf8, 0x54, 0x02, 0xf9, 0x03);
-            patchOp1Imm8(0x4afd57, 0x83, 0xc0, 0x29, 0x33);
-            patchOp1Imm8(0x4afd84, 0x83, 0xc0, 0x3e, 0x48);
-            patchOp1Imm8(0x4afe7c, 0x6b, 0xf6, 0x64, 0x72);
-            patchOp1Imm8(0x4afe7f, 0x83, 0xc6, 0x10, 0x1a);
 
             {
                 static const uint8_t exBoxW[5] = {0x68, 0xf3, 0x00, 0x00, 0x00};
@@ -1033,6 +1318,7 @@ void RegisterMenuLayout() {
             patchAddImm32(0x4a1eea, 0xc1, 0xcf, 0xff);
             patchOp1Imm8(0x4a8b72, 0x8d, 0x4f, 0xf8, 0x10);
             patchLeaImm32(0x4a8bc2, 0x8f, 0xa4, 0xbc);
+            patchOp1Imm8(0x4a922d, 0x83, 0xc1, 0x0a, 0x0b);
             patchOp1Imm8(0x4a9231, 0x83, 0xc2, 0x1e, static_cast<uint8_t>(kMenuTextLeftPad));
             patchOp1Imm8(0x4a92a8, 0x83, 0xc2, 0x0c, 0x24);
             patchOp1Imm8(0x4a9352, 0x83, 0xc0, 0x47, 0x5f);
@@ -1045,10 +1331,10 @@ void RegisterMenuLayout() {
     {
         struct AutoFitSite { uint32_t va; uint8_t exp[5]; void* fn; };
         const AutoFitSite sites[19] = {
-            {0x4b9dc6, {0xe8, 0xb5, 0xce, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<342, kMenuTextLeftPad - 0x1e>)},
+            {0x4b9dc6, {0xe8, 0xb5, 0xce, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<342, kMenuTextLeftPad - 0x1e, 1>)},
             {0x4b9fbe, {0xe8, 0xbd, 0xcc, 0xfe, 0xff}, reinterpret_cast<void*>(&hk_mainMenuDrawRowText)},
-            {0x4b93dc, {0xe8, 0x9f, 0xd8, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
-            {0x4b214c, {0xe8, 0x2f, 0x4b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
+            {0x4b93dc, {0xe8, 0x9f, 0xd8, 0xfe, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e, 1>)},
+            {0x4b214c, {0xe8, 0x2f, 0x4b, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e, 1>)},
             {0x4a936d, {0xe8, 0x0e, 0xd9, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
             {0x4a948f, {0xe8, 0xec, 0xd7, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<106>)},
             {0x4b7fcc, {0xe8, 0xaf, 0xec, 0xfe, 0xff}, reinterpret_cast<void*>(&hk_categoryHeaderDraw330)},
@@ -1062,8 +1348,8 @@ void RegisterMenuLayout() {
             {0x4aa358, {0xe8, 0x23, 0xc9, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<286>)},
             {0x4abe08, {0xe8, 0x73, 0xae, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x16>)},
             {0x4afabc, {0xe8, 0xbf, 0x71, 0xff, 0xff}, reinterpret_cast<void*>(&hk_categoryHeaderDraw330)},
-            {0x4b41ec, {0xe8, 0x8f, 0x2a, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
-            {0x4b5aeb, {0xe8, 0x90, 0x11, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e>)},
+            {0x4b41ec, {0xe8, 0x8f, 0x2a, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e, 1>)},
+            {0x4b5aeb, {0xe8, 0x90, 0x11, 0xff, 0xff}, reinterpret_cast<void*>(&DrawTextAutoFitConst<348, kMenuTextLeftPad - 0x1e, 1>)},
         };
         for (const auto& s : sites) {
             RegRelCall(s.va, s.exp, 5, 5, s.fn);

@@ -979,10 +979,10 @@ static void DrawMorphingCardHeader(
     t = std::clamp(t, 0.0f, 1.0f);
     if (r.isCard) {
         const int titleOffY  = ((r.h - 4) * 30) / 100;
-        const int startX     = bx + 2;
-        const int startY     = by + 2;
-        const int startW     = menuW - 4;
-        const int startH     = 0x22;
+        const int startX     = bx - 4;
+        const int startY     = by - 2;
+        const int startW     = menuW + 8;
+        const int startH     = 0x26;
         const int endH       = r.h;
 
         auto lerpI = [&](int a, int b) -> int {

@@ -444,7 +444,7 @@ static void __cdecl RenderMainOptionsBody_Impl(uint8_t* ebpFrame, uint32_t barOu
     EdgeWString hdrTmp;
     bool hdrFree = false;
     const EdgeWString* hdrWs = GetOptHeaderWstr(g_mainOptCat, &hdrTmp, &hdrFree);
-    DrawTextAutoFit(hdrWs, labelX, yBase + 0xa, 0x2000, 0x2000, 1, 0, 4, rightBound - labelX);
+    DrawTextAutoFit(hdrWs, labelX, yBase + 0xb, 0x2000, 0x2000, 1, 0, 4, rightBound - labelX);
     if (hdrFree) hdrTmp.free_if_heap();
 
     // Highlight bar

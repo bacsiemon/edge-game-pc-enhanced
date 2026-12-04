@@ -419,18 +419,82 @@ static void __cdecl RenderLevelSelectPrismCount_Impl(uint8_t* ls, uint8_t* ebpFr
     *pFontCol = savedCol;
 }
 
+static uint32_t DarkenRgb(uint32_t rgb, int darken256) {
+    auto scaleChan = [darken256](uint32_t c) -> uint32_t {
+        int out = static_cast<int>(c) - ((static_cast<int>(c) * darken256 + 128) >> 8);
+        return static_cast<uint32_t>(std::clamp(out, 0, 255));
+    };
+    uint32_t r = scaleChan((rgb >> 16) & 0xffu);
+    uint32_t g = scaleChan((rgb >> 8) & 0xffu);
+    uint32_t b = scaleChan(rgb & 0xffu);
+    return (r << 16) | (g << 8) | b;
+}
+
+static void DrawSolidRectBorder(int x, int y, int w, int h, int thickness, uint32_t rgba) {
+    if (w <= 0 || h <= 0 || thickness <= 0) return;
+    if (w <= 2 * thickness || h <= 2 * thickness) {
+        Game_DrawQuad(x, y, w, h, &rgba);
+    } else {
+        Game_DrawQuad(x, y, w, thickness, &rgba);
+        Game_DrawQuad(x, y + h - thickness, w, thickness, &rgba);
+        Game_DrawQuad(x, y + thickness, thickness, h - 2 * thickness, &rgba);
+        Game_DrawQuad(x + w - thickness, y + thickness, thickness, h - 2 * thickness, &rgba);
+    }
+}
+
+static void DrawRainbowBorderShade(int x, int y, int w, int h, int thickness, int alpha) {
+    if (w <= 0 || h <= 0 || thickness <= 0 || alpha <= 0) return;
+    int shadeAlpha = (alpha * 38 + 127) / 255; // ~15% black tint
+    if (shadeAlpha <= 0) return;
+    uint32_t shadeRgba = static_cast<uint32_t>(shadeAlpha) << 24;
+    uint8_t* renderer = GetRenderer();
+    if (renderer != nullptr) Game_SetBlend(renderer, 0);
+    DrawSolidRectBorder(x, y, w, h, thickness, shadeRgba);
+    if (renderer != nullptr) Game_SetBlend(renderer, 3);
+}
+
 // Level Select rank list: panel right of the menu border (next to the score card)
 // showing the time required for each rank, S+ .. C (LevelInfo::rankTimes @ +0x5c, 22 Hz ticks).
-static int FormatRankTimeWstr(uint32_t ticks, wchar_t* wbuf, size_t cap) {
-    if (ticks == 0) return std::swprintf(wbuf, cap, L"--");
+struct RankTimeParts {
+    wchar_t buf[3][16];
+    EdgeWString ws[3];
+    int segW[3];
+    int count;
+    int totalW;
+};
+
+static void BuildRankTimeParts(uint32_t ticks, int scale, int primeGap, RankTimeParts& out) {
+    out.count = 0;
+    out.totalW = 0;
+    auto pushSeg = [&](const wchar_t* fmt, auto... args) {
+        int idx = out.count++;
+        int n = std::swprintf(out.buf[idx], 16, fmt, args...);
+        if (n < 0) { out.buf[idx][0] = L'\0'; n = 0; }
+        std::memset(&out.ws[idx], 0, sizeof(EdgeWString));
+        out.ws[idx].ptr = out.buf[idx];
+        out.ws[idx].size = static_cast<uint32_t>(n);
+        out.ws[idx].cap = 15;
+        out.segW[idx] = MeasureTextWidth(&out.ws[idx], scale, 1);
+        out.totalW += out.segW[idx];
+    };
+    if (ticks == 0) {
+        pushSeg(L"--");
+        return;
+    }
     uint32_t secTotal = ticks / 22u;
     uint32_t cs = ((ticks - secTotal * 22u) * 100u) / 22u;
     uint32_t mins = secTotal / 60u;
     uint32_t secs = secTotal % 60u;
     if (g_timeFmt != 0) {
-        return std::swprintf(wbuf, cap, L"%u:%.2u.%.2u", mins, secs, cs);
+        pushSeg(L"%u:%.2u.%.2u", mins, secs, cs);
+        return;
     }
-    return std::swprintf(wbuf, cap, L"%.2u' %.2u\" %.2u", mins, secs, cs);
+    // At 1x scale (0x1000) with extraX=1, font.bin's `"` strokes fuse into a solid block and
+    // ASCII space is 11px wide; render `'` and `''` with crisp 2px gaps between segments.
+    pushSeg(L"%u'", mins);
+    pushSeg(L"%.2u''", secs);
+    pushSeg(L"%.2u", cs);
+    out.totalW += 2 * primeGap;
 }
 
 // Card fade / slide captured at 0x4b869c (inside the menu scissor); the panel itself is drawn at
@@ -514,32 +578,27 @@ static void __cdecl RenderLevelSelectRankList_Impl(uint8_t* ls, uint8_t* ebpFram
     constexpr int kBorder = 2;
     constexpr int kPadX = 8;
     constexpr int kGap = 10;
+    constexpr int kPrimeGap = 2;
     constexpr int kRowH = 17;
     constexpr int kPanelH = 0x61; // exact score card height (97px)
     constexpr int kMinPanelW = 0x58; // score card width (88px)
 
-    wchar_t tbuf[5][24];
-    EdgeWString tws[5];
+    RankTimeParts tparts[5];
     EdgeWString lws[5];
     int labelW = 0;
     int timeW = 0;
     for (int i = 0; i < 5; ++i) {
-        int n = FormatRankTimeWstr(times[i], tbuf[i], 24);
-        if (n < 0) { tbuf[i][0] = L'\0'; n = 0; }
-        std::memset(&tws[i], 0, sizeof(tws[i]));
-        tws[i].ptr = tbuf[i];
-        tws[i].size = static_cast<uint32_t>(n);
-        tws[i].cap = 23;
+        BuildRankTimeParts(times[i], kScale, kPrimeGap, tparts[i]);
         lws[i].set_literal(kLabels[i], static_cast<uint32_t>(std::wcslen(kLabels[i])));
         labelW = (std::max)(labelW, MeasureTextWidth(&lws[i], kScale, 1));
-        timeW = (std::max)(timeW, MeasureTextWidth(&tws[i], kScale, 1));
+        timeW = (std::max)(timeW, tparts[i].totalW);
     }
 
     // Exact vertical size & alignment matching the score card (y = yBase + 0x2d, h = 0x61 = 97px).
     const int panelW = (std::max)(kMinPanelW, 2 * (kBorder + kPadX) + timeW + kGap + labelW);
     const int panelH = kPanelH;
-    const int menuRight = xBase + menuW;
-    constexpr int kPanelGap = 9; // matches score card's 9px gap to the menu's right edge (368 - (271 + 88))
+    const int menuRight = xBase + menuW + 6;
+    constexpr int kPanelGap = 9; // gap outside the expanded right rainbow border
     const int finalX = menuRight + kPanelGap;
     const int panelY = yBase + 0x2d;
 
@@ -570,13 +629,40 @@ static void __cdecl RenderLevelSelectRankList_Impl(uint8_t* ls, uint8_t* ebpFram
     const int innerW = panelW - 2 * kBorder;
     const int innerH = panelH - 2 * kBorder;
 
-    uint32_t borderRgba = makeRgba(0x3b3b3bu);
+    const uint32_t rainbowRgb = GetSmoothMenuRainbow(frame);
     uint32_t bodyRgba = makeRgba(0xffffffu);
-    Game_DrawQuad(finalX, panelY, panelW, panelH, &borderRgba);
+
+    // Match the score card's rank-tiered 2px outer border.
+    if (bestRank >= 5) {
+        Game_DrawRainbowRectBorder(frame, finalX, panelY, panelW, panelH, kBorder, alpha);
+        DrawRainbowBorderShade(finalX, panelY, panelW, panelH, kBorder, alpha);
+        if (renderer != nullptr) Game_SetBlend(renderer, 0);
+    } else {
+        uint32_t borderRgb = (bestRank == 4) ? DarkenRgb(rainbowRgb, 46) : 0x3b3b3bu;
+        DrawSolidRectBorder(finalX, panelY, panelW, panelH, kBorder, makeRgba(borderRgb));
+    }
     Game_DrawQuad(innerX, innerY, innerW, innerH, &bodyRgba);
 
-    const uint32_t rainbowRgb = GetSmoothMenuRainbow(frame);
-    const int firstCy = innerY + (innerH - 5 * kRowH) / 2 + kRowH / 2;
+    const int firstRowTop = innerY + (innerH - 5 * kRowH) / 2;
+    const int firstCy = firstRowTop + kRowH / 2;
+
+    // Highlight the player's achieved rank row with a crisp 1px border (rainbow-pixel for S+,
+    // darkened rank color for S/A/B/C).
+    if (bestRank >= 1 && bestRank <= 5) {
+        const int rowIdx = 5 - bestRank;
+        const int rx = innerX + 3;
+        const int ry = firstRowTop + rowIdx * kRowH;
+        const int rw = innerW - 6;
+        const int rh = kRowH;
+        if (bestRank >= 5) {
+            Game_DrawRainbowRectBorder(frame + 2, rx, ry, rw, rh, 1, alpha);
+            DrawRainbowBorderShade(rx, ry, rw, rh, 1, alpha);
+            if (renderer != nullptr) Game_SetBlend(renderer, 0);
+        } else {
+            const uint32_t rowRankRgb = (rowIdx < 2) ? rainbowRgb : kRankRgb[rowIdx];
+            DrawSolidRectBorder(rx, ry, rw, rh, 1, makeRgba(DarkenRgb(rowRankRgb, 46)));
+        }
+    }
 
     uint32_t* pFontCol = reinterpret_cast<uint32_t*>(0x5f4268);
     uint32_t savedCol = *pFontCol;
@@ -585,9 +671,14 @@ static void __cdecl RenderLevelSelectRankList_Impl(uint8_t* ls, uint8_t* ebpFram
         const uint32_t rankRgb = (i < 2) ? rainbowRgb : kRankRgb[i];
         const uint32_t timeRgb = achieved ? 0x3b3b3bu : 0x7d7d7du;
         const int cy = firstCy + i * kRowH;
-        // Time aligned left (dark text)
+        // Time aligned left (dark text); font 1 digits are 2px shorter than uppercase letters
+        // at the same baseline, so raise by 1px to share the exact horizontal midline with rank text.
         *pFontCol = makeRgba(timeRgb);
-        Game_DrawText(&tws[i], innerX + kPadX, cy, kScale, kScale, 1, 0, 0x06);
+        int tx = innerX + kPadX;
+        for (int s = 0; s < tparts[i].count; ++s) {
+            Game_DrawText(&tparts[i].ws[s], tx, cy - 1, kScale, kScale, 1, 0, 0x06);
+            tx += tparts[i].segW[s] + kPrimeGap;
+        }
         // Rank aligned right, matching timer rank colors
         *pFontCol = makeRgba(rankRgb);
         Game_DrawText(&lws[i], innerX + innerW - kPadX, cy, kScale, kScale, 1, 0, 0x0a);
@@ -726,6 +817,225 @@ static void __declspec(naked) hk_scoresPrismGridOrCount() {
 }
 
 
+static int32_t GetLevelSelectBestRank(const uint8_t* ls) {
+    if (ls == nullptr) return 0;
+    const uint8_t* saveInfo = *reinterpret_cast<const uint8_t* const*>(ls + 0x40);
+    if (saveInfo == nullptr) return 0;
+    return *reinterpret_cast<const int32_t*>(saveInfo + 0xc);
+}
+
+static uint32_t DarkenFadedRgb(uint32_t fadedRgb, const void* darkBorderRgba, int darken256) {
+    // Vanilla border rgba is ColorLerp(0xffffff, 0x3b3b3b, fadePct), so r = 255 - 196 * fade.
+    int rRef = (darkBorderRgba != nullptr) ? static_cast<int>(reinterpret_cast<const uint8_t*>(darkBorderRgba)[0]) : 0x3b;
+    int fade256 = std::clamp(((255 - rRef) * 256 + 98) / 196, 0, 256);
+    int wWhite = (255 * (256 - fade256)) >> 8;
+    auto darkenChan = [wWhite, darken256](int c) -> uint32_t {
+        int rawScaled = (std::max)(0, c - wWhite);
+        int out = c - ((rawScaled * darken256 + 128) >> 8);
+        return static_cast<uint32_t>(std::clamp(out, 0, 255));
+    };
+    uint32_t r = darkenChan((fadedRgb >> 16) & 0xffu);
+    uint32_t g = darkenChan((fadedRgb >> 8) & 0xffu);
+    uint32_t b = darkenChan(fadedRgb & 0xffu);
+    return (r << 16) | (g << 8) | b;
+}
+
+static void DrawRainbowHorizLine(int frame, int x, int y, int w, int thickness, int alpha) {
+    if (w <= 0 || thickness <= 0 || alpha <= 0) return;
+    uint8_t* sm = GetScreenMgr();
+    if (sm == nullptr) return;
+    uint8_t* horizArr = *reinterpret_cast<uint8_t**>(sm + 0x58);
+    if (horizArr == nullptr) return;
+    int16_t count = *reinterpret_cast<const int16_t*>(horizArr + 0x8);
+    if (count <= 0) return;
+    void* const* textures = *reinterpret_cast<void* const* const*>(horizArr + 0x20);
+    if (textures == nullptr) return;
+    void* tex = textures[static_cast<uint32_t>(frame) % static_cast<uint32_t>(count)];
+    if (tex == nullptr) return;
+    uint8_t* renderer = GetRenderer();
+    if (renderer != nullptr) Game_SetBlend(renderer, 0);
+    reinterpret_cast<void(__thiscall*)(void*, int, int, int, int, int, int, int)>(0x4a7e30)(
+        tex, 0, 0, w, thickness, x, y, alpha);
+    int shadeAlpha = (alpha * 38 + 127) / 255; // ~15% black tint matching outer rainbow border
+    if (shadeAlpha > 0) {
+        uint32_t shadeRgba = static_cast<uint32_t>(shadeAlpha) << 24;
+        Game_DrawQuad(x, y, w, thickness, &shadeRgba);
+    }
+    if (renderer != nullptr) Game_SetBlend(renderer, 3);
+}
+
+static void __cdecl DrawCardOuterQuadByRank_Impl(
+    int32_t bestRank, uint32_t cyclingRgb, int x, int y, int w, int h, const void* rgba
+) {
+    if (bestRank >= 5) {
+        // S+: preserve 2px pixel-rainbow outer border on the exact 88x97 card rect.
+        if (w > 4 && h > 4) {
+            uint32_t whiteRgba = 0xffffffffu;
+            Game_DrawQuad(x + 2, y + 2, w - 4, h - 4, &whiteRgba);
+        }
+    } else if (bestRank == 4) {
+        // S: solid 2px border & dividers using the smooth cycling S color darkened ~18%.
+        uint32_t cycRgba = RgbToRgbaOpaque(DarkenFadedRgb(cyclingRgb, rgba, 46));
+        Game_DrawQuad(x, y, w, h, &cycRgba);
+    } else {
+        Game_DrawQuad(x, y, w, h, rgba);
+    }
+}
+
+static int g_lsCardRbFrame = 0;
+static int g_lsCardRbAlpha = 255;
+
+static void __cdecl DrawLsCardRainbowBorder_Impl(
+    const uint8_t* ls, int frame, int x, int y, int w, int h, int /*thickness*/, int alpha
+) {
+    if (GetLevelSelectBestRank(ls) < 5) return;
+    g_lsCardRbFrame = frame;
+    g_lsCardRbAlpha = alpha;
+    Game_DrawRainbowRectBorder(frame, x + 2, y + 2, w - 4, h - 4, 2, alpha);
+    DrawRainbowBorderShade(x + 2, y + 2, w - 4, h - 4, 2, alpha);
+}
+
+static void __declspec(naked) hk_lsCardRainbowBorder() {
+    __asm {
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [ebp - 0x98]
+        call DrawLsCardRainbowBorder_Impl
+        add esp, 32
+        ret
+    }
+}
+
+static void __cdecl DrawLsCardOuterQuad_Impl(
+    const uint8_t* ls, uint32_t cyclingRgb, int x, int y, int w, int h, const void* rgba
+) {
+    DrawCardOuterQuadByRank_Impl(GetLevelSelectBestRank(ls), cyclingRgb, x, y, w, h, rgba);
+}
+
+static void __declspec(naked) hk_lsCardOuterQuad() {
+    __asm {
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [ebp - 0xa0]
+        push DWORD PTR [ebp - 0x98]
+        call DrawLsCardOuterQuad_Impl
+        add esp, 28
+        ret
+    }
+}
+
+static void __cdecl DrawLsCardHeaderAndDividers_Impl(
+    const uint8_t* ls, int x, int y, int w, int h, const void* rgba
+) {
+    Game_DrawQuad(x, y, w, h, rgba);
+    if (GetLevelSelectBestRank(ls) >= 5) {
+        DrawRainbowHorizLine(g_lsCardRbFrame + 4, x, y + h, w, 2, g_lsCardRbAlpha);
+        DrawRainbowHorizLine(g_lsCardRbFrame + 5, x, y + 42, w, 2, g_lsCardRbAlpha);
+    }
+}
+
+static void __declspec(naked) hk_lsCardHeader() {
+    __asm {
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [ebp - 0x98]
+        call DrawLsCardHeaderAndDividers_Impl
+        add esp, 24
+        ret
+    }
+}
+
+static int g_scCardRbFrame = 0;
+static int g_scCardRbAlpha = 255;
+
+static void __cdecl DrawScoresCardRainbowBorder_Impl(
+    int32_t bestRank, int32_t flipScale, int32_t centerX,
+    int frame, int /*rx*/, int ry, int /*rw*/, int rh, int /*thickness*/, int alpha
+) {
+    if (bestRank < 5) return;
+    int qx = centerX - ((0x2c * flipScale) >> 12);
+    int qw = (0x58 * flipScale) >> 12;
+    int qy = ry + 2;
+    g_scCardRbFrame = frame;
+    g_scCardRbAlpha = alpha;
+    Game_DrawRainbowRectBorder(frame, qx, qy, qw, rh - 4, 2, alpha);
+    DrawRainbowBorderShade(qx, qy, qw, rh - 4, 2, alpha);
+}
+
+static void __declspec(naked) hk_scoresCardRainbowBorder() {
+    __asm {
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        push DWORD PTR [esp + 28]
+        mov eax, esi
+        add eax, DWORD PTR [ebp - 0x4c]
+        push eax
+        push ebx
+        push DWORD PTR [ebp - 0x9c]
+        call DrawScoresCardRainbowBorder_Impl
+        add esp, 40
+        ret
+    }
+}
+
+static void __declspec(naked) hk_scoresCardOuterQuad() {
+    __asm {
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [ebp - 0x84]
+        push DWORD PTR [ebp - 0x9c]
+        call DrawCardOuterQuadByRank_Impl
+        add esp, 28
+        ret
+    }
+}
+
+static void __cdecl DrawScoresCardHeaderAndDividers_Impl(
+    int32_t bestRank, uint8_t isBackFace, int x, int y, int w, int h, const void* rgba
+) {
+    Game_DrawQuad(x, y, w, h, rgba);
+    if (bestRank >= 5) {
+        DrawRainbowHorizLine(g_scCardRbFrame + 4, x, y + h, w, 2, g_scCardRbAlpha);
+        if (isBackFace == 0) {
+            DrawRainbowHorizLine(g_scCardRbFrame + 5, x, y + 42, w, 2, g_scCardRbAlpha);
+        }
+    }
+}
+
+static void __declspec(naked) hk_scoresCardHeader() {
+    __asm {
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        movzx eax, BYTE PTR [ebp - 0x91]
+        push eax
+        push DWORD PTR [ebp - 0x9c]
+        call DrawScoresCardHeaderAndDividers_Impl
+        add esp, 28
+        ret
+    }
+}
+
 } // namespace
 
 void RegisterMenuLevelPanels() {
@@ -817,6 +1127,23 @@ void RegisterMenuLevelPanels() {
                 0x00, 0x89, 0x45, 0xac, 0x0f, 0x8e, 0x22, 0x03, 0x00, 0x00
             };
             RegRelJmp(0x4b0991, exScoresPrism, 20, 5, &hk_scoresPrismGridOrCount, 0x90, 0x4b09a5);
+
+            // Score card 2px border/divider styling by rank (vanilla 88x97 size, 2px thickness):
+            // S+ (rank 5): 2px pixel-rainbow outer border & 2px pixel-rainbow dividers.
+            // S  (rank 4): 2px smooth cycling color (matching S text/header) border & dividers.
+            // A..D (< 4):  unchanged vanilla 2px #3b3b3b border & dividers.
+            static const uint8_t exLsCardRb[5] = {0xe8, 0xf2, 0xf1, 0xfd, 0xff};
+            RegRelCall(0x4b6d39, exLsCardRb, 5, 5, reinterpret_cast<void*>(&hk_lsCardRainbowBorder));
+            static const uint8_t exLsCardBg[5] = {0xe8, 0xcf, 0x18, 0xfd, 0xff};
+            RegRelCall(0x4b6d9c, exLsCardBg, 5, 5, reinterpret_cast<void*>(&hk_lsCardOuterQuad));
+            static const uint8_t exLsCardHdr[5] = {0xe8, 0x74, 0x18, 0xfd, 0xff};
+            RegRelCall(0x4b6df7, exLsCardHdr, 5, 5, reinterpret_cast<void*>(&hk_lsCardHeader));
+            static const uint8_t exScCardRb[5] = {0xe8, 0x47, 0x60, 0xfe, 0xff};
+            RegRelCall(0x4afee4, exScCardRb, 5, 5, reinterpret_cast<void*>(&hk_scoresCardRainbowBorder));
+            static const uint8_t exScCardBg[5] = {0xe8, 0x14, 0x87, 0xfd, 0xff};
+            RegRelCall(0x4aff57, exScCardBg, 5, 5, reinterpret_cast<void*>(&hk_scoresCardOuterQuad));
+            static const uint8_t exScCardHdr[5] = {0xe8, 0xaf, 0x86, 0xfd, 0xff};
+            RegRelCall(0x4affbc, exScCardHdr, 5, 5, reinterpret_cast<void*>(&hk_scoresCardHeader));
 
     }
 

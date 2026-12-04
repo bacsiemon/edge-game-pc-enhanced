@@ -607,11 +607,7 @@ static void __cdecl RenderGameplayMinimap_Impl(uint8_t* ws) {
     mmX = std::clamp(mmX, 0, (std::max)(0, virtW - boxW));
 
     int32_t alignY = eff.alignY;
-    int32_t mmY = 0;
-    if (alignY == 1) mmY = (virtH - boxH) / 2;
-    else if (alignY == 2) mmY = virtH - boxH;
-    mmY += eff.offY;
-    mmY = std::clamp(mmY, 0, (std::max)(0, virtH - boxH));
+    int32_t mmY = ComputeMinimapAlignedY(ws, 0x11u, alignX, alignY, eff.offY, boxH, virtH);
 
     RenderLiveMinimapBox(renderer, sm, ws, dev, level, eff, cellW, cellH, rot, mmX, mmY, boxW, boxH, drawAlpha);
 }
@@ -801,8 +797,11 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
 
     auto computeCornerXY = [&](int32_t boxW, int32_t boxH, int32_t* outX, int32_t* outY) {
         bool useCorner = (g_minimapPosOverride != 0) || IsOptionsPopupOpen(expectedState == 0x12u);
-        int32_t alignX = useCorner ? ((previewPos == 1u || previewPos == 3u) ? 2 : 0) : eff.alignX;
-        int32_t alignY = useCorner ? ((previewPos == 2u || previewPos == 3u) ? 2 : 0) : eff.alignY;
+        int32_t alignX = eff.alignX;
+        int32_t alignY = eff.alignY;
+        if (useCorner) {
+            HudPosToAlignXY(previewPos, &alignX, &alignY);
+        }
         int32_t offX   = useCorner ? 0 : eff.offX;
         int32_t offY   = useCorner ? 0 : eff.offY;
 
@@ -811,10 +810,7 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
         else if (alignX == 2) x = virtW - boxW;
         x = std::clamp(x + offX, 0, (std::max)(0, virtW - boxW));
 
-        int32_t y = 0;
-        if (alignY == 1) y = (virtH - boxH) / 2;
-        else if (alignY == 2) y = virtH - boxH;
-        y = std::clamp(y + offY, 0, (std::max)(0, virtH - boxH));
+        int32_t y = ComputeMinimapAlignedY(ws, expectedState, alignX, alignY, offY, boxH, virtH);
 
         *outX = x;
         *outY = y;

@@ -58,11 +58,11 @@ uint8_t g_finishPlatform = 0; // 0=pc, 1=mobile, 2=java
 uint8_t g_cubeDistortion = 0; // 0=off, 1=on
 uint8_t g_timerMode   = 3;    // default: both
 float   g_timerSize   = 1.0f; // default: 1x
-uint8_t g_timerPos    = 1;    // default: TR (top right)
+uint8_t g_timerPos    = HUD_POS_TR; // default: TR (top right)
 uint8_t g_edgeTimerMode = 0;  // 0=2D, 1=2D scaled, 2=3D
 uint8_t g_prismCounterType = 2; // 0=off, 1=short, 2=full
 float   g_prismCounterSize = 1.0f; // default: 1x
-uint8_t g_prismCounterPos  = 1; // 0=TL, 1=TR, 2=BL, 3=BR
+uint8_t g_prismCounterPos  = HUD_POS_TR; // HudPos (0..7)
 int32_t g_timerBgOpacity   = 70; // 0..100, step 10
 int32_t g_prismBgOpacity   = 70; // 0..100, step 10
 int32_t g_timerShadowOpacity = 0;  // 0..100, step 10
@@ -71,7 +71,7 @@ uint8_t g_speedometerEnable  = 0;  // 0=off, 1=on
 float   g_speedometerSize    = 1.0f; // default: 1x
 int32_t g_speedometerBgOpacity     = 70; // 0..100, step 10
 int32_t g_speedometerShadowOpacity = 0;  // 0..100, step 10
-uint8_t g_speedometerPos     = 3;  // 0=TL, 1=TR, 2=BL, 3=BR (default: BR)
+uint8_t g_speedometerPos     = HUD_POS_BR; // HudPos (0..7, default: BR)
 
 uint8_t g_minimapEnable         = 1;
 uint8_t g_minimapEnableOverride = 0;
@@ -82,7 +82,7 @@ uint8_t g_minimapWidthOverride  = 0;
 uint8_t g_minimapHeightOverride = 0;
 uint8_t g_minimapRangeOverride  = 0;
 int32_t g_minimapBgOpacity      = 70;
-uint8_t g_minimapPos            = 0; // 0=TL, 1=TR, 2=BL, 3=BR
+uint8_t g_minimapPos            = HUD_POS_TL; // HudPos (0..7)
 uint8_t g_minimapPosOverride    = 0;
 
 constexpr int32_t kDefMinimapWidth  = 160;
@@ -473,8 +473,12 @@ EDGE_STATIC_WSTR(g_wstrTimerLevel,   "level");
 EDGE_STATIC_WSTR(g_wstrTimerRank,    "rank");
 EDGE_STATIC_WSTR(g_wstrTimerBoth,    "both");
 EDGE_STATIC_WSTR(g_wstrTimerPosTL,   "TL");
+EDGE_STATIC_WSTR(g_wstrTimerPosTC,   "TC");
 EDGE_STATIC_WSTR(g_wstrTimerPosTR,   "TR");
+EDGE_STATIC_WSTR(g_wstrTimerPosCL,   "CL");
+EDGE_STATIC_WSTR(g_wstrTimerPosCR,   "CR");
 EDGE_STATIC_WSTR(g_wstrTimerPosBL,   "BL");
+EDGE_STATIC_WSTR(g_wstrTimerPosBC,   "BC");
 EDGE_STATIC_WSTR(g_wstrTimerPosBR,   "BR");
 EDGE_STATIC_WSTR(g_wstrResetNormalScore, "reset normal score");
 EDGE_STATIC_WSTR(g_wstrResetTurboScore,  "reset turbo score");
@@ -708,6 +712,11 @@ struct OptUiState {
     int     popupRectH;
     int     popupItemH;
     int     popupPadY;
+    bool    popupIsGrid;
+    int     popupCellW;
+    int     popupCellH;
+    int     popupCellGap;
+    int     popupPadX;
     bool    popupSlotVisible;
     bool    popupSlotPressed;
     bool    popupNeedsInitialSync;
@@ -1166,11 +1175,11 @@ static void SaveModSettings() {
     uint8_t cubeDistortion = (effTheme.cubeDistortion != 0) ? 1u : 0u;
     uint8_t timerMode = (g_timerMode <= 3u) ? g_timerMode : 3u;
     float timerSize = std::isfinite(g_timerSize) ? g_timerSizePresets[NearestTimerSizeIdx(g_timerSize)] : 1.0f;
-    uint8_t timerPos = (g_timerPos <= 3u) ? g_timerPos : 1u;
+    uint8_t timerPos = (g_timerPos < HUD_POS_COUNT) ? g_timerPos : HUD_POS_TR;
     uint8_t edgeTimer = (g_edgeTimerMode <= 2u) ? g_edgeTimerMode : 0u;
     uint8_t prismCounterType = (g_prismCounterType <= 2u) ? g_prismCounterType : 2u;
     float prismCounterSize = std::isfinite(g_prismCounterSize) ? g_timerSizePresets[NearestTimerSizeIdx(g_prismCounterSize)] : 1.0f;
-    uint8_t prismCounterPos = (g_prismCounterPos <= 3u) ? g_prismCounterPos : 1u;
+    uint8_t prismCounterPos = (g_prismCounterPos < HUD_POS_COUNT) ? g_prismCounterPos : HUD_POS_TR;
     int32_t timerBgOpacity = std::clamp(g_timerBgOpacity, 0, 100);
     int32_t prismBgOpacity = std::clamp(g_prismBgOpacity, 0, 100);
     int32_t timerShadowOpacity = std::clamp(g_timerShadowOpacity, 0, 100);
@@ -1190,7 +1199,7 @@ static void SaveModSettings() {
     float   minimapCellWIni = (g_lastIniMinimapCellW > 0.0f) ? g_lastIniMinimapCellW : g_iniMinimapCellW;
     float   minimapCellHIni = (g_lastIniMinimapCellH > 0.0f) ? g_lastIniMinimapCellH : g_iniMinimapCellH;
     int32_t minimapBgOpacity = std::clamp(g_minimapBgOpacity, 0, 100);
-    uint8_t minimapPos = (g_minimapPos <= 3u) ? g_minimapPos : 0u;
+    uint8_t minimapPos = (g_minimapPos < HUD_POS_COUNT) ? g_minimapPos : HUD_POS_TL;
     uint8_t minimapPosOverride = (g_minimapPosOverride != 0) ? 1u : 0u;
     int32_t minimapAlignXIni = (g_lastIniMinimapAlignX >= 0 && g_lastIniMinimapAlignX <= 2) ? g_lastIniMinimapAlignX : -1;
     int32_t minimapAlignYIni = (g_lastIniMinimapAlignY >= 0 && g_lastIniMinimapAlignY <= 2) ? g_lastIniMinimapAlignY : -1;
@@ -1198,7 +1207,7 @@ static void SaveModSettings() {
     float   speedometerSize = std::isfinite(g_speedometerSize) ? g_timerSizePresets[NearestTimerSizeIdx(g_speedometerSize)] : 1.0f;
     int32_t speedometerBgOpacity = std::clamp(g_speedometerBgOpacity, 0, 100);
     int32_t speedometerShadowOpacity = std::clamp(g_speedometerShadowOpacity, 0, 100);
-    uint8_t speedometerPos = (g_speedometerPos <= 3u) ? g_speedometerPos : 3u;
+    uint8_t speedometerPos = (g_speedometerPos < HUD_POS_COUNT) ? g_speedometerPos : HUD_POS_BR;
 
     std::string out;
     out.reserve(1536);
@@ -1654,7 +1663,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 seenMask |= (1u << 19);
             }
         } else if (AsciiEqIc(kP, kE, "timer_pos")) {
-            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 3) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv < static_cast<int>(HUD_POS_COUNT)) {
                 g_timerPos = static_cast<uint8_t>(iv);
                 seenMask |= (1u << 20);
             }
@@ -1677,7 +1686,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 seenMask |= (1u << 29);
             }
         } else if (AsciiEqIc(kP, kE, "prism_counter_pos")) {
-            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 3) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv < static_cast<int>(HUD_POS_COUNT)) {
                 g_prismCounterPos = static_cast<uint8_t>(iv);
                 seenMask |= (1u << 24);
             }
@@ -1780,7 +1789,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 seenMask |= (1ull << 44);
             }
         } else if (AsciiEqIc(kP, kE, "minimap_pos")) {
-            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 3) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv < static_cast<int>(HUD_POS_COUNT)) {
                 g_minimapPos = static_cast<uint8_t>(iv);
                 seenMask |= (1ull << 45);
             }
@@ -1823,7 +1832,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 seenMask |= (1ull << 52);
             }
         } else if (AsciiEqIc(kP, kE, "speedometer_pos")) {
-            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 3) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv < static_cast<int>(HUD_POS_COUNT)) {
                 g_speedometerPos = static_cast<uint8_t>(iv);
                 seenMask |= (1ull << 53);
             }
@@ -1987,7 +1996,7 @@ static void ApplyLegacyTtsavSnapshot() {
     }
     if (s.hasTimerPos) {
         int iv = static_cast<int>(std::lrint(s.timerPos));
-        if (iv >= 0 && iv <= 3) g_timerPos = static_cast<uint8_t>(iv);
+        if (iv >= 0 && iv < static_cast<int>(HUD_POS_COUNT)) g_timerPos = static_cast<uint8_t>(iv);
     }
     if (s.hasEdgeTimer) {
         int iv = static_cast<int>(std::lrint(s.edgeTimer));
@@ -2085,11 +2094,11 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_customThemeInited = 0;
     g_timerMode     = 3;
     g_timerSize     = 1.0f;
-    g_timerPos      = 1;
+    g_timerPos      = HUD_POS_TR;
     g_edgeTimerMode = 0;
     g_prismCounterType   = 2;
     g_prismCounterSize   = 1.0f;
-    g_prismCounterPos    = 1;
+    g_prismCounterPos    = HUD_POS_TR;
     g_timerBgOpacity     = 70;
     g_prismBgOpacity     = 70;
     g_timerShadowOpacity = 0;
@@ -2098,7 +2107,7 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_speedometerSize          = 1.0f;
     g_speedometerBgOpacity     = 70;
     g_speedometerShadowOpacity = 0;
-    g_speedometerPos           = 3;
+    g_speedometerPos           = HUD_POS_BR;
     g_minimapEnable         = 1;
     g_minimapEnableOverride = 0;
     g_minimapWidth          = 1.0f;
@@ -2108,7 +2117,7 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_minimapHeightOverride = 0;
     g_minimapRangeOverride  = 0;
     g_minimapBgOpacity      = 70;
-    g_minimapPos            = 0;
+    g_minimapPos            = HUD_POS_TL;
     g_minimapPosOverride    = 0;
     g_lastIniMinimapVisible = -1;
     g_lastIniMinimapWidth   = 0;
@@ -3151,10 +3160,15 @@ static void CommitPendingUiScale() {
     }
 }
 
-static void ResetOptUiState(bool commitUiScale) {
+static void CloseOptPopup() {
     g_optUi.popupOpen = false;
-    g_optUi.popupSlotVisible = false;
+    g_optUi.popupIsGrid = false;
     g_optUi.popupSlotPressed = false;
+}
+
+static void ResetOptUiState(bool commitUiScale) {
+    CloseOptPopup();
+    g_optUi.popupSlotVisible = false;
     g_optUi.popupNeedsInitialSync = false;
     g_optUi.dragActive = false;
     g_optUi.suppressNextClickAction = false;
@@ -3168,17 +3182,75 @@ static void ResetOptUiState(bool commitUiScale) {
     }
 }
 
+static const EdgeWString* GetHudPosWstr(uint8_t pos) {
+    switch (pos) {
+    case HUD_POS_TL: return &g_wstrTimerPosTL;
+    case HUD_POS_TC: return &g_wstrTimerPosTC;
+    case HUD_POS_TR: return &g_wstrTimerPosTR;
+    case HUD_POS_CL: return &g_wstrTimerPosCL;
+    case HUD_POS_CR: return &g_wstrTimerPosCR;
+    case HUD_POS_BL: return &g_wstrTimerPosBL;
+    case HUD_POS_BC: return &g_wstrTimerPosBC;
+    case HUD_POS_BR: return &g_wstrTimerPosBR;
+    default:         return &g_wstrTimerPosTL;
+    }
+}
+
+static bool IsHudPosGridPopup(OptItem item) {
+    return item == OPT_TIMER_POS || item == OPT_PRISM_COUNTER_POS ||
+           item == OPT_MINIMAP_POS || item == OPT_SPEEDOMETER_POS;
+}
+
+static constexpr int kHudGridCellToUiIdx[3][3] = {
+    {0,  1, 2}, // TL, TC, TR
+    {3, -1, 4}, // CL,  ., CR
+    {5,  6, 7}  // BL, BC, BR
+};
+static constexpr int kHudUiIdxToRow[HUD_POS_COUNT] = {0, 0, 0, 1, 1, 2, 2, 2};
+static constexpr int kHudUiIdxToCol[HUD_POS_COUNT] = {0, 1, 2, 0, 2, 0, 1, 2};
+
+static void StepHudPosGridPopup(int dCol, int dRow) {
+    if (g_optUi.popupChoiceCount != static_cast<int>(HUD_POS_COUNT)) return;
+    int cur = std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1);
+    int r = kHudUiIdxToRow[cur];
+    int c = kHudUiIdxToCol[cur];
+    if (dCol != 0) {
+        do {
+            c = (c + dCol + 3) % 3;
+        } while (kHudGridCellToUiIdx[r][c] < 0);
+    }
+    if (dRow != 0) {
+        do {
+            r = (r + dRow + 3) % 3;
+        } while (kHudGridCellToUiIdx[r][c] < 0);
+    }
+    g_optUi.popupHighlight = kHudGridCellToUiIdx[r][c];
+}
+
+static int HitTestHudPosGridPopup(int mx, int my) {
+    if (g_optUi.popupCellW <= 0 || g_optUi.popupCellH <= 0) return -1;
+    int rx = mx - (g_optUi.popupRectX + g_optUi.popupPadX);
+    int ry = my - (g_optUi.popupRectY + g_optUi.popupPadY);
+    if (rx < 0 || ry < 0) return -1;
+    int pitchX = g_optUi.popupCellW + g_optUi.popupCellGap;
+    int pitchY = g_optUi.popupCellH + g_optUi.popupCellGap;
+    int col = rx / pitchX;
+    int row = ry / pitchY;
+    if (col < 0 || col >= 3 || row < 0 || row >= 3) return -1;
+    if ((rx % pitchX) >= g_optUi.popupCellW) return -1;
+    if ((ry % pitchY) >= g_optUi.popupCellH) return -1;
+    return kHudGridCellToUiIdx[row][col];
+}
+
 static bool GetMinimapDisplayEnabled() {
     return (g_minimapEnableOverride != 0) ? (g_minimapEnable != 0) : (g_iniMinimapVisible != 0);
 }
 
 static uint8_t GetMinimapDisplayPos() {
     if (g_minimapPosOverride != 0) {
-        return (g_minimapPos <= 3u) ? g_minimapPos : 0u;
+        return (g_minimapPos < HUD_POS_COUNT) ? g_minimapPos : HUD_POS_TL;
     }
-    uint8_t cx = (g_iniMinimapAlignX == 2) ? 1u : 0u;
-    uint8_t cy = (g_iniMinimapAlignY == 2) ? 2u : 0u;
-    return static_cast<uint8_t>(cx | cy);
+    return AlignXYToHudPos(g_iniMinimapAlignX, g_iniMinimapAlignY);
 }
 
 static uint8_t* GetCustomThemeFieldPtr(OptItem item) {
@@ -3258,11 +3330,11 @@ static int GetPopupChoiceCount(OptItem item) {
     case OPT_THEME_SHRINKERS:         return 3;
     case OPT_EDGE_TIMER:              return 3;
     case OPT_TIMER:                   return 4;
-    case OPT_TIMER_POS:               return 4;
+    case OPT_TIMER_POS:               return static_cast<int>(HUD_POS_COUNT);
     case OPT_PRISM_COUNTER_TYPE:      return 3;
-    case OPT_PRISM_COUNTER_POS:       return 4;
-    case OPT_MINIMAP_POS:             return 4;
-    case OPT_SPEEDOMETER_POS:         return 4;
+    case OPT_PRISM_COUNTER_POS:       return static_cast<int>(HUD_POS_COUNT);
+    case OPT_MINIMAP_POS:             return static_cast<int>(HUD_POS_COUNT);
+    case OPT_SPEEDOMETER_POS:         return static_cast<int>(HUD_POS_COUNT);
     case OPT_RESET_NORMAL_SCORE:
     case OPT_RESET_TURBO_SCORE:       return 2;
     default:                          return 0;
@@ -3312,11 +3384,11 @@ static int GetPopupCurrentChoice(OptItem item) {
     case OPT_BLUR_MODE:          return (g_blurMode <= 2u) ? static_cast<int>(g_blurMode) : 2;
     case OPT_EDGE_TIMER:         return (g_edgeTimerMode <= 2u) ? static_cast<int>(g_edgeTimerMode) : 0;
     case OPT_TIMER:              return std::clamp<int>(g_timerMode, 0, 3);
-    case OPT_TIMER_POS:          return std::clamp<int>(g_timerPos, 0, 3);
+    case OPT_TIMER_POS:          return HudPosToUiIdx(g_timerPos);
     case OPT_PRISM_COUNTER_TYPE: return std::clamp<int>(g_prismCounterType, 0, 2);
-    case OPT_PRISM_COUNTER_POS:  return std::clamp<int>(g_prismCounterPos, 0, 3);
-    case OPT_MINIMAP_POS:        return std::clamp<int>(GetMinimapDisplayPos(), 0, 3);
-    case OPT_SPEEDOMETER_POS:    return std::clamp<int>(g_speedometerPos, 0, 3);
+    case OPT_PRISM_COUNTER_POS:  return HudPosToUiIdx(g_prismCounterPos);
+    case OPT_MINIMAP_POS:        return HudPosToUiIdx(GetMinimapDisplayPos());
+    case OPT_SPEEDOMETER_POS:    return HudPosToUiIdx(g_speedometerPos);
     case OPT_RESET_NORMAL_SCORE:
     case OPT_RESET_TURBO_SCORE:  return 0; // default highlight on "no"
     default:                     return 0;
@@ -3347,11 +3419,11 @@ static int GetPopupDefaultChoice(OptItem item) {
     case OPT_BLUR_MODE:          return 2; // both
     case OPT_EDGE_TIMER:         return 0; // 2D
     case OPT_TIMER:              return 3; // both
-    case OPT_TIMER_POS:          return 1; // TR
+    case OPT_TIMER_POS:          return HudPosToUiIdx(HUD_POS_TR); // TR
     case OPT_PRISM_COUNTER_TYPE: return 2; // full
-    case OPT_PRISM_COUNTER_POS:  return 1; // TR
-    case OPT_MINIMAP_POS:        return 0; // TL
-    case OPT_SPEEDOMETER_POS:    return 3; // BR
+    case OPT_PRISM_COUNTER_POS:  return HudPosToUiIdx(HUD_POS_TR); // TR
+    case OPT_MINIMAP_POS:        return HudPosToUiIdx(HUD_POS_TL); // TL
+    case OPT_SPEEDOMETER_POS:    return HudPosToUiIdx(HUD_POS_BR); // BR
     case OPT_RESET_NORMAL_SCORE:
     case OPT_RESET_TURBO_SCORE:  return 0; // no
     default:                     return 0;
@@ -3474,11 +3546,7 @@ static const EdgeWString* GetPopupChoiceWstr(OptItem item, int idx, EdgeWString*
     case OPT_PRISM_COUNTER_POS:
     case OPT_MINIMAP_POS:
     case OPT_SPEEDOMETER_POS:
-        idx = std::clamp(idx, 0, 3);
-        if (idx == 0) return &g_wstrTimerPosTL;
-        if (idx == 1) return &g_wstrTimerPosTR;
-        if (idx == 2) return &g_wstrTimerPosBL;
-        return &g_wstrTimerPosBR;
+        return GetHudPosWstr(HudPosUiIdxToPos(std::clamp(idx, 0, static_cast<int>(HUD_POS_COUNT) - 1)));
     case OPT_RESET_NORMAL_SCORE:
     case OPT_RESET_TURBO_SCORE:
         Game_GetLocalizedWString(tmp, (idx == 1) ? 0x1c : 0x1d); // yes / no
@@ -3501,6 +3569,11 @@ static void OpenPopupForRow(OptItem item, int row, bool inPause) {
     g_optUi.popupChoiceCount = cnt;
     g_optUi.popupHighlight = GetPopupCurrentChoice(item);
     g_optUi.popupItemH = 0;
+    g_optUi.popupIsGrid = IsHudPosGridPopup(item);
+    g_optUi.popupCellW = 0;
+    g_optUi.popupCellH = 0;
+    g_optUi.popupCellGap = 0;
+    g_optUi.popupPadX = 0;
     g_optUi.popupSlotVisible = kbd;
     g_optUi.popupSlotPressed = false;
     g_optUi.popupNeedsInitialSync = !kbd;
@@ -3512,7 +3585,7 @@ static void OpenPopupForRow(OptItem item, int row, bool inPause) {
 static void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
     int cnt = GetPopupChoiceCount(item);
     if (cnt <= 0) {
-        g_optUi.popupOpen = false;
+        CloseOptPopup();
         return;
     }
     idx = std::clamp(idx, 0, cnt - 1);
@@ -3634,7 +3707,7 @@ static void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
         SaveModSettings();
         break;
     case OPT_TIMER_POS:
-        g_timerPos = static_cast<uint8_t>(idx);
+        g_timerPos = HudPosUiIdxToPos(idx);
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
@@ -3644,12 +3717,12 @@ static void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
         SaveModSettings();
         break;
     case OPT_PRISM_COUNTER_POS:
-        g_prismCounterPos = static_cast<uint8_t>(idx);
+        g_prismCounterPos = HudPosUiIdxToPos(idx);
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
     case OPT_MINIMAP_POS:
-        g_minimapPos = static_cast<uint8_t>(idx);
+        g_minimapPos = HudPosUiIdxToPos(idx);
         g_minimapPosOverride = 1;
         g_lastIniMinimapAlignX = g_iniMinimapAlignX;
         g_lastIniMinimapAlignY = g_iniMinimapAlignY;
@@ -3658,14 +3731,14 @@ static void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
         SaveModSettings();
         break;
     case OPT_SPEEDOMETER_POS:
-        g_speedometerPos = static_cast<uint8_t>(idx);
+        g_speedometerPos = HudPosUiIdxToPos(idx);
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
     default:
         break;
     }
-    g_optUi.popupOpen = false;
+    CloseOptPopup();
 }
 
 static void StepPopupQuick(OptItem item, bool left, int sfxId) {
@@ -4272,10 +4345,7 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
     case OPT_TIMER_SIZE:
         return GetTimerSizeValWstr(g_timerSize);
     case OPT_TIMER_POS:
-        if (g_timerPos == 0) return &g_wstrTimerPosTL;
-        if (g_timerPos == 1) return &g_wstrTimerPosTR;
-        if (g_timerPos == 2) return &g_wstrTimerPosBL;
-        return &g_wstrTimerPosBR;
+        return GetHudPosWstr(g_timerPos);
     case OPT_PRISM_COUNTER_TYPE:
         if (g_prismCounterType == 0) {
             Game_GetLocalizedWString(tmp, 0xc);
@@ -4287,10 +4357,7 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
     case OPT_PRISM_COUNTER_SIZE:
         return GetTimerSizeValWstr(g_prismCounterSize);
     case OPT_PRISM_COUNTER_POS:
-        if (g_prismCounterPos == 0) return &g_wstrTimerPosTL;
-        if (g_prismCounterPos == 1) return &g_wstrTimerPosTR;
-        if (g_prismCounterPos == 2) return &g_wstrTimerPosBL;
-        return &g_wstrTimerPosBR;
+        return GetHudPosWstr(g_prismCounterPos);
     case OPT_TIMER_BG_OPACITY:
         FmtInt0to100Wstr(std::clamp(g_timerBgOpacity, 0, 100), tmp);
         return tmp;
@@ -4314,13 +4381,8 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
     case OPT_MINIMAP_BG_OPACITY:
         FmtInt0to100Wstr(std::clamp(g_minimapBgOpacity, 0, 100), tmp);
         return tmp;
-    case OPT_MINIMAP_POS: {
-        uint8_t pos = GetMinimapDisplayPos();
-        if (pos == 0) return &g_wstrTimerPosTL;
-        if (pos == 1) return &g_wstrTimerPosTR;
-        if (pos == 2) return &g_wstrTimerPosBL;
-        return &g_wstrTimerPosBR;
-    }
+    case OPT_MINIMAP_POS:
+        return GetHudPosWstr(GetMinimapDisplayPos());
     case OPT_SPEEDOMETER_ENABLE:
         Game_GetLocalizedWString(tmp, g_speedometerEnable ? 0xb : 0xc);
         *outFreeHeap = true;
@@ -4334,10 +4396,7 @@ static const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* 
         FmtInt0to100Wstr(std::clamp(g_speedometerShadowOpacity, 0, 100), tmp);
         return tmp;
     case OPT_SPEEDOMETER_POS:
-        if (g_speedometerPos == 0) return &g_wstrTimerPosTL;
-        if (g_speedometerPos == 1) return &g_wstrTimerPosTR;
-        if (g_speedometerPos == 2) return &g_wstrTimerPosBL;
-        return &g_wstrTimerPosBR;
+        return GetHudPosWstr(g_speedometerPos);
     default:
         return nullptr;
     }
@@ -4672,12 +4731,33 @@ static void DrawOptPopupOverlay(
         g_optUi.popupHighlight = GetPopupCurrentChoice(item);
     }
 
+    const bool isGrid = IsHudPosGridPopup(item) && (nChoices == static_cast<int>(HUD_POS_COUNT));
     const bool isConfirm = (GetOptCtrlKind(item) == CTRL_CONFIRM_POPUP);
-    int popupW = inPause ? (isConfirm ? 104 : 132)
-                         : (isConfirm ? 116 : 148);
-    int itemH = (nChoices >= 9) ? 20 : 22;
+    int popupW = 0;
+    int popupH = 0;
+    int itemH = 0;
+    int padX = 0;
     int padY = 4;
-    int popupH = 2 * padY + nChoices * itemH;
+    int cellW = 0;
+    int cellH = 0;
+    int cellGap = 0;
+
+    if (isGrid) {
+        cellW = inPause ? 42 : 46;
+        cellH = inPause ? 24 : 26;
+        cellGap = 4;
+        padX = inPause ? 5 : 6;
+        padY = inPause ? 5 : 6;
+        popupW = 2 * padX + 3 * cellW + 2 * cellGap;
+        popupH = 2 * padY + 3 * cellH + 2 * cellGap;
+        itemH = cellH;
+    } else {
+        popupW = inPause ? (isConfirm ? 104 : 132)
+                         : (isConfirm ? 116 : 148);
+        itemH = (nChoices >= 9) ? 20 : 22;
+        padY = 4;
+        popupH = 2 * padY + nChoices * itemH;
+    }
 
     uint8_t* sm = GetScreenMgr();
     int scrH = (sm != nullptr) ? *reinterpret_cast<int*>(sm + 0x28)
@@ -4692,12 +4772,17 @@ static void DrawOptPopupOverlay(
     }
     int drawX = rightBoundDraw - popupW;
 
-    g_optUi.popupRectX = drawX - scrollXForScreen;
-    g_optUi.popupRectY = popupY;
-    g_optUi.popupRectW = popupW;
-    g_optUi.popupRectH = popupH;
-    g_optUi.popupItemH = itemH;
-    g_optUi.popupPadY  = padY;
+    g_optUi.popupRectX   = drawX - scrollXForScreen;
+    g_optUi.popupRectY   = popupY;
+    g_optUi.popupRectW   = popupW;
+    g_optUi.popupRectH   = popupH;
+    g_optUi.popupItemH   = itemH;
+    g_optUi.popupPadY    = padY;
+    g_optUi.popupIsGrid  = isGrid;
+    g_optUi.popupCellW   = cellW;
+    g_optUi.popupCellH   = cellH;
+    g_optUi.popupCellGap = cellGap;
+    g_optUi.popupPadX    = padX;
 
     uint32_t brdCol = RgbToRgbaOpaque(0x3b3b3bu);
     uint32_t bgCol  = RgbToRgbaOpaque(0xffffffu);
@@ -4707,14 +4792,109 @@ static void DrawOptPopupOverlay(
     uint32_t hiCol  = RgbToRgbaOpaque(popHiRgb);
     Game_DrawQuad(drawX - 2, popupY - 2, popupW + 4, popupH + 4, &brdCol);
     Game_DrawQuad(drawX, popupY, popupW, popupH, &bgCol);
-    if (g_optUi.popupSlotVisible && g_optUi.popupHighlight >= 0 && g_optUi.popupHighlight < nChoices) {
-        Game_DrawQuad(drawX, popupY + padY + g_optUi.popupHighlight * itemH, popupW, itemH, &hiCol);
-    }
 
     uint32_t textCol = RgbToRgbaOpaque(0x3b3b3bu);
     uint32_t* pFontCol = reinterpret_cast<uint32_t*>(0x5f4268);
     uint32_t savedFontCol = *pFontCol;
     int defChoice = GetPopupDefaultChoice(item);
+
+    if (isGrid) {
+        int curChoice = GetPopupCurrentChoice(item);
+        uint32_t cellIdleBg   = RgbToRgbaOpaque(0xf2f2f2u);
+        uint32_t cellIdleBrd  = RgbToRgbaOpaque(0xd4d4d4u);
+        uint32_t cellCurBg    = RgbToRgbaOpaque(0xe0e0e0u);
+        uint32_t cellCurBrd   = RgbToRgbaOpaque(0x666666u);
+        uint32_t centerBrd    = RgbToRgbaOpaque(0xdcdcdcu);
+        uint32_t centerCube   = RgbToRgbaOpaque(0xb0b0b0u);
+
+        int hiCellX = 0;
+        int hiCellY = 0;
+        bool hasHiCell = false;
+
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                int cx = drawX + padX + c * (cellW + cellGap);
+                int cy = popupY + padY + r * (cellH + cellGap);
+                int uiIdx = kHudGridCellToUiIdx[r][c];
+                if (uiIdx < 0) {
+                    // Non-selectable center cell representing the viewport / player cube
+                    int bx = cx + 2;
+                    int by = cy + 2;
+                    int bw = cellW - 4;
+                    int bh = cellH - 4;
+                    Game_DrawQuad(bx, by, bw, 1, &centerBrd);
+                    Game_DrawQuad(bx, by + bh - 1, bw, 1, &centerBrd);
+                    Game_DrawQuad(bx, by + 1, 1, bh - 2, &centerBrd);
+                    Game_DrawQuad(bx + bw - 1, by + 1, 1, bh - 2, &centerBrd);
+                    Game_DrawQuad(cx + (cellW - 6) / 2, cy + (cellH - 6) / 2, 6, 6, &centerCube);
+                    continue;
+                }
+
+                bool isHi = g_optUi.popupSlotVisible && (uiIdx == g_optUi.popupHighlight);
+                bool isCur = (uiIdx == curChoice);
+                if (isHi) {
+                    Game_DrawQuad(cx, cy, cellW, cellH, &hiCol);
+                    hiCellX = cx;
+                    hiCellY = cy;
+                    hasHiCell = true;
+                } else {
+                    uint32_t fillCol = isCur ? cellCurBg : cellIdleBg;
+                    uint32_t rimCol  = isCur ? cellCurBrd : cellIdleBrd;
+                    Game_DrawQuad(cx, cy, cellW, cellH, &fillCol);
+                    Game_DrawQuad(cx, cy, cellW, 1, &rimCol);
+                    Game_DrawQuad(cx, cy + cellH - 1, cellW, 1, &rimCol);
+                    Game_DrawQuad(cx, cy + 1, 1, cellH - 2, &rimCol);
+                    Game_DrawQuad(cx + cellW - 1, cy + 1, 1, cellH - 2, &rimCol);
+                }
+
+                if (uiIdx == defChoice) {
+                    Game_DrawQuad(cx + 4, cy + 4, 4, 4, &textCol);
+                }
+
+                *pFontCol = textCol;
+                EdgeWString cTmp;
+                bool cFree = false;
+                const EdgeWString* cWs = GetPopupChoiceWstr(item, uiIdx, &cTmp, &cFree);
+                if (cWs != nullptr) {
+                    int textW = MeasureTextWidth(cWs, 0x2000, 0);
+                    int tx = (textW > 0) ? (cx + (cellW - textW) / 2) : (cx + 8);
+                    int ty = cy + (cellH - 18) / 2;
+                    DrawTextAutoFit(cWs, tx, ty, 0x2000, 0x2000, 0, 0, 0x14, cellW - 6);
+                }
+                if (cFree) cTmp.free_if_heap();
+            }
+        }
+        *pFontCol = savedFontCol;
+
+        if (hasHiCell) {
+            Game_DrawRainbowRectBorder(
+                GetCurrentMenuRenderFrame(),
+                hiCellX, hiCellY, cellW, cellH, 2, 255
+            );
+        }
+        return;
+    }
+
+    if (!isConfirm) {
+        int curChoice = GetPopupCurrentChoice(item);
+        bool curIsHi = g_optUi.popupSlotVisible && (curChoice == g_optUi.popupHighlight);
+        if (curChoice >= 0 && curChoice < nChoices && !curIsHi) {
+            uint32_t curBg  = RgbToRgbaOpaque(0xe0e0e0u);
+            uint32_t curBrd = RgbToRgbaOpaque(0x666666u);
+            int curX = drawX + 2;
+            int curW = popupW - 4;
+            int curY = popupY + padY + curChoice * itemH;
+            Game_DrawQuad(curX, curY, curW, itemH, &curBg);
+            Game_DrawQuad(curX, curY, curW, 1, &curBrd);
+            Game_DrawQuad(curX, curY + itemH - 1, curW, 1, &curBrd);
+            Game_DrawQuad(curX, curY + 1, 1, itemH - 2, &curBrd);
+            Game_DrawQuad(curX + curW - 1, curY + 1, 1, itemH - 2, &curBrd);
+        }
+    }
+
+    if (g_optUi.popupSlotVisible && g_optUi.popupHighlight >= 0 && g_optUi.popupHighlight < nChoices) {
+        Game_DrawQuad(drawX, popupY + padY + g_optUi.popupHighlight * itemH, popupW, itemH, &hiCol);
+    }
 
     for (int i = 0; i < nChoices; ++i) {
         int choiceTopY = popupY + padY + i * itemH;
@@ -4823,22 +5003,29 @@ static void UpdateOptControlsPerFrame(bool inPause, int cat, int selRow, int val
                 g_optUi.lastMouseY = my;
                 SetMenuInputKeyboardMode(false);
             }
-            bool insidePopup =
-                mx >= g_optUi.popupRectX && mx < g_optUi.popupRectX + g_optUi.popupRectW &&
-                my >= g_optUi.popupRectY + g_optUi.popupPadY &&
-                my < g_optUi.popupRectY + g_optUi.popupRectH - g_optUi.popupPadY;
+            bool insidePopup = false;
+            int hitIdx = -1;
+            if (g_optUi.popupIsGrid) {
+                hitIdx = HitTestHudPosGridPopup(mx, my);
+                insidePopup = (hitIdx >= 0);
+            } else {
+                insidePopup =
+                    mx >= g_optUi.popupRectX && mx < g_optUi.popupRectX + g_optUi.popupRectW &&
+                    my >= g_optUi.popupRectY + g_optUi.popupPadY &&
+                    my < g_optUi.popupRectY + g_optUi.popupRectH - g_optUi.popupPadY;
+                if (insidePopup) {
+                    hitIdx = (my - (g_optUi.popupRectY + g_optUi.popupPadY)) / g_optUi.popupItemH;
+                }
+            }
             if (moved || g_optUi.popupNeedsInitialSync) {
                 bool silent = g_optUi.popupNeedsInitialSync && !moved;
                 g_optUi.popupNeedsInitialSync = false;
-                if (insidePopup) {
-                    int idx = (my - (g_optUi.popupRectY + g_optUi.popupPadY)) / g_optUi.popupItemH;
-                    if (idx >= 0 && idx < g_optUi.popupChoiceCount) {
-                        bool changed = (!g_optUi.popupSlotVisible || idx != g_optUi.popupHighlight);
-                        g_optUi.popupHighlight = idx;
-                        g_optUi.popupSlotVisible = true;
-                        if (changed && !silent) {
-                            Game_PlaySfx(sm, 2);
-                        }
+                if (insidePopup && hitIdx >= 0 && hitIdx < g_optUi.popupChoiceCount) {
+                    bool changed = (!g_optUi.popupSlotVisible || hitIdx != g_optUi.popupHighlight);
+                    g_optUi.popupHighlight = hitIdx;
+                    g_optUi.popupSlotVisible = true;
+                    if (changed && !silent) {
+                        Game_PlaySfx(sm, 2);
                     }
                 } else if (!IsMenuInputKeyboardMode()) {
                     g_optUi.popupSlotVisible = false;
@@ -4886,8 +5073,18 @@ static int HandleOptMouseHitTest(
         if (g_optUi.popupItemH > 0 &&
             px >= g_optUi.popupRectX && px < g_optUi.popupRectX + g_optUi.popupRectW &&
             py >= g_optUi.popupRectY && py < g_optUi.popupRectY + g_optUi.popupRectH) {
-            int relY = py - (g_optUi.popupRectY + g_optUi.popupPadY);
-            int idx = std::clamp(relY / g_optUi.popupItemH, 0, g_optUi.popupChoiceCount - 1);
+            int idx = -1;
+            if (g_optUi.popupIsGrid) {
+                idx = HitTestHudPosGridPopup(px, py);
+                if (idx < 0) {
+                    // Clicked on center cell or gap inside grid popup: ignore without closing
+                    g_optUi.popupSlotPressed = false;
+                    return -1;
+                }
+            } else {
+                int relY = py - (g_optUi.popupRectY + g_optUi.popupPadY);
+                idx = std::clamp(relY / g_optUi.popupItemH, 0, g_optUi.popupChoiceCount - 1);
+            }
             bool changed = (!g_optUi.popupSlotVisible || idx != g_optUi.popupHighlight);
             g_optUi.popupHighlight = idx;
             g_optUi.popupSlotVisible = true;
@@ -4903,7 +5100,7 @@ static int HandleOptMouseHitTest(
             return g_optUi.popupRow;
         }
         if (isPress) {
-            g_optUi.popupOpen = false;
+            CloseOptPopup();
             g_optUi.suppressNextClickAction = true;
             Game_PlaySfx(sm, 0xb);
         }
@@ -5216,7 +5413,7 @@ static void __cdecl OptionsCancel_Impl(uint8_t* optionsMenu) {
     if (*reinterpret_cast<int*>(optionsMenu + 8) >= 0) return;
     Game_PlaySfx(GetScreenMgr(), 0xb);
     if (g_optUi.popupOpen && !g_optUi.popupInPause) {
-        g_optUi.popupOpen = false;
+        CloseOptPopup();
         return;
     }
     ResetOptUiState(true);
@@ -5338,6 +5535,8 @@ static void __cdecl OptionsUpdate_Impl(uint8_t* optionsMenu, float dt) {
                 Game_PlaySfx(sm, 2);
                 if (!g_optUi.popupSlotVisible) {
                     g_optUi.popupSlotVisible = true;
+                } else if (g_optUi.popupIsGrid) {
+                    StepHudPosGridPopup(0, -1);
                 } else if (g_optUi.popupChoiceCount > 0) {
                     g_optUi.popupHighlight = (g_optUi.popupHighlight + g_optUi.popupChoiceCount - 1) % g_optUi.popupChoiceCount;
                 }
@@ -5348,8 +5547,20 @@ static void __cdecl OptionsUpdate_Impl(uint8_t* optionsMenu, float dt) {
                 Game_PlaySfx(sm, 2);
                 if (!g_optUi.popupSlotVisible) {
                     g_optUi.popupSlotVisible = true;
+                } else if (g_optUi.popupIsGrid) {
+                    StepHudPosGridPopup(0, 1);
                 } else if (g_optUi.popupChoiceCount > 0) {
                     g_optUi.popupHighlight = (g_optUi.popupHighlight + 1) % g_optUi.popupChoiceCount;
+                }
+            } else if (g_optUi.popupIsGrid && (sm[0xb3] != 0 || sm[0xb6] != 0)) {
+                SetMenuInputKeyboardMode(true);
+                g_optUi.popupNeedsInitialSync = false;
+                g_optUi.popupSlotPressed = false;
+                Game_PlaySfx(sm, 2);
+                if (!g_optUi.popupSlotVisible) {
+                    g_optUi.popupSlotVisible = true;
+                } else {
+                    StepHudPosGridPopup((sm[0xb3] != 0) ? -1 : 1, 0);
                 }
             } else if (sm[0xc8] != 0) {
                 SetMenuInputKeyboardMode(true);
@@ -5683,7 +5894,7 @@ static void __declspec(naked) hk_pauseEnterP1() {
 static void __cdecl PauseP1Cancel_Impl(uint8_t* pauseMenu) {
     Game_PlaySfx(GetScreenMgr(), 0xb);
     if (g_optUi.popupOpen && g_optUi.popupInPause) {
-        g_optUi.popupOpen = false;
+        CloseOptPopup();
         return;
     }
     ResetOptUiState(true);
@@ -5740,6 +5951,10 @@ static void __cdecl PauseP1StepCursor_Impl(uint8_t* pauseMenu, int delta) {
         g_optUi.popupSlotPressed = false;
         if (!g_optUi.popupSlotVisible) {
             g_optUi.popupSlotVisible = true;
+            return;
+        }
+        if (g_optUi.popupIsGrid) {
+            StepHudPosGridPopup(0, (delta < 0) ? -1 : 1);
             return;
         }
         int cnt = g_optUi.popupChoiceCount;
@@ -5919,17 +6134,29 @@ static void __cdecl PauseP1Action_Impl(uint8_t* pauseMenu) {
     uint8_t* sm = GetScreenMgr();
     bool isLr = (sm != nullptr && (sm[0xb3] != 0 || sm[0xb6] != 0));
     if (g_optUi.popupOpen && g_optUi.popupInPause) {
-        if (!isLr) {
-            if (!g_optUi.popupSlotVisible && sm != nullptr && sm[0xc5] != 0) {
+        if (isLr) {
+            if (g_optUi.popupIsGrid) {
                 SetMenuInputKeyboardMode(true);
                 g_optUi.popupNeedsInitialSync = false;
                 g_optUi.popupSlotPressed = false;
-                g_optUi.popupSlotVisible = true;
                 Game_PlaySfx(sm, 2);
-                return;
+                if (!g_optUi.popupSlotVisible) {
+                    g_optUi.popupSlotVisible = true;
+                } else {
+                    StepHudPosGridPopup((sm[0xb3] != 0) ? -1 : 1, 0);
+                }
             }
-            ApplyPopupChoice(g_optUi.popupItem, g_optUi.popupHighlight, 0xc);
+            return;
         }
+        if (!g_optUi.popupSlotVisible && sm != nullptr && sm[0xc5] != 0) {
+            SetMenuInputKeyboardMode(true);
+            g_optUi.popupNeedsInitialSync = false;
+            g_optUi.popupSlotPressed = false;
+            g_optUi.popupSlotVisible = true;
+            Game_PlaySfx(sm, 2);
+            return;
+        }
+        ApplyPopupChoice(g_optUi.popupItem, g_optUi.popupHighlight, 0xc);
         return;
     }
     if (g_optUi.suppressNextClickAction && !isLr) {
@@ -8321,7 +8548,7 @@ bool GetHudTimerMenuPreview(
             if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_TIMER) {
                 *outMode = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 3));
             } else if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_TIMER_POS) {
-                *outPos  = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 3));
+                *outPos  = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
                 *outMode = (g_timerMode == 0) ? 3u : g_timerMode;
             } else if (activeItem == OPT_TIMER_SIZE || activeItem == OPT_TIMER_POS ||
                        activeItem == OPT_TIMER_BG_OPACITY || activeItem == OPT_TIMER_SHADOW_OPACITY) {
@@ -8387,7 +8614,7 @@ bool GetHudPrismCounterMenuPreview(
             if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_PRISM_COUNTER_TYPE) {
                 *outType = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 2));
             } else if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_PRISM_COUNTER_POS) {
-                *outPos  = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 3));
+                *outPos  = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
                 *outType = (g_prismCounterType == 0) ? 2u : g_prismCounterType;
             } else if (activeItem == OPT_PRISM_COUNTER_SIZE || activeItem == OPT_PRISM_COUNTER_POS ||
                        activeItem == OPT_PRISM_BG_OPACITY || activeItem == OPT_PRISM_SHADOW_OPACITY) {
@@ -8446,7 +8673,7 @@ bool __cdecl GetMinimapMenuPreview(
         const bool isPos = (activeItem == OPT_MINIMAP_POS);
         *outDockBesideMenu = !isPos;
         if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_MINIMAP_POS) {
-            *outPos = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 3));
+            *outPos = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
             return true;
         }
         if (activeItem == OPT_MINIMAP_ENABLE || activeItem == OPT_BACK) {
@@ -8504,7 +8731,7 @@ bool GetHudSpeedometerMenuPreview(
             const bool isPos = (activeItem == OPT_SPEEDOMETER_POS);
             *outDockBesideMenu = !isPos;
             if (g_optUi.popupOpen && g_optUi.popupInPause == inPause && g_optUi.popupItem == OPT_SPEEDOMETER_POS) {
-                *outPos = static_cast<uint8_t>(std::clamp(g_optUi.popupHighlight, 0, 3));
+                *outPos = HudPosUiIdxToPos(std::clamp(g_optUi.popupHighlight, 0, static_cast<int>(HUD_POS_COUNT) - 1));
                 *outEnable = 1u;
             } else if (activeItem == OPT_SPEEDOMETER_SIZE || activeItem == OPT_SPEEDOMETER_POS ||
                        activeItem == OPT_SPEEDOMETER_BG_OPACITY || activeItem == OPT_SPEEDOMETER_SHADOW_OPACITY) {
@@ -8553,8 +8780,7 @@ void __cdecl GetEffectiveMinimapMetrics(EffectiveMinimapMetrics* out) {
         : iniCH;
     out->posCorner = GetMinimapDisplayPos();
     if (g_minimapPosOverride != 0) {
-        out->alignX = (out->posCorner == 1u || out->posCorner == 3u) ? 2 : 0;
-        out->alignY = (out->posCorner == 2u || out->posCorner == 3u) ? 2 : 0;
+        HudPosToAlignXY(out->posCorner, &out->alignX, &out->alignY);
         out->offX = 0;
         out->offY = 0;
     } else {

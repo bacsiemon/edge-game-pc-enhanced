@@ -84,13 +84,82 @@ CustomThemeSettings ClampCustomThemeSettings(CustomThemeSettings s);
 CustomThemeSettings GetEffectiveTheme();
 void SyncEffectiveThemeGlobals();
 void __cdecl RenderThemedSkybox(const uint8_t* renderer, void (__cdecl* origRender)(const uint8_t*));
+// HUD anchor IDs (backward-compatible: 0..3 preserve existing corner IDs in edgemod_settings.ini)
+enum HudPos : uint8_t {
+    HUD_POS_TL    = 0,
+    HUD_POS_TR    = 1,
+    HUD_POS_BL    = 2,
+    HUD_POS_BR    = 3,
+    HUD_POS_TC    = 4,
+    HUD_POS_CL    = 5,
+    HUD_POS_CR    = 6,
+    HUD_POS_BC    = 7,
+    HUD_POS_COUNT = 8
+};
+
+// Spatial reading order (left-to-right, top-to-bottom around the 3x3 perimeter):
+// 0:TL, 1:TC, 2:TR, 3:CL, 4:CR, 5:BL, 6:BC, 7:BR
+constexpr uint8_t kHudPosUiOrder[HUD_POS_COUNT] = {
+    HUD_POS_TL, HUD_POS_TC, HUD_POS_TR,
+    HUD_POS_CL,             HUD_POS_CR,
+    HUD_POS_BL, HUD_POS_BC, HUD_POS_BR
+};
+
+inline uint8_t HudPosUiIdxToPos(int uiIdx) {
+    if (uiIdx < 0 || uiIdx >= static_cast<int>(HUD_POS_COUNT)) return HUD_POS_TL;
+    return kHudPosUiOrder[uiIdx];
+}
+
+inline int HudPosToUiIdx(uint8_t pos) {
+    for (int i = 0; i < static_cast<int>(HUD_POS_COUNT); ++i) {
+        if (kHudPosUiOrder[i] == pos) return i;
+    }
+    return 0;
+}
+
+inline void HudPosToAlignXY(uint8_t pos, int32_t* outAlignX, int32_t* outAlignY) {
+    int32_t ax = 0;
+    int32_t ay = 0;
+    switch (pos) {
+    case HUD_POS_TL: ax = 0; ay = 0; break;
+    case HUD_POS_TC: ax = 1; ay = 0; break;
+    case HUD_POS_TR: ax = 2; ay = 0; break;
+    case HUD_POS_CL: ax = 0; ay = 1; break;
+    case HUD_POS_CR: ax = 2; ay = 1; break;
+    case HUD_POS_BL: ax = 0; ay = 2; break;
+    case HUD_POS_BC: ax = 1; ay = 2; break;
+    case HUD_POS_BR: ax = 2; ay = 2; break;
+    default:         ax = 0; ay = 0; break;
+    }
+    if (outAlignX != nullptr) *outAlignX = ax;
+    if (outAlignY != nullptr) *outAlignY = ay;
+}
+
+inline uint8_t AlignXYToHudPos(int32_t alignX, int32_t alignY) {
+    int32_t ax = (alignX == 1) ? 1 : ((alignX == 2) ? 2 : 0);
+    int32_t ay = (alignY == 1) ? 1 : ((alignY == 2) ? 2 : 0);
+    if (ay == 0) {
+        if (ax == 0) return HUD_POS_TL;
+        if (ax == 1) return HUD_POS_TC;
+        return HUD_POS_TR;
+    }
+    if (ay == 1) {
+        if (ax == 0) return HUD_POS_CL;
+        if (ax == 2) return HUD_POS_CR;
+        return HUD_POS_TL;
+    }
+    if (ax == 0) return HUD_POS_BL;
+    if (ax == 1) return HUD_POS_BC;
+    return HUD_POS_BR;
+}
+
 extern uint8_t g_timerMode;   // 0=off, 1=level, 2=rank, 3=both
 extern float   g_timerSize;   // 0.25..2.0 (presets: 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2)
-extern uint8_t g_timerPos;    // 0=TL, 1=TR, 2=BL, 3=BR
+extern uint8_t g_timerPos;    // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC
 extern uint8_t g_edgeTimerMode; // 0=2D, 1=2D scaled, 2=3D
 extern uint8_t g_prismCounterType; // 0=off, 1=short, 2=full
 extern float   g_prismCounterSize; // 0.25..2.0 (presets matching g_timerSize)
-extern uint8_t g_prismCounterPos;  // 0=TL, 1=TR, 2=BL, 3=BR
+extern uint8_t g_prismCounterPos;  // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC
 extern int32_t g_timerBgOpacity;   // 0..100, step 10 (default 70)
 extern int32_t g_prismBgOpacity;   // 0..100, step 10 (default 70)
 extern int32_t g_timerShadowOpacity; // 0..100, step 10 (default 0)
@@ -99,7 +168,7 @@ extern uint8_t g_speedometerEnable;  // 0=off, 1=on (default 0)
 extern float   g_speedometerSize;    // 0.25..2.0 (presets matching g_timerSize, default 1.0)
 extern int32_t g_speedometerBgOpacity;     // 0..100, step 10 (default 70)
 extern int32_t g_speedometerShadowOpacity; // 0..100, step 10 (default 0)
-extern uint8_t g_speedometerPos;     // 0=TL, 1=TR, 2=BL, 3=BR (default 3)
+extern uint8_t g_speedometerPos;     // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC (default 3)
 
 extern uint8_t g_minimapEnable;         // 0=off, 1=on, default 1
 extern uint8_t g_minimapEnableOverride; // 0=use settings.ini visible, 1=set in options menu
@@ -110,7 +179,7 @@ extern uint8_t g_minimapWidthOverride;  // 0 = use settings.ini, 1 = set in opti
 extern uint8_t g_minimapHeightOverride; // 0 = use settings.ini, 1 = set in options menu
 extern uint8_t g_minimapRangeOverride;  // 0 = use settings.ini, 1 = set in options menu
 extern int32_t g_minimapBgOpacity;      // 0..100, step 10, default 70
-extern uint8_t g_minimapPos;            // 0=TL, 1=TR, 2=BL, 3=BR, default 0 (TL)
+extern uint8_t g_minimapPos;            // HudPos: 0=TL, 1=TR, 2=BL, 3=BR, 4=TC, 5=CL, 6=CR, 7=BC, default 0 (TL)
 extern uint8_t g_minimapPosOverride;    // 0=use settings.ini align, 1=set in options menu
 
 struct EffectiveMinimapMetrics {
@@ -123,7 +192,7 @@ struct EffectiveMinimapMetrics {
     int32_t alignY;    // 0=top, 1=center, 2=bottom
     int32_t offX;
     int32_t offY;
-    uint8_t posCorner; // 0=TL, 1=TR, 2=BL, 3=BR (resolved corner for UI/preview)
+    uint8_t posCorner; // HudPos (0..7) resolved anchor for UI/preview
 };
 
 // Shared smoothing state used across UI smooth modules & time format (mod_ui_smooth_part1/2.cpp)
@@ -240,6 +309,11 @@ void __cdecl SyncLiveWorldMinimapFields();
 bool __cdecl GetMinimapMenuPreview(uint32_t state, uint8_t* outPos, bool* outForceSample, bool* outDockBesideMenu);
 void __cdecl ResetMinimapCache();
 void __cdecl ResetSpeedometerState();
+int32_t __cdecl ComputeMinimapAlignedY(
+    uint8_t* ws, uint32_t expectedState,
+    int32_t alignX, int32_t alignY, int32_t offY,
+    int32_t boxH, int32_t virtH
+);
 void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t expectedState);
 void __cdecl RenderPauseHeaderTimer(int x, int y, int width);
 void OnColorThemeChanged();

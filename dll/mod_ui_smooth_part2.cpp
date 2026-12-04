@@ -1657,12 +1657,29 @@ static void FormatTicksWstr(double ticks, wchar_t* wbuf, size_t cap, EdgeWString
     out->cap = static_cast<uint32_t>(cap - 1);
 }
 
-struct HudCornerStack {
-    bool  hasAny[4]  = {};
-    float leftX[4]   = {};
-    float rightX[4]  = {};
-    float topY[4]    = {};
-    float bottomY[4] = {};
+enum HudWidgetSlot : int {
+    HUD_WIDGET_TIMER  = 0,
+    HUD_WIDGET_PRISM  = 1,
+    HUD_WIDGET_SPEEDO = 2,
+    HUD_WIDGET_COUNT  = 3
+};
+
+struct HudWidgetSpec {
+    bool    active         = false;
+    bool    dockBesideMenu = false;
+    uint8_t pos            = HUD_POS_TL;
+    float   w              = 0.0f;
+    float   h              = 0.0f;
+};
+
+struct HudWidgetRect {
+    bool  valid = false;
+    float x     = 0.0f;
+    float y     = 0.0f;
+};
+
+struct HudOverlayLayout {
+    HudWidgetRect rect[HUD_WIDGET_COUNT]{};
 };
 
 struct SpeedoSample {
@@ -1897,8 +1914,47 @@ struct MinimapHudBox {
     float h;
 };
 
+static int32_t ComputeMinimapAlignedYFromSpecs(
+    int32_t alignX, int32_t alignY, int32_t offY,
+    int32_t boxH, int32_t virtH, const HudWidgetSpec* specs
+) {
+    int32_t maxY = (std::max)(0, virtH - boxH);
+    if (alignY == 0) {
+        return std::clamp(offY, 0, maxY);
+    }
+    if (alignY == 2) {
+        return std::clamp(virtH - boxH + offY, 0, maxY);
+    }
+
+    if ((alignX == 0 || alignX == 2) && offY == 0 && specs != nullptr) {
+        uint8_t targetPos = (alignX == 2) ? HUD_POS_CR : HUD_POS_CL;
+        constexpr float kGap = 4.0f;
+        float overlaysH = 0.0f;
+        int cnt = 0;
+        for (int i = 0; i < HUD_WIDGET_COUNT; ++i) {
+            if (!specs[i].active || specs[i].dockBesideMenu) continue;
+            uint8_t anchor = (specs[i].pos < HUD_POS_COUNT) ? specs[i].pos : HUD_POS_TL;
+            if (anchor == targetPos) {
+                if (cnt > 0) overlaysH += kGap;
+                overlaysH += specs[i].h;
+                ++cnt;
+            }
+        }
+        if (cnt > 0) {
+            float combinedH = static_cast<float>(boxH) + kGap + overlaysH;
+            if (combinedH <= static_cast<float>(virtH)) {
+                int32_t targetY = static_cast<int32_t>(std::lround((static_cast<float>(virtH) - combinedH) * 0.5f));
+                return std::clamp(targetY, 0, maxY);
+            }
+        }
+    }
+
+    return std::clamp((virtH - boxH) / 2 + offY, 0, maxY);
+}
+
 static MinimapHudBox ComputeMinimapHudBox(
-    uint8_t* sm, uint8_t* ws, int32_t virtW, int32_t virtH, uint32_t expectedState
+    uint8_t* sm, uint8_t* ws, int32_t virtW, int32_t virtH, uint32_t expectedState,
+    const HudWidgetSpec* specs
 ) {
     MinimapHudBox box{false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     if (sm == nullptr) return box;
@@ -1927,8 +1983,11 @@ static MinimapHudBox ComputeMinimapHudBox(
             }
         }
         bool useCorner = (g_minimapPosOverride != 0) || IsOptionsPopupOpen(expectedState == 0x12u);
-        int32_t alignX = useCorner ? ((previewPos == 1u || previewPos == 3u) ? 2 : 0) : eff.alignX;
-        int32_t alignY = useCorner ? ((previewPos == 2u || previewPos == 3u) ? 2 : 0) : eff.alignY;
+        int32_t alignX = eff.alignX;
+        int32_t alignY = eff.alignY;
+        if (useCorner) {
+            HudPosToAlignXY(previewPos, &alignX, &alignY);
+        }
         int32_t offX   = useCorner ? 0 : eff.offX;
         int32_t offY   = useCorner ? 0 : eff.offY;
 
@@ -1937,10 +1996,7 @@ static MinimapHudBox ComputeMinimapHudBox(
         else if (alignX == 2) mmX = virtW - mmW;
         mmX = std::clamp(mmX + offX, 0, (std::max)(0, virtW - mmW));
 
-        int32_t mmY = 0;
-        if (alignY == 1) mmY = (virtH - mmH) / 2;
-        else if (alignY == 2) mmY = virtH - mmH;
-        mmY = std::clamp(mmY + offY, 0, (std::max)(0, virtH - mmH));
+        int32_t mmY = ComputeMinimapAlignedYFromSpecs(alignX, alignY, offY, mmH, virtH, specs);
 
         box.active = true;
         box.vis = 1.0f;
@@ -1983,11 +2039,7 @@ static MinimapHudBox ComputeMinimapHudBox(
     mmX = std::clamp(mmX, 0, (std::max)(0, virtW - mmW));
 
     int32_t alignY = eff.alignY;
-    int32_t mmY = 0;
-    if (alignY == 1) mmY = (virtH - mmH) / 2;
-    else if (alignY == 2) mmY = virtH - mmH;
-    mmY += eff.offY;
-    mmY = std::clamp(mmY, 0, (std::max)(0, virtH - mmH));
+    int32_t mmY = ComputeMinimapAlignedYFromSpecs(alignX, alignY, eff.offY, mmH, virtH, specs);
 
     box.active = true;
     box.vis = vis;
@@ -1998,70 +2050,191 @@ static MinimapHudBox ComputeMinimapHudBox(
     return box;
 }
 
-static void AvoidMinimapOverlap(
-    const MinimapHudBox& mm, uint8_t pos, float w, float h,
-    int32_t virtW, int32_t virtH, float* ioX, float* ioY
-) {
-    if (!mm.active || mm.vis <= 0.0f || ioX == nullptr || ioY == nullptr) return;
-    constexpr float kGap = 4.0f;
-    constexpr float kMargin = 0.0f;
+static void ComputeMenuPreviewBesidePos(
+    uint32_t expectedState, float panelW, float panelH, int32_t virtW, int32_t virtH,
+    float* outX, float* outY
+);
 
-    float x = *ioX;
-    float y = *ioY;
-    bool overlap = (x < mm.x + mm.w + kGap) && (x + w > mm.x - kGap)
-                && (y < mm.y + mm.h + kGap) && (y + h > mm.y - kGap);
+static void AvoidMinimapOverlapForGroup(
+    const MinimapHudBox& mm, uint8_t pos,
+    int32_t virtW, int32_t virtH,
+    const HudWidgetSpec* specs, const int* grp, int cnt,
+    HudWidgetRect* rects
+) {
+    if (!mm.active || mm.vis <= 0.0f || cnt <= 0) return;
+    constexpr float kGap = 4.0f;
+
+    float grpMinX = rects[grp[0]].x;
+    float grpMinY = rects[grp[0]].y;
+    float grpMaxX = grpMinX + specs[grp[0]].w;
+    float grpMaxY = grpMinY + specs[grp[0]].h;
+    for (int k = 1; k < cnt; ++k) {
+        int i = grp[k];
+        grpMinX = (std::min)(grpMinX, rects[i].x);
+        grpMinY = (std::min)(grpMinY, rects[i].y);
+        grpMaxX = (std::max)(grpMaxX, rects[i].x + specs[i].w);
+        grpMaxY = (std::max)(grpMaxY, rects[i].y + specs[i].h);
+    }
+
+    bool overlap = (grpMinX < mm.x + mm.w + kGap) && (grpMaxX > mm.x - kGap)
+                && (grpMinY < mm.y + mm.h + kGap) && (grpMaxY > mm.y - kGap);
     if (!overlap) return;
 
-    float targetX = x;
-    float targetY = y;
-    float candY = (pos == 0 || pos == 1) ? (mm.y + mm.h + kGap) : (mm.y - kGap - h);
-    float candX = (pos == 0 || pos == 2) ? (mm.x + mm.w + kGap) : (mm.x - kGap - w);
+    float grpW = grpMaxX - grpMinX;
+    float grpH = grpMaxY - grpMinY;
+    float fVirtW = static_cast<float>(virtW);
+    float fVirtH = static_cast<float>(virtH);
 
-    if (candY >= kMargin && candY + h <= static_cast<float>(virtH) - kMargin) {
-        targetY = candY;
-    } else if (candX >= kMargin && candX + w <= static_cast<float>(virtW) - kMargin) {
-        targetX = candX;
+    int32_t alignX = 0;
+    int32_t alignY = 0;
+    HudPosToAlignXY(pos, &alignX, &alignY);
+
+    float belowY = mm.y + mm.h + kGap;
+    float aboveY = mm.y - kGap - grpH;
+    float rightX = mm.x + mm.w + kGap;
+    float leftX  = mm.x - kGap - grpW;
+
+    bool fitsBelow = (belowY >= 0.0f && belowY + grpH <= fVirtH);
+    bool fitsAbove = (aboveY >= 0.0f && aboveY + grpH <= fVirtH);
+    bool fitsRight = (rightX >= 0.0f && rightX + grpW <= fVirtW);
+    bool fitsLeft  = (leftX  >= 0.0f && leftX  + grpW <= fVirtW);
+
+    float dx = 0.0f;
+    float dy = 0.0f;
+    auto tryHorizontal = [&]() -> bool {
+        if (alignX == 0) {
+            if (fitsRight) { dx = rightX - grpMinX; return true; }
+        } else if (alignX == 2) {
+            if (fitsLeft) { dx = leftX - grpMinX; return true; }
+        } else {
+            if (fitsRight) { dx = rightX - grpMinX; return true; }
+            if (fitsLeft)  { dx = leftX  - grpMinX; return true; }
+        }
+        return false;
+    };
+
+    if (alignY == 0) {
+        if (fitsBelow) {
+            dy = belowY - grpMinY;
+        } else if (!tryHorizontal()) {
+            dy = std::clamp(belowY, 0.0f, (std::max)(0.0f, fVirtH - grpH)) - grpMinY;
+        }
+    } else if (alignY == 2) {
+        if (fitsAbove) {
+            dy = aboveY - grpMinY;
+        } else if (!tryHorizontal()) {
+            dy = std::clamp(aboveY, 0.0f, (std::max)(0.0f, fVirtH - grpH)) - grpMinY;
+        }
     } else {
-        targetY = std::clamp(candY, 0.0f, (std::max)(0.0f, static_cast<float>(virtH) - h));
+        float mmCenterY  = mm.y + mm.h * 0.5f;
+        float grpCenterY = (grpMinY + grpMaxY) * 0.5f;
+        if (mmCenterY > grpCenterY + 1.0f) {
+            if (fitsAbove) {
+                dy = aboveY - grpMinY;
+            } else if (fitsBelow) {
+                dy = belowY - grpMinY;
+            } else if (!tryHorizontal()) {
+                dy = std::clamp(aboveY, 0.0f, (std::max)(0.0f, fVirtH - grpH)) - grpMinY;
+            }
+        } else {
+            if (fitsBelow) {
+                dy = belowY - grpMinY;
+            } else if (fitsAbove) {
+                dy = aboveY - grpMinY;
+            } else if (!tryHorizontal()) {
+                dy = std::clamp(belowY, 0.0f, (std::max)(0.0f, fVirtH - grpH)) - grpMinY;
+            }
+        }
     }
 
     float ease = 1.0f - (1.0f - mm.vis) * (1.0f - mm.vis);
-    *ioX = x + (targetX - x) * ease;
-    *ioY = y + (targetY - y) * ease;
+    for (int k = 0; k < cnt; ++k) {
+        int i = grp[k];
+        rects[i].x += dx * ease;
+        rects[i].y += dy * ease;
+    }
 }
 
-static void PlaceCornerHudBox(
-    HudCornerStack* stack, const MinimapHudBox& mm, uint8_t pos,
-    float scaledW, float scaledH, int32_t virtW, int32_t virtH,
-    float* outX, float* outY
+static void LayoutHudWidgetSpecs(
+    uint8_t* sm, uint8_t* ws, uint32_t expectedState,
+    int32_t virtW, int32_t virtH,
+    const HudWidgetSpec* specs, HudOverlayLayout* out
 ) {
-    constexpr float kMargin = 0.0f;
-    uint8_t p = (pos <= 3u) ? pos : 0u;
-    float ox = (p == 1u || p == 3u) ? (static_cast<float>(virtW) - kMargin - scaledW) : kMargin;
-    float oy = (p == 2u || p == 3u) ? (static_cast<float>(virtH) - kMargin - scaledH) : kMargin;
-    if (stack != nullptr && stack->hasAny[p]) {
-        ox = (p == 1u || p == 3u) ? (stack->rightX[p] - scaledW) : stack->leftX[p];
-        oy = (p == 0u || p == 1u) ? (stack->bottomY[p] + 4.0f) : (stack->topY[p] - 4.0f - scaledH);
+    *out = HudOverlayLayout{};
+    constexpr float kGap = 4.0f;
+    float fVirtW = static_cast<float>(virtW);
+    float fVirtH = static_cast<float>(virtH);
+
+    for (int i = 0; i < HUD_WIDGET_COUNT; ++i) {
+        if (!specs[i].active) continue;
+        if (specs[i].dockBesideMenu) {
+            ComputeMenuPreviewBesidePos(
+                expectedState, specs[i].w, specs[i].h, virtW, virtH,
+                &out->rect[i].x, &out->rect[i].y
+            );
+            out->rect[i].valid = true;
+        }
     }
-    AvoidMinimapOverlap(mm, p, scaledW, scaledH, virtW, virtH, &ox, &oy);
-    float maxX = (std::max)(0.0f, static_cast<float>(virtW) - scaledW);
-    float maxY = (std::max)(0.0f, static_cast<float>(virtH) - scaledH);
-    ox = std::clamp(ox, 0.0f, maxX);
-    oy = std::clamp(oy, 0.0f, maxY);
-    *outX = ox;
-    *outY = oy;
-    if (stack != nullptr) {
-        if (!stack->hasAny[p]) {
-            stack->hasAny[p] = true;
-            stack->leftX[p] = ox;
-            stack->rightX[p] = ox + scaledW;
-            stack->topY[p] = oy;
-            stack->bottomY[p] = oy + scaledH;
-        } else {
-            stack->leftX[p] = (std::min)(stack->leftX[p], ox);
-            stack->rightX[p] = (std::max)(stack->rightX[p], ox + scaledW);
-            stack->topY[p] = (std::min)(stack->topY[p], oy);
-            stack->bottomY[p] = (std::max)(stack->bottomY[p], oy + scaledH);
+
+    MinimapHudBox mm = ComputeMinimapHudBox(sm, ws, virtW, virtH, expectedState, specs);
+
+    for (uint8_t p = 0; p < HUD_POS_COUNT; ++p) {
+        int grp[HUD_WIDGET_COUNT];
+        int cnt = 0;
+        float totalH = 0.0f;
+        for (int i = 0; i < HUD_WIDGET_COUNT; ++i) {
+            if (!specs[i].active || specs[i].dockBesideMenu) continue;
+            uint8_t anchor = (specs[i].pos < HUD_POS_COUNT) ? specs[i].pos : HUD_POS_TL;
+            if (anchor == p) {
+                if (cnt > 0) totalH += kGap;
+                totalH += specs[i].h;
+                grp[cnt++] = i;
+            }
+        }
+        if (cnt == 0) continue;
+
+        int32_t alignX = 0;
+        int32_t alignY = 0;
+        HudPosToAlignXY(p, &alignX, &alignY);
+
+        float curY = 0.0f;
+        if (alignY == 1) {
+            curY = std::clamp((fVirtH - totalH) * 0.5f, 0.0f, (std::max)(0.0f, fVirtH - totalH));
+        } else if (alignY == 2) {
+            curY = fVirtH;
+        }
+
+        for (int k = 0; k < cnt; ++k) {
+            int i = grp[k];
+            float w = specs[i].w;
+            float h = specs[i].h;
+            float ox = 0.0f;
+            if (alignX == 1) ox = (fVirtW - w) * 0.5f;
+            else if (alignX == 2) ox = fVirtW - w;
+
+            float oy = 0.0f;
+            if (alignY == 2) {
+                curY -= h;
+                oy = curY;
+                curY -= kGap;
+            } else {
+                oy = curY;
+                curY += h + kGap;
+            }
+
+            out->rect[i].x = ox;
+            out->rect[i].y = oy;
+            out->rect[i].valid = true;
+        }
+
+        AvoidMinimapOverlapForGroup(mm, p, virtW, virtH, specs, grp, cnt, out->rect);
+
+        for (int k = 0; k < cnt; ++k) {
+            int i = grp[k];
+            float maxX = (std::max)(0.0f, fVirtW - specs[i].w);
+            float maxY = (std::max)(0.0f, fVirtH - specs[i].h);
+            out->rect[i].x = std::clamp(out->rect[i].x, 0.0f, maxX);
+            out->rect[i].y = std::clamp(out->rect[i].y, 0.0f, maxY);
         }
     }
 }
@@ -2294,8 +2467,41 @@ static void DrawTimerRankBar(
     }
 }
 
+static void MeasureHudTimerOverlay(uint8_t* ws, uint32_t expectedState, HudWidgetSpec* out) {
+    *out = HudWidgetSpec{};
+    uint8_t mode = g_timerMode;
+    float size = g_timerSize;
+    uint8_t pos = g_timerPos;
+    bool forceSample = false;
+    bool dockBesideMenu = false;
+    bool hasMenuPreview = GetHudTimerMenuPreview(expectedState, &mode, &size, &pos, &forceSample, &dockBesideMenu);
+    if ((expectedState == 9u || expectedState == 0x12u) && !hasMenuPreview) return;
+    if (mode == 0) return;
+    if (!forceSample) {
+        uint8_t* level = GetLevel();
+        if (ws == nullptr || ws[0x2120] == 0 || level == nullptr) return;
+    }
+
+    constexpr int kPanelW = 200;
+    constexpr int kPadY   = 8;
+    constexpr int kRowH   = 18;
+    constexpr int kRowGap = 6;
+    constexpr int kBarH   = 6;
+    int curY = kPadY;
+    if (mode == 1 || mode == 3) curY += kRowH + kRowGap;
+    if (mode == 2 || mode == 3) curY += kRowH + kRowGap;
+    int panelH = curY + kBarH + kPadY;
+    float s = std::clamp(size, 0.25f, 2.0f);
+
+    out->active = true;
+    out->dockBesideMenu = dockBesideMenu;
+    out->pos = pos;
+    out->w = static_cast<float>(kPanelW) * s;
+    out->h = static_cast<float>(panelH) * s;
+}
+
 static void __cdecl RenderHudTimerOverlay(
-    uint8_t* renderer, uint8_t* ws, uint32_t expectedState, HudCornerStack* stack = nullptr
+    uint8_t* renderer, uint8_t* ws, uint32_t expectedState, const HudOverlayLayout* layout
 ) {
     uint8_t mode = g_timerMode;
     float size = g_timerSize;
@@ -2370,14 +2576,9 @@ static void __cdecl RenderHudTimerOverlay(
     float scaledW = static_cast<float>(kPanelW) * s;
     float scaledH = static_cast<float>(panelH) * s;
 
-    float ox = 0.0f;
-    float oy = 0.0f;
-    if (dockBesideMenu) {
-        ComputeMenuPreviewBesidePos(expectedState, scaledW, scaledH, virtW, virtH, &ox, &oy);
-    } else {
-        MinimapHudBox mm = ComputeMinimapHudBox(sm, ws, virtW, virtH, expectedState);
-        PlaceCornerHudBox(stack, mm, pos, scaledW, scaledH, virtW, virtH, &ox, &oy);
-    }
+    if (layout == nullptr || !layout->rect[HUD_WIDGET_TIMER].valid) return;
+    float ox = layout->rect[HUD_WIDGET_TIMER].x;
+    float oy = layout->rect[HUD_WIDGET_TIMER].y;
 
     bool drawLeft   = (ox > 0.5f);
     bool drawRight  = (ox + scaledW < static_cast<float>(virtW) - 0.5f);
@@ -2459,8 +2660,70 @@ static void __cdecl RenderHudTimerOverlay(
     stackMode = savedMode;
 }
 
+static void MeasureHudPrismCounterOverlay(uint8_t* ws, uint32_t expectedState, HudWidgetSpec* out) {
+    *out = HudWidgetSpec{};
+    uint8_t type = g_prismCounterType;
+    float size = g_prismCounterSize;
+    uint8_t pos = g_prismCounterPos;
+    bool forceSample = false;
+    bool dockBesideMenu = false;
+    bool hasMenuPreview = GetHudPrismCounterMenuPreview(expectedState, &type, &size, &pos, &forceSample, &dockBesideMenu);
+    if ((expectedState == 9u || expectedState == 0x12u) && !hasMenuPreview) return;
+    if (type == 0) return;
+
+    int32_t collected = 7;
+    int32_t total = 10;
+    if (!forceSample) {
+        uint8_t* level = GetLevel();
+        if (ws == nullptr || ws[0x2120] == 0 || level == nullptr) return;
+        total = *reinterpret_cast<const int16_t*>(level + 0x7c);
+        collected = *reinterpret_cast<const int32_t*>(ws + 0x11c);
+        if (total <= 0) {
+            if (expectedState == 0x12u && hasMenuPreview) {
+                collected = 7;
+                total = 10;
+            } else {
+                return;
+            }
+        }
+        if (collected < 0) collected = 0;
+    }
+
+    bool showGrid = (type == 2 && total <= 20);
+    constexpr int kPadX = 10;
+    constexpr int kPadY = 8;
+    constexpr int kDot = 10;
+    constexpr int kDotGap = 4;
+    constexpr int kRowH = 18;
+    constexpr int kIconGap = 8;
+
+    int panelW = 0;
+    int panelH = 0;
+    if (showGrid) {
+        int cols = (total <= 10) ? total : 10;
+        int rows = (total <= 10) ? 1 : 2;
+        panelW = 2 * kPadX + cols * kDot + (cols - 1) * kDotGap;
+        panelH = 2 * kPadY + rows * kDot + (rows - 1) * kDotGap;
+    } else {
+        wchar_t cntBuf[32];
+        EdgeWString cntWs;
+        FormatPrismRatioWstr(collected, total, cntBuf, 32, &cntWs);
+        int textW = MeasureTextWidth(&cntWs, 0x2000, 1);
+        if (textW <= 0) textW = static_cast<int>(cntWs.size) * 12;
+        panelW = 2 * kPadX + kDot + kIconGap + textW;
+        panelH = 2 * kPadY + kRowH;
+    }
+    float s = std::clamp(size, 0.25f, 2.0f);
+
+    out->active = true;
+    out->dockBesideMenu = dockBesideMenu;
+    out->pos = pos;
+    out->w = static_cast<float>(panelW) * s;
+    out->h = static_cast<float>(panelH) * s;
+}
+
 static void __cdecl RenderHudPrismCounterOverlay(
-    uint8_t* renderer, uint8_t* ws, uint32_t expectedState, HudCornerStack* stack
+    uint8_t* renderer, uint8_t* ws, uint32_t expectedState, const HudOverlayLayout* layout
 ) {
     uint8_t type = g_prismCounterType;
     float size = g_prismCounterSize;
@@ -2530,14 +2793,9 @@ static void __cdecl RenderHudPrismCounterOverlay(
     float s = std::clamp(size, 0.25f, 2.0f);
     float scaledW = static_cast<float>(panelW) * s;
     float scaledH = static_cast<float>(panelH) * s;
-    float ox = 0.0f;
-    float oy = 0.0f;
-    if (dockBesideMenu) {
-        ComputeMenuPreviewBesidePos(expectedState, scaledW, scaledH, virtW, virtH, &ox, &oy);
-    } else {
-        MinimapHudBox mm = ComputeMinimapHudBox(sm, ws, virtW, virtH, expectedState);
-        PlaceCornerHudBox(stack, mm, pos, scaledW, scaledH, virtW, virtH, &ox, &oy);
-    }
+    if (layout == nullptr || !layout->rect[HUD_WIDGET_PRISM].valid) return;
+    float ox = layout->rect[HUD_WIDGET_PRISM].x;
+    float oy = layout->rect[HUD_WIDGET_PRISM].y;
 
     bool drawLeft   = (ox > 0.5f);
     bool drawRight  = (ox + scaledW < static_cast<float>(virtW) - 0.5f);
@@ -2607,8 +2865,51 @@ static void __cdecl RenderHudPrismCounterOverlay(
     stackMode = savedMode;
 }
 
+static void MeasureHudSpeedometerOverlay(uint8_t* ws, uint32_t expectedState, HudWidgetSpec* out) {
+    *out = HudWidgetSpec{};
+    uint8_t enable = g_speedometerEnable;
+    float size = g_speedometerSize;
+    uint8_t pos = g_speedometerPos;
+    bool forceSample = false;
+    bool dockBesideMenu = false;
+    bool hasMenuPreview = GetHudSpeedometerMenuPreview(expectedState, &enable, &size, &pos, &forceSample, &dockBesideMenu);
+    if ((expectedState == 9u || expectedState == 0x12u) && !hasMenuPreview) return;
+    if (enable == 0) return;
+
+    uint8_t* cube = nullptr;
+    int32_t curActiveTicks = 0;
+    int32_t curRollsUsed = 22;
+    if (!forceSample) {
+        if (ws == nullptr || ws[0x2120] == 0) {
+            if (!(expectedState == 0x12u && hasMenuPreview)) return;
+        } else {
+            cube = *reinterpret_cast<uint8_t* const*>(ws + 0x34);
+            if (cube != nullptr) {
+                curActiveTicks = *reinterpret_cast<const int32_t*>(cube + 0x168);
+                curRollsUsed = *reinterpret_cast<const int32_t*>(cube + 0x160);
+            }
+        }
+    }
+    bool useSampleAnim = forceSample || (expectedState == 0x12u && dockBesideMenu && curActiveTicks <= 0 && curRollsUsed >= 22);
+    if (!useSampleAnim && cube == nullptr) return;
+
+    constexpr int kPanelW = 200;
+    constexpr int kPadY   = 8;
+    constexpr int kRowH   = 18;
+    constexpr int kRowGap = 6;
+    constexpr int kBarH   = 6;
+    constexpr int kPanelH = kPadY + kRowH + kRowGap + kBarH + kPadY;
+    float s = std::clamp(size, 0.25f, 2.0f);
+
+    out->active = true;
+    out->dockBesideMenu = dockBesideMenu;
+    out->pos = pos;
+    out->w = static_cast<float>(kPanelW) * s;
+    out->h = static_cast<float>(kPanelH) * s;
+}
+
 static void __cdecl RenderHudSpeedometerOverlay(
-    uint8_t* renderer, uint8_t* ws, uint32_t expectedState, HudCornerStack* stack
+    uint8_t* renderer, uint8_t* ws, uint32_t expectedState, const HudOverlayLayout* layout
 ) {
     uint8_t enable = g_speedometerEnable;
     float size = g_speedometerSize;
@@ -2697,14 +2998,9 @@ static void __cdecl RenderHudSpeedometerOverlay(
     float scaledW = static_cast<float>(kPanelW) * s;
     float scaledH = static_cast<float>(kPanelH) * s;
 
-    float ox = 0.0f;
-    float oy = 0.0f;
-    if (dockBesideMenu) {
-        ComputeMenuPreviewBesidePos(expectedState, scaledW, scaledH, virtW, virtH, &ox, &oy);
-    } else {
-        MinimapHudBox mm = ComputeMinimapHudBox(sm, ws, virtW, virtH, expectedState);
-        PlaceCornerHudBox(stack, mm, pos, scaledW, scaledH, virtW, virtH, &ox, &oy);
-    }
+    if (layout == nullptr || !layout->rect[HUD_WIDGET_SPEEDO].valid) return;
+    float ox = layout->rect[HUD_WIDGET_SPEEDO].x;
+    float oy = layout->rect[HUD_WIDGET_SPEEDO].y;
 
     bool drawLeft   = (ox > 0.5f);
     bool drawRight  = (ox + scaledW < static_cast<float>(virtW) - 0.5f);
@@ -2824,12 +3120,32 @@ static void __cdecl RenderHudSpeedometerOverlay(
     stackMode = savedMode;
 }
 
+static void MeasureAllHudWidgets(uint8_t* ws, uint32_t expectedState, HudWidgetSpec* outSpecs) {
+    MeasureHudTimerOverlay(ws, expectedState, &outSpecs[HUD_WIDGET_TIMER]);
+    MeasureHudPrismCounterOverlay(ws, expectedState, &outSpecs[HUD_WIDGET_PRISM]);
+    MeasureHudSpeedometerOverlay(ws, expectedState, &outSpecs[HUD_WIDGET_SPEEDO]);
+}
+
+static void ComputeHudOverlayLayoutForState(uint8_t* ws, uint32_t expectedState, HudOverlayLayout* out) {
+    *out = HudOverlayLayout{};
+    uint8_t* sm = GetScreenMgr();
+    if (sm == nullptr || *reinterpret_cast<const uint32_t*>(sm + 0x50) != expectedState) return;
+    int32_t virtW = *reinterpret_cast<const int32_t*>(sm + 0x24);
+    int32_t virtH = *reinterpret_cast<const int32_t*>(sm + 0x28);
+    if (virtW <= 0 || virtH <= 0) return;
+
+    HudWidgetSpec specs[HUD_WIDGET_COUNT]{};
+    MeasureAllHudWidgets(ws, expectedState, specs);
+    LayoutHudWidgetSpecs(sm, ws, expectedState, virtW, virtH, specs, out);
+}
+
 static void __cdecl RenderHudOverlaysWorld_Impl(uint8_t* renderer, uint8_t* ws) {
     UpdateSpeedometerTracker(renderer, ws);
-    HudCornerStack stack{};
-    RenderHudTimerOverlay(renderer, ws, 0x11u, &stack);
-    RenderHudPrismCounterOverlay(renderer, ws, 0x11u, &stack);
-    RenderHudSpeedometerOverlay(renderer, ws, 0x11u, &stack);
+    HudOverlayLayout layout{};
+    ComputeHudOverlayLayoutForState(ws, 0x11u, &layout);
+    RenderHudTimerOverlay(renderer, ws, 0x11u, &layout);
+    RenderHudPrismCounterOverlay(renderer, ws, 0x11u, &layout);
+    RenderHudSpeedometerOverlay(renderer, ws, 0x11u, &layout);
 }
 
 static void __declspec(naked) hk_worldEnd2DHudTimer() {
@@ -2850,15 +3166,17 @@ static void __declspec(naked) hk_worldEnd2DHudTimer() {
 static void __cdecl RenderHudTimerPause_Impl(uint8_t* renderer) {
     uint8_t* ws = GetWorldScreen();
     RenderMinimapMenuPreview(renderer, ws, 0x12u);
-    HudCornerStack stack12{};
-    RenderHudTimerOverlay(renderer, ws, 0x12u, &stack12);
-    RenderHudPrismCounterOverlay(renderer, ws, 0x12u, &stack12);
-    RenderHudSpeedometerOverlay(renderer, ws, 0x12u, &stack12);
+    HudOverlayLayout layout12{};
+    ComputeHudOverlayLayoutForState(ws, 0x12u, &layout12);
+    RenderHudTimerOverlay(renderer, ws, 0x12u, &layout12);
+    RenderHudPrismCounterOverlay(renderer, ws, 0x12u, &layout12);
+    RenderHudSpeedometerOverlay(renderer, ws, 0x12u, &layout12);
     RenderMinimapMenuPreview(renderer, ws, 9u);
-    HudCornerStack stack9{};
-    RenderHudTimerOverlay(renderer, ws, 9u, &stack9);
-    RenderHudPrismCounterOverlay(renderer, ws, 9u, &stack9);
-    RenderHudSpeedometerOverlay(renderer, ws, 9u, &stack9);
+    HudOverlayLayout layout9{};
+    ComputeHudOverlayLayoutForState(ws, 9u, &layout9);
+    RenderHudTimerOverlay(renderer, ws, 9u, &layout9);
+    RenderHudPrismCounterOverlay(renderer, ws, 9u, &layout9);
+    RenderHudSpeedometerOverlay(renderer, ws, 9u, &layout9);
 }
 
 static void __declspec(naked) hk_menuEnd2DHudTimer() {
@@ -2878,6 +3196,19 @@ static void __declspec(naked) hk_menuEnd2DHudTimer() {
 } // namespace
 
 namespace edgemod {
+
+int32_t __cdecl ComputeMinimapAlignedY(
+    uint8_t* ws, uint32_t expectedState,
+    int32_t alignX, int32_t alignY, int32_t offY,
+    int32_t boxH, int32_t virtH
+) {
+    if (alignY != 1 || (alignX != 0 && alignX != 2) || offY != 0) {
+        return ComputeMinimapAlignedYFromSpecs(alignX, alignY, offY, boxH, virtH, nullptr);
+    }
+    HudWidgetSpec specs[HUD_WIDGET_COUNT]{};
+    MeasureAllHudWidgets(ws, expectedState, specs);
+    return ComputeMinimapAlignedYFromSpecs(alignX, alignY, offY, boxH, virtH, specs);
+}
 
 void __cdecl ResetSpeedometerState() {
     g_speedTracker.ResetAll();

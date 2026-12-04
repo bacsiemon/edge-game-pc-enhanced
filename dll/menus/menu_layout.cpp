@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace edgemod {
 
@@ -561,6 +562,125 @@ static void __declspec(naked) hk_modeSelectRow0StrId() {
     }
 }
 
+static void __cdecl FontInitWithMiddleDot_Impl() {
+    // Run original Font::init glyph mapping (0x4a5bb0) first.
+    reinterpret_cast<void(__cdecl*)()>(0x4a5bb0)();
+
+    // Populate unused font.bin glyph slot 0x89 with a crisp 1x1 centered small dot (y=4,
+    // vertically centered on lowercase x-height 2..6 and the 13px footer bar) and map U+00B7.
+    constexpr int kDotGlyph = 0x89;
+    int16_t glyphCount = *reinterpret_cast<int16_t*>(0x5f91ec);
+    uint8_t*  numRects = *reinterpret_cast<uint8_t**>(0x5f91f0);
+    uint8_t*  advances = *reinterpret_cast<uint8_t**>(0x5f91f4);
+    uint8_t** rectX    = *reinterpret_cast<uint8_t***>(0x5f91f8);
+    uint8_t** rectY    = *reinterpret_cast<uint8_t***>(0x5f91fc);
+    uint8_t** rectW    = *reinterpret_cast<uint8_t***>(0x5f9200);
+    uint8_t** rectH    = *reinterpret_cast<uint8_t***>(0x5f9204);
+    if (glyphCount <= kDotGlyph || !numRects || !advances || !rectX || !rectY || !rectW || !rectH) {
+        return;
+    }
+
+    using EngineNewArrFn = void*(__cdecl*)(size_t);
+    using EngineDelArrFn = void(__cdecl*)(void*);
+    auto engineNewArr = reinterpret_cast<EngineNewArrFn>(0x4ba506);
+    auto engineDelArr = reinterpret_cast<EngineDelArrFn>(0x4baac2);
+
+    auto* xBuf = static_cast<uint8_t*>(engineNewArr(1));
+    auto* yBuf = static_cast<uint8_t*>(engineNewArr(1));
+    auto* wBuf = static_cast<uint8_t*>(engineNewArr(1));
+    auto* hBuf = static_cast<uint8_t*>(engineNewArr(1));
+    if (!xBuf || !yBuf || !wBuf || !hBuf) {
+        if (xBuf) engineDelArr(xBuf);
+        if (yBuf) engineDelArr(yBuf);
+        if (wBuf) engineDelArr(wBuf);
+        if (hBuf) engineDelArr(hBuf);
+        return;
+    }
+
+    xBuf[0] = 0;
+    yBuf[0] = 4;
+    wBuf[0] = 1;
+    hBuf[0] = 1;
+
+    if (rectX[kDotGlyph]) engineDelArr(rectX[kDotGlyph]);
+    if (rectY[kDotGlyph]) engineDelArr(rectY[kDotGlyph]);
+    if (rectW[kDotGlyph]) engineDelArr(rectW[kDotGlyph]);
+    if (rectH[kDotGlyph]) engineDelArr(rectH[kDotGlyph]);
+
+    rectX[kDotGlyph]    = xBuf;
+    rectY[kDotGlyph]    = yBuf;
+    rectW[kDotGlyph]    = wBuf;
+    rectH[kDotGlyph]    = hBuf;
+    numRects[kDotGlyph] = 1;
+    advances[kDotGlyph] = 1;
+
+    reinterpret_cast<void(__cdecl*)(uint32_t, int)>(0x4a5b90)(0x00b7u, kDotGlyph);
+}
+
+static EdgeWString* __fastcall LoadMenuFooterTicker_Impl(
+    void* locMgr, void* /*edx*/, EdgeWString* outWstr, const EdgeString* keyStr
+) {
+    using LocGetFn = EdgeWString*(__thiscall*)(void*, EdgeWString*, const EdgeString*);
+    EdgeWString* res = reinterpret_cast<LocGetFn>(0x4f1e00)(locMgr, outWstr, keyStr);
+    if (outWstr == nullptr) {
+        return res;
+    }
+
+    const wchar_t* origPtr = (outWstr->cap >= 8) ? outWstr->ptr : outWstr->buf;
+    std::wstring orig;
+    if (origPtr != nullptr && outWstr->size > 0) {
+        orig.assign(origPtr, outWstr->size);
+        while (!orig.empty() && orig.back() == L'\0') {
+            orig.pop_back();
+        }
+    }
+
+    // Separate each text group (leading mod credit + original ticker groups separated by 2+ spaces)
+    // with a centered small dot (U+00B7, registered in FontInitWithMiddleDot_Impl).
+    static constexpr const wchar_t* kLead = L"EDGE enhanced by bacsiemon";
+    static constexpr const wchar_t* kSep  = L"  \u00b7  ";
+
+    std::wstring combined = kLead;
+    size_t i = 0;
+    while (i < orig.size()) {
+        while (i < orig.size() && orig[i] == L' ') {
+            ++i;
+        }
+        if (i >= orig.size()) {
+            break;
+        }
+        size_t start = i;
+        while (i < orig.size()) {
+            if (orig[i] == L' ' && (i + 1) < orig.size() && orig[i + 1] == L' ') {
+                break;
+            }
+            ++i;
+        }
+        size_t end = i;
+        while (end > start && orig[end - 1] == L' ') {
+            --end;
+        }
+        if (end > start) {
+            combined.append(kSep);
+            combined.append(orig, start, end - start);
+        }
+    }
+
+    using EngineNewFn = void*(__cdecl*)(size_t);
+    auto* heapBuf = static_cast<wchar_t*>(
+        reinterpret_cast<EngineNewFn>(0x4ba640)((combined.size() + 1) * sizeof(wchar_t))
+    );
+    if (heapBuf != nullptr) {
+        std::memcpy(heapBuf, combined.c_str(), (combined.size() + 1) * sizeof(wchar_t));
+        outWstr->free_if_heap();
+        outWstr->ptr  = heapBuf;
+        outWstr->size = static_cast<uint32_t>(combined.size());
+        outWstr->cap  = static_cast<uint32_t>(combined.size());
+    }
+
+    return res;
+}
+
 } // namespace
 
 void RegisterMenuLayout() {
@@ -948,5 +1068,14 @@ void RegisterMenuLayout() {
         for (const auto& s : sites) {
             RegRelCall(s.va, s.exp, 5, 5, s.fn);
         }
+    }
+
+    // 12. Main menu footer ticker: register centered small dot glyph (U+00B7) & lead with mod credit
+    {
+        static const uint8_t exFontInit[5] = {0xe8, 0x49, 0xf3, 0xff, 0xff};
+        RegRelCall(0x4a6862, exFontInit, 5, 5, reinterpret_cast<void*>(&FontInitWithMiddleDot_Impl));
+
+        static const uint8_t exTickerLoad[5] = {0xe8, 0x25, 0x3a, 0x05, 0x00};
+        RegRelCall(0x49e3d6, exTickerLoad, 5, 5, reinterpret_cast<void*>(&LoadMenuFooterTicker_Impl));
     }
 }

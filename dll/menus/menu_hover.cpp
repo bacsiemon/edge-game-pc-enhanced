@@ -810,8 +810,10 @@ static void __cdecl DrawButtonBorder_Impl(int frame, int x, int y, int w, int h,
     uint8_t col[4] = {0x7du, 0x7du, 0x7du, a};
     Game_DrawQuad(x, y, w, thickness, col);
     Game_DrawQuad(x, y + h - thickness, w, thickness, col);
-    Game_DrawQuad(x, y, thickness, h, col);
-    Game_DrawQuad(x + w - thickness, y, thickness, h, col);
+    if (h > 2 * thickness) {
+        Game_DrawQuad(x, y + thickness, thickness, h - 2 * thickness, col);
+        Game_DrawQuad(x + w - thickness, y + thickness, thickness, h - 2 * thickness, col);
+    }
 }
 
 static void __declspec(naked) hk_drawButtonAlpha() {
@@ -835,7 +837,7 @@ namespace edgemod {
 
 uint32_t __cdecl ApplyMenuSlotRainbowStyle(uint32_t rainbowRgb) {
     if (g_hover.renderForceWhite) {
-        return 0xffffffu;
+        return IsFrontEndOffWhiteMenuActive() ? 0xf4f4f4u : 0xffffffu;
     }
     if (g_hover.renderForceStrong || g_hover.slotPressed) {
         return rainbowRgb;

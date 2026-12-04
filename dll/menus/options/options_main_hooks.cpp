@@ -450,9 +450,9 @@ static void __cdecl RenderMainOptionsBody_Impl(uint8_t* ebpFrame, uint32_t barOu
     // Highlight bar
     uint32_t rawBarInnerRgb = barInnerRgb;
     uint32_t rawBarOuterRgb = barOuterRgb;
-    uint32_t effBarInnerRgb = (barInnerRgb == 0xffffffu || barInnerRgb == 0x808080u)
-        ? barInnerRgb
-        : ApplyMenuSlotRainbowStyle(barInnerRgb);
+    uint32_t effBarInnerRgb = (barInnerRgb == 0xffffffu)
+        ? 0xf4f4f4u
+        : ((barInnerRgb == 0x808080u) ? barInnerRgb : ApplyMenuSlotRainbowStyle(barInnerRgb));
     uint32_t effBarOuterRgb = (barOuterRgb == barInnerRgb)
         ? effBarInnerRgb
         : barOuterRgb;
@@ -558,7 +558,7 @@ static void __cdecl RenderMainOptionsBody_Impl(uint8_t* ebpFrame, uint32_t barOu
             }
         }
         if (scrollM.hasScrollbar && drawUnselected) {
-            int sbFade = std::clamp((255 - static_cast<int>(normRgb & 0xffu)) * 100 / (255 - 0x80), 0, 100);
+            int sbFade = std::clamp((0xf4 - static_cast<int>(normRgb & 0xffu)) * 100 / (0xf4 - 0x80), 0, 100);
             DrawOptScrollbar(scrollM, sbFade);
         }
         if (selRow == backIdx) {

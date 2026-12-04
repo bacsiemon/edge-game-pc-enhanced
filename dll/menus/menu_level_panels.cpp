@@ -64,7 +64,7 @@ static void __cdecl LsTileInnerQuad_Impl(
         isFocusedHover) {
         isHovered = true;
         int32_t frame = *reinterpret_cast<const int32_t*>(ebpFrame - 0x54);
-        hoverRainbowRgb = GetSmoothMenuRainbow(frame);
+        hoverRainbowRgb = GetSmoothSlowMenuRainbow(frame);
         if (drawRgba[0] == 0xffu && drawRgba[1] == 0xffu && drawRgba[2] == 0xffu) {
             uint32_t subtleRgb = Game_ColorLerp(0xffffffu, hoverRainbowRgb, 25);
             drawRgba[0] = static_cast<uint8_t>((subtleRgb >> 16) & 0xffu);
@@ -88,9 +88,10 @@ static void __cdecl LsTileInnerQuad_Impl(
     // [ebp-0x74] holds #BFBFBF already faded by LevelSelect::render's enter/exit fadePct (esi).
     uint32_t triRgb = *reinterpret_cast<const uint32_t*>(ebpFrame - 0x74);
 
-    // If this tile is in its post-selection rainbow trail fade ([ls+8] < 0 and innerRgba != white),
+    // If this tile is in its post-selection rainbow trail fade ([ls+4] >= 8 && [ls+8] < 0 and innerRgba != white),
     // blend triRgb toward flashColors[tileIdx] at the same ratio as innerRgba for a seamless transition.
-    if (*reinterpret_cast<int32_t*>(ls + 0x8) < 0 &&
+    if (*reinterpret_cast<int32_t*>(ls + 0x4) >= 8 &&
+        *reinterpret_cast<int32_t*>(ls + 0x8) < 0 &&
         (innerRgba[0] != 0xffu || innerRgba[1] != 0xffu || innerRgba[2] != 0xffu)) {
         const uint32_t* colors = *reinterpret_cast<const uint32_t* const*>(ls + 0x30);
         if (colors != nullptr) {
@@ -442,17 +443,6 @@ static void DrawSolidRectBorder(int x, int y, int w, int h, int thickness, uint3
     }
 }
 
-static void DrawRainbowBorderShade(int x, int y, int w, int h, int thickness, int alpha) {
-    if (w <= 0 || h <= 0 || thickness <= 0 || alpha <= 0) return;
-    int shadeAlpha = (alpha * 38 + 127) / 255; // ~15% black tint
-    if (shadeAlpha <= 0) return;
-    uint32_t shadeRgba = static_cast<uint32_t>(shadeAlpha) << 24;
-    uint8_t* renderer = GetRenderer();
-    if (renderer != nullptr) Game_SetBlend(renderer, 0);
-    DrawSolidRectBorder(x, y, w, h, thickness, shadeRgba);
-    if (renderer != nullptr) Game_SetBlend(renderer, 3);
-}
-
 // Level Select rank list: panel right of the menu border (next to the score card)
 // showing the time required for each rank, S+ .. C (LevelInfo::rankTimes @ +0x5c, 22 Hz ticks).
 struct RankTimeParts {
@@ -634,8 +624,7 @@ static void __cdecl RenderLevelSelectRankList_Impl(uint8_t* ls, uint8_t* ebpFram
 
     // Match the score card's rank-tiered 2px outer border.
     if (bestRank >= 5) {
-        Game_DrawRainbowRectBorder(frame, finalX, panelY, panelW, panelH, kBorder, alpha);
-        DrawRainbowBorderShade(finalX, panelY, panelW, panelH, kBorder, alpha);
+        DrawShadedRainbowRectBorder(frame, finalX, panelY, panelW, panelH, kBorder, alpha);
         if (renderer != nullptr) Game_SetBlend(renderer, 0);
     } else {
         uint32_t borderRgb = (bestRank == 4) ? DarkenRgb(rainbowRgb, 46) : 0x3b3b3bu;
@@ -655,8 +644,7 @@ static void __cdecl RenderLevelSelectRankList_Impl(uint8_t* ls, uint8_t* ebpFram
         const int rw = innerW - 6;
         const int rh = kRowH;
         if (bestRank >= 5) {
-            Game_DrawRainbowRectBorder(frame + 2, rx, ry, rw, rh, 1, alpha);
-            DrawRainbowBorderShade(rx, ry, rw, rh, 1, alpha);
+            DrawShadedRainbowRectBorder(frame + 2, rx, ry, rw, rh, 1, alpha);
             if (renderer != nullptr) Game_SetBlend(renderer, 0);
         } else {
             const uint32_t rowRankRgb = (rowIdx < 2) ? rainbowRgb : kRankRgb[rowIdx];
@@ -825,12 +813,14 @@ static int32_t GetLevelSelectBestRank(const uint8_t* ls) {
 }
 
 static uint32_t DarkenFadedRgb(uint32_t fadedRgb, const void* darkBorderRgba, int darken256) {
-    // Vanilla border rgba is ColorLerp(0xffffff, 0x3b3b3b, fadePct), so r = 255 - 196 * fade.
+    // Front-end border rgba is ColorLerp(0xf4f4f4, 0x3b3b3b, fadePct), so r = 244 - 185 * fade.
+    constexpr int kBg = 0xf4;
+    constexpr int kSpan = kBg - 0x3b;
     int rRef = (darkBorderRgba != nullptr) ? static_cast<int>(reinterpret_cast<const uint8_t*>(darkBorderRgba)[0]) : 0x3b;
-    int fade256 = std::clamp(((255 - rRef) * 256 + 98) / 196, 0, 256);
-    int wWhite = (255 * (256 - fade256)) >> 8;
-    auto darkenChan = [wWhite, darken256](int c) -> uint32_t {
-        int rawScaled = (std::max)(0, c - wWhite);
+    int fade256 = std::clamp(((kBg - rRef) * 256 + (kSpan / 2)) / kSpan, 0, 256);
+    int wBg = (kBg * (256 - fade256)) >> 8;
+    auto darkenChan = [wBg, darken256](int c) -> uint32_t {
+        int rawScaled = (std::max)(0, c - wBg);
         int out = c - ((rawScaled * darken256 + 128) >> 8);
         return static_cast<uint32_t>(std::clamp(out, 0, 255));
     };
@@ -868,10 +858,15 @@ static void __cdecl DrawCardOuterQuadByRank_Impl(
     int32_t bestRank, uint32_t cyclingRgb, int x, int y, int w, int h, const void* rgba
 ) {
     if (bestRank >= 5) {
-        // S+: preserve 2px pixel-rainbow outer border on the exact 88x97 card rect.
+        // S+: preserve 2px pixel-rainbow outer border on the exact 88x97 card rect and fade
+        // the interior smoothly between #f4f4f4 and #ffffff during menu enter/exit transitions.
         if (w > 4 && h > 4) {
-            uint32_t whiteRgba = 0xffffffffu;
-            Game_DrawQuad(x + 2, y + 2, w - 4, h - 4, &whiteRgba);
+            constexpr int kBg = 0xf4;
+            constexpr int kSpan = kBg - 0x3b;
+            int rRef = (rgba != nullptr) ? static_cast<int>(reinterpret_cast<const uint8_t*>(rgba)[0]) : 0x3b;
+            int fadePct = std::clamp(((kBg - rRef) * 100 + (kSpan / 2)) / kSpan, 0, 100);
+            uint32_t fillRgba = RgbToRgbaOpaque(Game_ColorLerp(0xf4f4f4u, 0xffffffu, fadePct));
+            Game_DrawQuad(x + 2, y + 2, w - 4, h - 4, &fillRgba);
         }
     } else if (bestRank == 4) {
         // S: solid 2px border & dividers using the smooth cycling S color darkened ~18%.
@@ -891,8 +886,7 @@ static void __cdecl DrawLsCardRainbowBorder_Impl(
     if (GetLevelSelectBestRank(ls) < 5) return;
     g_lsCardRbFrame = frame;
     g_lsCardRbAlpha = alpha;
-    Game_DrawRainbowRectBorder(frame, x + 2, y + 2, w - 4, h - 4, 2, alpha);
-    DrawRainbowBorderShade(x + 2, y + 2, w - 4, h - 4, 2, alpha);
+    DrawShadedRainbowRectBorder(frame, x + 2, y + 2, w - 4, h - 4, 2, alpha);
 }
 
 static void __declspec(naked) hk_lsCardRainbowBorder() {
@@ -969,8 +963,7 @@ static void __cdecl DrawScoresCardRainbowBorder_Impl(
     int qy = ry + 2;
     g_scCardRbFrame = frame;
     g_scCardRbAlpha = alpha;
-    Game_DrawRainbowRectBorder(frame, qx, qy, qw, rh - 4, 2, alpha);
-    DrawRainbowBorderShade(qx, qy, qw, rh - 4, 2, alpha);
+    DrawShadedRainbowRectBorder(frame, qx, qy, qw, rh - 4, 2, alpha);
 }
 
 static void __declspec(naked) hk_scoresCardRainbowBorder() {
@@ -1032,6 +1025,35 @@ static void __declspec(naked) hk_scoresCardHeader() {
         push DWORD PTR [ebp - 0x9c]
         call DrawScoresCardHeaderAndDividers_Impl
         add esp, 28
+        ret
+    }
+}
+
+static void __cdecl DrawScoresCardWhiteCell_Impl(
+    int32_t alpha, int x, int y, int w, int h, const void* rgba
+) {
+    if (rgba != nullptr) {
+        const auto* b = reinterpret_cast<const uint8_t*>(rgba);
+        if (b[0] >= 0xf8 && b[1] >= 0xf8 && b[2] >= 0xf8) {
+            int fadePct = std::clamp((alpha * 100 + 127) / 255, 0, 100);
+            uint32_t cellRgba = RgbToRgbaOpaque(Game_ColorLerp(0xf4f4f4u, 0xffffffu, fadePct));
+            Game_DrawQuad(x, y, w, h, &cellRgba);
+            return;
+        }
+    }
+    Game_DrawQuad(x, y, w, h, rgba);
+}
+
+static void __declspec(naked) hk_scoresCardWhiteCell() {
+    __asm {
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [esp + 20]
+        push DWORD PTR [ebp - 0x118]
+        call DrawScoresCardWhiteCell_Impl
+        add esp, 24
         ret
     }
 }
@@ -1144,6 +1166,11 @@ void RegisterMenuLevelPanels() {
             RegRelCall(0x4aff57, exScCardBg, 5, 5, reinterpret_cast<void*>(&hk_scoresCardOuterQuad));
             static const uint8_t exScCardHdr[5] = {0xe8, 0xaf, 0x86, 0xfd, 0xff};
             RegRelCall(0x4affbc, exScCardHdr, 5, 5, reinterpret_cast<void*>(&hk_scoresCardHeader));
+            // Fade ScoresMenu hardcoded #ffffff time/rank cells cleanly into #f4f4f4 during enter/exit.
+            static const uint8_t exScTimeCell[5] = {0xe8, 0x79, 0x85, 0xfd, 0xff};
+            RegRelCall(0x4b00f2, exScTimeCell, 5, 5, reinterpret_cast<void*>(&hk_scoresCardWhiteCell));
+            static const uint8_t exScRankCell[5] = {0xe8, 0x21, 0x85, 0xfd, 0xff};
+            RegRelCall(0x4b014a, exScRankCell, 5, 5, reinterpret_cast<void*>(&hk_scoresCardWhiteCell));
 
     }
 

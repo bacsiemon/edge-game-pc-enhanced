@@ -918,9 +918,9 @@ static void DrawCategoryCard(
         uint32_t bodyBase = 0xFFFFFFu;
         if (isSelected) {
             if (isExitConfirm) {
-                bodyBase = (selFillRgb == 0x808080u) ? 0x808080u : GetSmoothMenuRainbow(frame);
+                bodyBase = (selFillRgb == 0x808080u) ? 0x808080u : GetSmoothSlowMenuRainbow(frame);
             } else if (!IsMenuRenderForceWhite()) {
-                uint32_t rb = ApplyMenuSlotRainbowStyle(GetSmoothMenuRainbow(frame));
+                uint32_t rb = ApplyMenuSlotRainbowStyle(GetSmoothSlowMenuRainbow(frame));
                 if (rb != 0xFFFFFFu) {
                     bodyBase = rb;
                 }

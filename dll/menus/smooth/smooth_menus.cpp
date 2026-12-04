@@ -446,7 +446,7 @@ static void __declspec(naked) hk_drawBtnRainbow() {
         push eax
         push edx
         push DWORD PTR [ebp + 0x18]
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ecx, eax
         pop edx

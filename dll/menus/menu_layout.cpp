@@ -1,4 +1,5 @@
 #include "config/mod_state.h"
+#include "graphics/graphics_api.h"
 #include "menus/smooth/smooth_shared.h"
 #include <algorithm>
 #include <cmath>
@@ -243,6 +244,42 @@ int* __cdecl GetMenuBasePt_Impl(int* outPt) {
     return outPt;
 }
 
+bool __cdecl IsFrontEndOffWhiteMenuActive() {
+    const uint8_t* sub = GetRenderingMenuSubmenu();
+    if (sub == nullptr) return false;
+    uint32_t vtbl = *reinterpret_cast<const uint32_t*>(sub);
+    constexpr uint32_t kVtblCredits = 0x58b9d0u;
+    constexpr uint32_t kVtblDebrief = 0x58ce58u;
+    constexpr uint32_t kVtblPause   = 0x58cf44u;
+    if (vtbl == kVtblPause || vtbl == kVtblDebrief) return false;
+    if (vtbl == kVtblCredits && sub[0x18] == 0 && sub[0x48] != 0) return false;
+    return true;
+}
+
+void __cdecl DrawShadedRainbowRectBorder(int frame, int x, int y, int w, int h, int thickness, int alpha) {
+    if (w <= 0 || h <= 0 || thickness <= 0 || alpha <= 0) return;
+    Game_DrawRainbowRectBorder(frame, x, y, w, h, thickness, alpha);
+    int shadeAlpha = (alpha * 38 + 127) / 255; // ~15% black shade pass
+    if (shadeAlpha <= 0) return;
+    uint32_t shadeRgba = static_cast<uint32_t>(shadeAlpha) << 24;
+    uint8_t* renderer = GetRenderer();
+    int32_t savedSrc = 0, savedDst = 0;
+    if (renderer != nullptr) {
+        savedSrc = *reinterpret_cast<const int32_t*>(renderer + 0x18);
+        savedDst = *reinterpret_cast<const int32_t*>(renderer + 0x1c);
+        Game_SetBlend(renderer, 0);
+    }
+    if (w <= 2 * thickness || h <= 2 * thickness) {
+        Game_DrawQuad(x, y, w, h, &shadeRgba);
+    } else {
+        Game_DrawQuad(x, y, w, thickness, &shadeRgba);
+        Game_DrawQuad(x, y + h - thickness, w, thickness, &shadeRgba);
+        Game_DrawQuad(x, y + thickness, thickness, h - 2 * thickness, &shadeRgba);
+        Game_DrawQuad(x + w - thickness, y + thickness, thickness, h - 2 * thickness, &shadeRgba);
+    }
+    if (renderer != nullptr) Game_SetD3DBlend(renderer, savedSrc, savedDst);
+}
+
 void __stdcall DrawMenuStrip_Impl(int unusedArg) {
     (void)unusedArg;
     int basePt[2] = {0, 0};
@@ -255,23 +292,43 @@ void __stdcall DrawMenuStrip_Impl(int unusedArg) {
     // ConfirmExitGameMenu and post-game black CreditsMenu (sub[0x18]==0 && sub[0x48]!=0) draw their
     // own expanded backgrounds without any #3b3b3b sidebars.
     // All white front-end MenuScreen panels (including CreditsMenu completion screen sub[0x48]==0)
-    // replace the outer dark border with white up to the footer.
+    // replace the outer dark border with soft off-white #f4f4f4 up to the footer.
     const uint8_t* sub = GetRenderingMenuSubmenu();
     uint32_t vtbl = (sub != nullptr) ? *reinterpret_cast<const uint32_t*>(sub) : 0u;
     constexpr uint32_t kVtblCredits     = 0x58b9d0u;
     constexpr uint32_t kVtblConfirmExit = 0x58cc18u;
     constexpr uint32_t kVtblDebrief     = 0x58ce58u;
     constexpr uint32_t kVtblPause       = 0x58cf44u;
+    constexpr uint32_t kFrontEndPanelBg = 0xfff4f4f4u;
 
-    if (vtbl == kVtblConfirmExit || (vtbl == kVtblCredits && sub[0x18] == 0 && sub[0x48] != 0)) {
+    const bool isPostGameCredits      = (vtbl == kVtblCredits && sub[0x18] == 0);
+    const bool isPostGameBlackCredits = (isPostGameCredits && sub[0x48] != 0);
+    const bool keepDarkStrip = (sub == nullptr) || (vtbl == kVtblPause) || (vtbl == kVtblDebrief);
+
+    // Light ~10% dim veil over the 3D menu sky backdrop so the off-white menu panel,
+    // rainbow frame, and floating rank-times box stay crisp against the white lower sky.
+    // Skip during Graphics Live Preview (true-color showcase) and post-game space credits.
+    if (!keepDarkStrip && !isPostGameCredits && !IsGraphicsPreviewActive()) {
+        uint8_t* renderer = GetRenderer();
+        int virtW = (sm != nullptr) ? *reinterpret_cast<int*>(sm + 0x24) : 640;
+        if (renderer != nullptr && virtW > 0 && virtH > 0) {
+            int32_t savedSrc = *reinterpret_cast<const int32_t*>(renderer + 0x18);
+            int32_t savedDst = *reinterpret_cast<const int32_t*>(renderer + 0x1c);
+            uint32_t dimRgba = (26u << 24); // ~10% black tint
+            Game_SetBlend(renderer, 0);
+            Game_DrawQuad(0, 0, virtW, virtH, &dimRgba);
+            Game_SetD3DBlend(renderer, savedSrc, savedDst);
+        }
+    }
+
+    if (vtbl == kVtblConfirmExit || isPostGameBlackCredits) {
         return;
     }
-    bool keepDarkStrip = (sub == nullptr) || (vtbl == kVtblPause) || (vtbl == kVtblDebrief);
     if (keepDarkStrip) {
         uint32_t col = 0xff3b3b3bu;
         Game_DrawQuad(basePt[0] - 6, 0, menuW + 12, virtH, &col);
     } else {
-        uint32_t col = 0xffffffffu;
+        uint32_t col = kFrontEndPanelBg;
         Game_DrawQuad(basePt[0] - 6, 0, menuW + 12, virtH, &col);
     }
 }
@@ -299,7 +356,8 @@ void __cdecl DrawMenuRainbowBorder_Impl(int frame) {
     uint32_t ucnt = static_cast<uint32_t>(cnt);
 
     // Expand outer bounds to [bx - 6, bx + menuW + 6) x [0, virtH) at 2px thickness,
-    // enclosing the entire panel including the bottom credits footer.
+    // enclosing the entire panel including the bottom credits footer, with a ~15% black
+    // shade pass matching S+ score cards so pale rainbow pixels remain continuous.
     int32_t savedSrc = *reinterpret_cast<const int32_t*>(renderer + 0x18);
     int32_t savedDst = *reinterpret_cast<const int32_t*>(renderer + 0x1c);
     Game_SetBlend(renderer, 0);
@@ -307,6 +365,13 @@ void __cdecl DrawMenuRainbowBorder_Impl(int frame) {
     DrawSmoothRainbowSprite(hSprites, ucnt, u + 1u, menuW + 12, 2, bx - 6, virtH - 2, 255);
     DrawSmoothRainbowSprite(vSprites, ucnt, u + 2u, 2, virtH, bx - 6, 0, 255);
     DrawSmoothRainbowSprite(vSprites, ucnt, u + 3u, 2, virtH, bx + menuW + 4, 0, 255);
+    uint32_t shadeRgba = (38u << 24);
+    Game_DrawQuad(bx - 6, 0, menuW + 12, 2, &shadeRgba);
+    Game_DrawQuad(bx - 6, virtH - 2, menuW + 12, 2, &shadeRgba);
+    if (virtH > 4) {
+        Game_DrawQuad(bx - 6, 2, 2, virtH - 4, &shadeRgba);
+        Game_DrawQuad(bx + menuW + 4, 2, 2, virtH - 4, &shadeRgba);
+    }
     Game_SetD3DBlend(renderer, savedSrc, savedDst);
 }
 
@@ -351,28 +416,72 @@ static void __cdecl DrawExpandedMenuHeaderFill_Impl(int x, int y, int w, int h, 
     Game_DrawQuad(x - 8, y - 6, w + 16, h + 8, rgba);
 }
 
+static uint32_t __cdecl ColorLerp_Impl(uint32_t fromRgb, uint32_t toRgb, int32_t pct) {
+    if (pct == 100) return toRgb;
+    if (fromRgb == 0xffffffu && IsFrontEndOffWhiteMenuActive()) {
+        fromRgb = 0xf4f4f4u;
+    }
+    int r0 = static_cast<int>((fromRgb >> 16) & 0xffu);
+    int g0 = static_cast<int>((fromRgb >> 8)  & 0xffu);
+    int b0 = static_cast<int>(fromRgb & 0xffu);
+    int r1 = static_cast<int>((toRgb >> 16) & 0xffu);
+    int g1 = static_cast<int>((toRgb >> 8)  & 0xffu);
+    int b1 = static_cast<int>(toRgb & 0xffu);
+    int r = r0 + ((r1 - r0) * pct) / 100;
+    int g = g0 + ((g1 - g0) * pct) / 100;
+    int b = b0 + ((b1 - b0) * pct) / 100;
+    return (static_cast<uint32_t>(r & 0xff) << 16)
+         | (static_cast<uint32_t>(g & 0xff) << 8)
+         |  static_cast<uint32_t>(b & 0xff);
+}
+
+static void __cdecl DrawFrontEndPanelBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    if (rgba != nullptr) {
+        const auto* b = reinterpret_cast<const uint8_t*>(rgba);
+        if (b[0] >= 0xf8 && b[1] >= 0xf8 && b[2] >= 0xf8) {
+            uint32_t offWhite = 0x00f4f4f4u | (static_cast<uint32_t>(b[3]) << 24);
+            Game_DrawQuad(x, y, w, h, &offWhite);
+            return;
+        }
+    }
+    Game_DrawQuad(x, y, w, h, rgba);
+}
+
 static void __cdecl DrawConfirmExitBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
     (void)y;
-    Game_DrawQuad(x - 6, 0, w + 12, h + 4, rgba);
+    DrawFrontEndPanelBg_Impl(x - 6, 0, w + 12, h + 4, rgba);
 }
 
 static void __cdecl DrawConfirmExitRainbow_Impl(
     int frame, int x, int y, int w, int h, int thickness, int alpha
 ) {
     (void)y;
-    Game_DrawRainbowRectBorder(frame, x - 6, 0, w + 12, h + 4, thickness, alpha);
+    DrawShadedRainbowRectBorder(frame, x - 6, 0, w + 12, h + 4, thickness, alpha);
 }
 
 static void __cdecl DrawExpandedCreditsFadeBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
+    if (rgba != nullptr) {
+        const auto* b = reinterpret_cast<const uint8_t*>(rgba);
+        // Scale completion-screen fade origin from #ffffff to #f4f4f4 so transition to black has no bright pop.
+        uint8_t col[4] = {
+            static_cast<uint8_t>((static_cast<int>(b[0]) * 244 + 127) / 255),
+            static_cast<uint8_t>((static_cast<int>(b[1]) * 244 + 127) / 255),
+            static_cast<uint8_t>((static_cast<int>(b[2]) * 244 + 127) / 255),
+            b[3]
+        };
+        Game_DrawQuad(x - 6, y, w + 12, h, col);
+        return;
+    }
     Game_DrawQuad(x - 6, y, w + 12, h, rgba);
 }
 
 static void __cdecl DrawExpandedCreditsBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
     // Post-game black credits draw full-height (y == 0); expand to cover old 6px side strip cleanly.
+    // Main Menu -> Credits draws inside the front-end panel (y != 0) and uses soft off-white #f4f4f4.
     if (y == 0) {
         Game_DrawQuad(x - 6, 0, w + 12, h, rgba);
     } else {
-        Game_DrawQuad(x, y, w, h, rgba);
+        DrawFrontEndPanelBg_Impl(x, y, w, h, rgba);
     }
 }
 
@@ -390,8 +499,9 @@ static void __cdecl DrawLsInfoDivider_Impl(int x, int y, int w, int h, const uin
 static void __cdecl DrawScoresWellHairlines_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
     if (rgba == nullptr || h <= 0) return;
     const auto* b = reinterpret_cast<const uint8_t*>(rgba);
-    // Replace ScoresMenu's #a0a0a0 gray well with subtle ~#e0e0e0 top/bottom scroll viewport hairlines.
-    int mapped = std::clamp(255 - (255 - static_cast<int>(b[0])) / 3, 0, 255);
+    // Replace ScoresMenu's #a0a0a0 gray well with subtle top/bottom scroll viewport hairlines
+    // fading cleanly into the #f4f4f4 front-end panel.
+    int mapped = std::clamp(244 - (244 - static_cast<int>(b[0])) / 3, 0, 244);
     uint8_t col[4] = {
         static_cast<uint8_t>(mapped),
         static_cast<uint8_t>(mapped),
@@ -1055,7 +1165,26 @@ void RegisterMenuLayout() {
             for (const auto& s : fillSites) {
                 RegRelCall(s.va, s.exp, 5, 5, reinterpret_cast<void*>(&DrawExpandedMenuHeaderFill_Impl));
             }
-            // ConfirmExitGameMenu animated white panel & 2px rainbow border expanded to match outer bounds
+            // Soft off-white (#f4f4f4) front-end panel background so pure-white tiles/cards/buttons read as layered surfaces.
+            const CallSite panelBgSites[9] = {
+                {0x4a1dbcu, {0xe8, 0xaf, 0x68, 0xfe, 0xff}}, // CreditsMenu (completion screen)
+                {0x4af982u, {0xe8, 0xe9, 0x8c, 0xfd, 0xff}}, // ScoresMenu
+                {0x4b201fu, {0xe8, 0x4c, 0x66, 0xfd, 0xff}}, // ScoresSelectMenu
+                {0x4b28fcu, {0xe8, 0x6f, 0x5d, 0xfd, 0xff}}, // OptionsMenu
+                {0x4b40c8u, {0xe8, 0xa3, 0x45, 0xfd, 0xff}}, // InstructionsMenu
+                {0x4b59ceu, {0xe8, 0x9d, 0x2c, 0xfd, 0xff}}, // ConfirmResetMenu
+                {0x4b7ea0u, {0xe8, 0xcb, 0x07, 0xfd, 0xff}}, // LevelSelectMenu
+                {0x4b92b2u, {0xe8, 0xb9, 0xf3, 0xfc, 0xff}}, // ModeSelectMenu
+                {0x4b99f1u, {0xe8, 0x7a, 0xec, 0xfc, 0xff}}, // MainMenu
+            };
+            for (const auto& s : panelBgSites) {
+                RegRelCall(s.va, s.exp, 5, 5, reinterpret_cast<void*>(&DrawFrontEndPanelBg_Impl));
+            }
+            // Route front-end menu fade-to-white lerps to #f4f4f4 so buttons, headers, tiles, and score cards
+            // vanish cleanly into the off-white panel instead of flashing #ffffff during transitions.
+            static const uint8_t exColorLerp[7] = {0x55, 0x8b, 0xec, 0x53, 0x8b, 0x5d, 0x10};
+            RegRelJmp(0x488530u, exColorLerp, 7, 5, reinterpret_cast<void*>(&ColorLerp_Impl), 0x90);
+            // ConfirmExitGameMenu animated panel & 2px rainbow border expanded to match outer bounds
             static const uint8_t exCegBg[5] = {0xe8, 0x93, 0xf7, 0xfd, 0xff};
             RegRelCall(0x4a8ed8u, exCegBg, 5, 5, reinterpret_cast<void*>(&DrawConfirmExitBg_Impl));
             static const uint8_t exCegRb[5] = {0xe8, 0x68, 0xca, 0xfe, 0xff};

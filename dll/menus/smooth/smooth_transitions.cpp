@@ -537,7 +537,7 @@ static void __fastcall RenderMenuFooter_Impl(
     const int bgH = isConfirmExit ? 0xf : 0xd;
     const int scH = 0xd;
 
-    uint32_t bgRgba = 0xffffffffu; // white background matching front-end menu panel
+    uint32_t bgRgba = 0xfff4f4f4u; // soft off-white background matching front-end menu panel
     Game_DrawQuad(bgX, fy, bgW, bgH, &bgRgba);
 
     int32_t scissor[4] = {bx - 4, fy, menuW + 8, scH};
@@ -711,7 +711,7 @@ static void __declspec(naked) hk_loadingFlashColor() {
 static void __declspec(naked) hk_optRb_4b2a67() {
     __asm {
         push DWORD PTR [ebp - 0x6c]
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov edx, eax
         mov edi, OFFSET g_rbTmp
@@ -723,7 +723,7 @@ static void __declspec(naked) hk_optRb_4b2b5b() {
     __asm {
         mov ebx, eax
         push DWORD PTR [ebp - 0x6c]
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ecx, eax
         mov edx, 0x4b2b76
@@ -733,7 +733,7 @@ static void __declspec(naked) hk_optRb_4b2b5b() {
 static void __declspec(naked) hk_optRb_4b2bf2() {
     __asm {
         push DWORD PTR [ebp - 0x6c]
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov edx, eax
         mov ecx, 0x4b2c0b
@@ -743,7 +743,7 @@ static void __declspec(naked) hk_optRb_4b2bf2() {
 static void __declspec(naked) hk_optRb_4b2cb9() {
     __asm {
         push DWORD PTR [ebp - 0x6c]
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ecx, 0x4b2cd2
         jmp ecx
@@ -890,7 +890,7 @@ static void __declspec(naked) hk_rb_4b9238() {
 static void __declspec(naked) hk_rb_4b7bf2() {
     __asm {
         push DWORD PTR [ebp - 0x54]
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ebx, OFFSET g_rbTmp
         mov ecx, 0x4b7c12
@@ -900,7 +900,7 @@ static void __declspec(naked) hk_rb_4b7bf2() {
 static void __declspec(naked) hk_rb_4b7d4d() {
     __asm {
         push ecx
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov edx, eax
         mov ecx, 0x4b7d63
@@ -910,7 +910,7 @@ static void __declspec(naked) hk_rb_4b7d4d() {
 static void __declspec(naked) hk_rb_4b7e1b() {
     __asm {
         push DWORD PTR [ebp - 0x54]
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ecx, 0x4b7e34
         jmp ecx
@@ -943,7 +943,7 @@ static void __declspec(naked) hk_rb_4af6e1() {
 static void __declspec(naked) hk_rb_4b5813() {
     __asm {
         push edi
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ecx, eax
         mov ebx, OFFSET g_rbTmp
@@ -954,7 +954,7 @@ static void __declspec(naked) hk_rb_4b5813() {
 static void __declspec(naked) hk_rb_4b58d9() {
     __asm {
         push edi
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ecx, eax
         mov edx, 0x4b58ec
@@ -964,7 +964,7 @@ static void __declspec(naked) hk_rb_4b58d9() {
 static void __declspec(naked) hk_rb_4b5957() {
     __asm {
         push edi
-        call GetSmoothMenuRainbow
+        call GetSmoothSlowMenuRainbow
         add esp, 4
         mov ecx, eax
         mov edx, 0x4b596a

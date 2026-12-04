@@ -102,6 +102,8 @@ double GetMarqueeTimeSec();
 int* __cdecl GetMenuBasePt_Impl(int* outPt);
 void __stdcall DrawMenuStrip_Impl(int unusedArg);
 void __cdecl DrawMenuRainbowBorder_Impl(int frame);
+void __cdecl DrawShadedRainbowRectBorder(int frame, int x, int y, int w, int h, int thickness, int alpha);
+bool __cdecl IsFrontEndOffWhiteMenuActive();
 const uint8_t* __cdecl GetRenderingMenuSubmenu();
 bool __cdecl IsScoresShowingPrisms();
 void __cdecl TriggerScoresCardFlip(uint8_t* scoresMenu);
@@ -138,6 +140,7 @@ constexpr int kOptionsRowTextY(int row) {
 
 // Smooth UI rainbow/scroll/sprite helpers
 uint32_t __cdecl GetSmoothMenuRainbow(int frame);
+uint32_t __cdecl GetSmoothSlowMenuRainbow(int frame);
 int32_t  __cdecl GetSmoothLevelSelectScrollY(const uint8_t* ls);
 void     __cdecl DrawSmoothRainbowSprite(
     uint8_t** sprites, uint32_t ucnt, uint32_t idx, int w, int h, int x, int y, int alpha

@@ -182,8 +182,14 @@ uint32_t __cdecl GetSmoothMenuRainbow(int32_t frame) {
     return col;
 }
 
+uint32_t __cdecl GetSmoothSlowMenuRainbow(int32_t frame) {
+    uint32_t col = CalcSmoothRainbow(static_cast<float>(frame + 130) + g_uiAlpha, 2.5f);
+    g_rbTmp = col;
+    return col;
+}
+
 uint32_t __cdecl GetSmoothSlotRainbow(int32_t frame) {
-    uint32_t col = ApplyMenuSlotRainbowStyle(GetSmoothMenuRainbow(frame));
+    uint32_t col = ApplyMenuSlotRainbowStyle(GetSmoothSlowMenuRainbow(frame));
     g_rbTmp = col;
     return col;
 }

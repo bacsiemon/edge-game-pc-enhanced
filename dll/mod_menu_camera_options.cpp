@@ -6460,15 +6460,9 @@ static float ComputeDeff(float aspect) {
     return baseNum / denom;
 }
 
-static float MapFov(float inFov, bool is568) {
+static float MapMobileFov(float inFov, bool is568) {
     if (inFov == 22.0f) {
-        if (is568) {
-            return (g_camFov == -2.0f) ? 35.0f : 22.0f;
-        }
-        if (g_camFov == -2.0f || g_camFov == 0.0f) {
-            return 0.0f;
-        }
-        return std::clamp(g_camFov, 0.5f, 90.0f);
+        return is568 ? 35.0f : 0.0f;
     }
     if (inFov <= 0.0f) return 0.0f;
     return std::clamp(inFov, 0.5f, 90.0f);
@@ -6668,6 +6662,34 @@ static int __cdecl CamFovVertigo_Impl(uint8_t* ebpFrame, float fovIn, float aspe
 
     uint8_t* ws = GetWorldScreen();
     bool isWinProbe = (ws != nullptr && ws[0xb5] != 0 && ws[0xf0] == 0);
+
+    if (g_camFov >= 0.0f) {
+        // Numeric dolly zoom ignores level FOV/vertigo configurations (level header FOV,
+        // camera FOV triggers, level568 overrides, and win-outro FOV transitions).
+        if (g_camFov < 0.25f) {
+            *reinterpret_cast<float*>(ebpFrame - 0x4) = kOrthoSentinelDeg;
+            *reinterpret_cast<float*>(ebpFrame - 0xc) = kOrthoDistBoost;
+            if (!g_inRenderCamInterp && !isWinProbe) {
+                g_lastTickPreAspectFov = 0.0f;
+                g_lastTickK = kTan11;
+                g_hasLastCamState = true;
+            }
+            return 1;
+        }
+        float fovOut = std::clamp(g_camFov, 0.5f, 90.0f);
+        double tEff = std::tan(static_cast<double>(fovOut) * kPiOver360);
+        double curK = static_cast<double>(kTan11);
+        double vertMul = curK / tEff;
+        *reinterpret_cast<float*>(ebpFrame - 0x4) = fovOut;
+        *reinterpret_cast<float*>(ebpFrame - 0xc) = static_cast<float>(vertMul * static_cast<double>(ComputeDeff(aspect)));
+        if (!g_inRenderCamInterp && !isWinProbe) {
+            g_lastTickPreAspectFov = fovOut;
+            g_lastTickK = static_cast<float>(curK);
+            g_hasLastCamState = true;
+        }
+        return 1;
+    }
+
     uint8_t* seg = *reinterpret_cast<uint8_t**>(ebpFrame - 0xc);
     float sFov = *reinterpret_cast<float*>(seg + 0);
     float tFov = *reinterpret_cast<float*>(seg + 4);
@@ -6713,11 +6735,11 @@ static int __cdecl CamFovVertigo_Impl(uint8_t* ebpFrame, float fovIn, float aspe
     }
 
     bool is568 = (lvl != nullptr && *reinterpret_cast<int32_t*>(lvl + 0x78) == 568);
-    float mappedT = MapFov(tFov, is568);
+    float mappedT = MapMobileFov(tFov, is568);
     float preAspectFov = mappedT;
     float mappedS = mappedT;
     if (sFov != tFov) {
-        mappedS = useTransStart ? g_fovTransStartFov : MapFov(sFov, is568);
+        mappedS = useTransStart ? g_fovTransStartFov : MapMobileFov(sFov, is568);
         preAspectFov = mappedS + (mappedT - mappedS) * frac;
         if (preAspectFov < 0.0f) preAspectFov = 0.0f;
         if (preAspectFov > 90.0f) preAspectFov = 90.0f;

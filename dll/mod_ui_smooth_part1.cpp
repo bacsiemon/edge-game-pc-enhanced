@@ -542,7 +542,7 @@ static void __cdecl OnInterpolate_Impl(uint8_t* sm, float alpha) {
                 orthoMismatch = (prevOrtho != curOrtho);
             }
         }
-        if (fovChg || sm34Chg || orthoMismatch) {
+        if ((fovChg && g_camFov < 0.0f) || sm34Chg || orthoMismatch) {
             if (curIdx <= 1u) {
                 uint32_t prevIdx = curIdx ^ 1u;
                 const uint8_t* slotCur  = sm + (curIdx * 3u + 0xc3u) * 4u;

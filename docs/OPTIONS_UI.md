@@ -1,6 +1,6 @@
 # Options UI Controls & Layout
 
-Specification and mapping for every setting currently in `mod_menu_camera_options.cpp` (shared across Main Options and Pause Options).
+Specification and mapping for every setting implemented across `dll/menus/options/` (`options_catalog.cpp`, `options_popups.cpp`, `options_sliders.cpp`, `options_widgets.cpp`, `options_main_hooks.cpp`, `options_pause_hooks.cpp`) and persisted by `dll/config/settings_io.cpp` (shared across Main Options and Pause Options).
 
 ---
 

@@ -34,31 +34,6 @@ VCVARS_CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat",
 ]
 
-DLL_SOURCES = [
-    "xinput_proxy.cpp",
-    "mod_core_fixes.cpp",
-    "mod_music_playlist.cpp",
-    "mod_music_decoders.cpp",
-    "mod_ui_scale_rt.cpp",
-    "mod_menu_camera_options.cpp",
-    "mod_finish_effects.cpp",
-    "mod_color_theme.cpp",
-    "mod_ui_smooth_part1.cpp",
-    "mod_ui_smooth_part2.cpp",
-    "mod_minimap.cpp",
-    "mod_edge_timer.cpp",
-    "mod_menu_hover.cpp",
-    "mod_cube_distortion.cpp",
-    "mod_hint_ghost.cpp",
-    "mod_graphics_preview.cpp",
-    "mod_leaderboards.cpp",
-    "mod_turbo_mode.cpp",
-    "mod_display_mode.cpp",
-    "mod_motion_blur.cpp",
-    "mod_custom_categories.cpp",
-    "mod_category_buttons.cpp",
-]
-
 
 def is_edge_running() -> bool:
     ps = "powershell" if os.name == "nt" else "powershell.exe"
@@ -79,23 +54,35 @@ def find_vcvars() -> str:
     raise RuntimeError("Could not locate Visual Studio 2022 vcvarsall.bat (set VCVARSALL if installed elsewhere)")
 
 
-def compile_dll_and_verifier() -> None:
+def compile_dll_and_verifier(clean: bool = False) -> None:
+    if clean and BUILD_DIR.exists():
+        shutil.rmtree(BUILD_DIR)
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     vcvars = find_vcvars()
-    srcs = " ".join(f'"{DLL_DIR / s}"' for s in DLL_SOURCES)
-    def_file = f'"{DLL_DIR / "xinput1_3.def"}"'
+    vs_root = pathlib.Path(vcvars).parents[3]
+    vs_cmake_bin = vs_root / "Common7" / "IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "CMake" / "bin"
+    vs_ninja_bin = vs_root / "Common7" / "IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "Ninja"
+    extra_path_entries = [str(p) for p in (vs_cmake_bin, vs_ninja_bin) if p.is_dir()]
+    path_prefix = (";".join(extra_path_entries) + ";") if extra_path_entries else ""
+
+    need_configure = not (BUILD_DIR / "build.ninja").exists()
+    configure_cmd = (
+        f'cmake -S "{REPO_ROOT}" -B "{BUILD_DIR}" -G Ninja '
+        f'-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl.exe -DCMAKE_CXX_COMPILER=cl.exe || exit /b 1\r\n'
+        if need_configure
+        else ""
+    )
 
     bat_path = BUILD_DIR / "_build.bat"
     bat_content = (
         "@echo off\r\n"
         f'call "{vcvars}" x86 >nul || exit /b 1\r\n'
-        f'cl.exe /nologo /O2 /arch:SSE2 /EHsc /MT /std:c++17 /W3 '
-        f'/Fo"{BUILD_DIR}\\\\" /Fe"{DLL_OUT}" /LD {srcs} {def_file} user32.lib ole32.lib || exit /b 1\r\n'
-        f'cl.exe /nologo /O2 /EHsc /MT /std:c++17 /W3 '
-        f'/Fo"{BUILD_DIR}\\\\" /Fe"{VERIFIER_OUT}" "{DLL_DIR / "verify_dll.cpp"}" || exit /b 1\r\n'
+        f'set "PATH={path_prefix}%PATH%"\r\n'
+        f"{configure_cmd}"
+        f'cmake --build "{BUILD_DIR}" --target XINPUT1_3 verify_dll || exit /b 1\r\n'
     )
     bat_path.write_text(bat_content, encoding="utf-8")
-    print("Building XINPUT1_3.dll & verify_dll.exe (x86)...")
+    print("Building XINPUT1_3.dll & verify_dll.exe (x86 via CMake + Ninja)...")
     res = subprocess.run([str(bat_path)], cwd=str(BUILD_DIR), capture_output=True, text=True)
     if res.returncode != 0:
         print(res.stdout)
@@ -165,6 +152,7 @@ def main() -> int:
     mode.add_argument("--restore", action="store_true", help="Remove XINPUT1_3.dll (and restore clean edge.exe if modified)")
     mode.add_argument("--verify", action="store_true", help="Verify deployed edge.exe + XINPUT1_3.dll hashes")
     p.add_argument("--game-dir", default=str(default_game), help="Game directory containing unmodified edge.exe")
+    p.add_argument("--clean", action="store_true", help="Remove dll/build before configuring and building")
     args = p.parse_args()
 
     game_dir = pathlib.Path(args.game_dir)
@@ -213,7 +201,7 @@ def main() -> int:
         )
         return 1
 
-    compile_dll_and_verifier()
+    compile_dll_and_verifier(clean=args.clean)
     verify_against_exe(clean_exe)
     RELEASE_DLL.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(DLL_OUT, RELEASE_DLL)

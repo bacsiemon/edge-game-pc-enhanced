@@ -4,7 +4,7 @@ Fast workflow for adding or modifying features/fixes in this repository cleanly 
 
 ## Fast Workflow
 
-Active features and fixes live in the native 32-bit C++ proxy DLL (`dll/*.cpp`, built and verified with `py build_dll.py --stage`, `--apply`, and `--verify`), which applies runtime hooks in memory and avoids code-cave, `.rdata`, and `.bss` slot limits.
+Active features and fixes live in the native 32-bit C++ proxy DLL (`dll/<domain>/*.cpp`, built via `CMakeLists.txt` + Ninja and verified with `py build_dll.py --stage`, `--apply`, and `--verify`), which applies runtime hooks in memory and avoids code-cave, `.rdata`, and `.bss` slot limits.
 
 1. **Read known maps first**:
    - Check `docs/MEMORY_MAP.md` for PE section mappings, `.rdata`/`.data`/`.bss` addresses, and verified engine structs/signatures.
@@ -21,7 +21,7 @@ Active features and fixes live in the native 32-bit C++ proxy DLL (`dll/*.cpp`, 
    - User save JSON: `%LocalAppData%\Two Tribes\EDGE\local_savedata.ttsav`
    - Crash minidumps: `<EDGE_GAME_DIR>\edge_*_crash_*.mdmp` (parse `ExceptionStream` = 6 and `MemoryListStream` = 5 in Python `struct` to get exact `EIP`/`ESP`/`EBP` and stack words).
 4. **Write clean modular C++ hooks**:
-   - Add or update hook modules under `dll/*.cpp`, register patches with expected original bytes (`RegRelCall` / `RegRelJmp` / `RegBytes`) in `xinput_proxy.cpp` or module init, and wire new `.cpp` files into `DLL_SOURCES` in `build_dll.py`.
+   - Add or update hook modules under `dll/<domain>/*.cpp`, declare any new `Register*()` entry point in `dll/core/mod_registry.h` and call it from `dll/core/xinput_proxy.cpp`, register patches with expected original bytes (`RegRelCall` / `RegRelJmp` / `RegBytes` from `core/patch_registry.h`), and add new `.cpp` files to `EDGE_MOD_SOURCES` in `CMakeLists.txt`.
    - Always assert expected original bytes at hook sites so conflicts fail loudly in `verify_dll.exe` instead of corrupting machine code.
 5. **Stage, verify, and deploy**:
    - Build and verify offline first (never modify `edge.exe` on disk; never overwrite a running `edge.exe`):

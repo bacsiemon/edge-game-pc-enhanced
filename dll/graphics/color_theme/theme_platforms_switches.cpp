@@ -441,7 +441,10 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
                 SyncMovingPlatEdgeUVs(edgeModel, false);
             }
         }
+        int32_t origTick = *reinterpret_cast<int32_t*>(plat + 0x68);
+        *reinterpret_cast<int32_t*>(plat + 0x68) = origTick + static_cast<int32_t>(std::floor(GetPauseExtraTicks()));
         orig(plat);
+        *reinterpret_cast<int32_t*>(plat + 0x68) = origTick;
         return;
     }
 

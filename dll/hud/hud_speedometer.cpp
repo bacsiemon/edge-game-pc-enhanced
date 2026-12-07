@@ -96,6 +96,12 @@ static void FormatSpeedIntWstr(int32_t val, wchar_t* wbuf, size_t cap, EdgeWStri
 namespace edgemod {
 
 void UpdateSpeedometerTracker(uint8_t* renderer, uint8_t* ws) {
+    if (g_speedometerEnable == 0) {
+        if (g_speedTracker.hasPos || g_speedTracker.lastCube != nullptr) {
+            g_speedTracker.ResetAll();
+        }
+        return;
+    }
     uint8_t* sm = GetScreenMgr();
     if (sm == nullptr || *reinterpret_cast<const uint32_t*>(sm + 0x50) != 0x11u) {
         return;

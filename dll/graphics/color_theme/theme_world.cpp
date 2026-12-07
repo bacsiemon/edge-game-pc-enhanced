@@ -63,6 +63,53 @@ void ReleaseWallSubMeshBuffers() {
     s_appliedWallGrad = 0;
 }
 
+static bool ValidateWallSubMeshesInPlace(
+    uint8_t* nodePtr, const std::vector<CachedWallSubMesh>& cached, size_t& cursor
+) {
+    if (nodePtr == nullptr) return true;
+    uint8_t* node = *reinterpret_cast<uint8_t**>(nodePtr);
+    while (node != nullptr) {
+        using GetMeshFn = uint8_t*(__thiscall*)(void*);
+        uint8_t* meshObj = (*reinterpret_cast<GetMeshFn**>(node))[1](node);
+        if (meshObj != nullptr) {
+            uint8_t* sm = *reinterpret_cast<uint8_t**>(meshObj + 0x1d0);
+            uint8_t* smEnd = *reinterpret_cast<uint8_t**>(meshObj + 0x1d4);
+            while (sm != nullptr && sm < smEnd) {
+                uint8_t* mat = *reinterpret_cast<uint8_t**>(sm + 0x04);
+                if (mat != nullptr) {
+                    uint8_t** texBegin = *reinterpret_cast<uint8_t***>(mat + 0x0c);
+                    uint8_t** texEnd   = *reinterpret_cast<uint8_t***>(mat + 0x10);
+                    if (texBegin != nullptr && texBegin < texEnd && texBegin[0] != nullptr) {
+                        const uint8_t* tex = texBegin[0];
+                        uint32_t h1 = *reinterpret_cast<const uint32_t*>(tex + 0x08);
+                        uint32_t h0 = *reinterpret_cast<const uint32_t*>(tex + 0x04);
+                        if (h1 == kTexturesFolderHash && IsLevelWallHash(h0)) {
+                            auto* vb = *reinterpret_cast<IDirect3DVertexBuffer9**>(sm + 0xa0);
+                            uint32_t flags  = *reinterpret_cast<const uint32_t*>(sm + 0x80);
+                            uint32_t stride = *reinterpret_cast<const uint32_t*>(sm + 0x84);
+                            const uint8_t* p0 = *reinterpret_cast<const uint8_t* const*>(sm + 0x10);
+                            const uint8_t* p1 = *reinterpret_cast<const uint8_t* const*>(sm + 0x14);
+                            uint32_t numVerts = (p1 > p0) ? static_cast<uint32_t>((p1 - p0) / 12) : 0;
+                            uint32_t uvOff = 12u + ((flags & 1u) ? 12u : 0u) + ((flags & 2u) ? 4u : 0u);
+                            if (vb != nullptr && numVerts > 0 && (flags & 4u) != 0 && stride >= 20u && uvOff + 8u <= stride) {
+                                if (cursor >= cached.size()) return false;
+                                const CachedWallSubMesh& e = cached[cursor++];
+                                if (e.sm != sm || e.vb != vb || e.numVerts != numVerts) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+                sm += 0xa8;
+            }
+        }
+        if (!ValidateWallSubMeshesInPlace(node + 0xec, cached, cursor)) return false;
+        node = *reinterpret_cast<uint8_t**>(node + 0xf4);
+    }
+    return true;
+}
+
 static void CollectLevelWallSubMeshes(uint8_t* rootModel, uint8_t* nodePtr, std::vector<CachedWallSubMesh>& out) {
     if (nodePtr == nullptr) return;
     uint8_t* node = *reinterpret_cast<uint8_t**>(nodePtr);
@@ -444,11 +491,14 @@ static void UploadCleanWallBuffers(
     entry.cleanNumVerts = numVerts;
     entry.cleanPrimCount = static_cast<uint32_t>(indices.size() / 3u);
     entry.cleanPos.resize(static_cast<size_t>(numVerts) * 3u);
+    entry.origV.resize(numVerts);
     for (uint32_t vi = 0; vi < numVerts; ++vi) {
-        const float* p = reinterpret_cast<const float*>(verts.data() + vi * entry.stride);
+        const uint8_t* vptr = verts.data() + vi * entry.stride;
+        const float* p = reinterpret_cast<const float*>(vptr);
         entry.cleanPos[vi * 3u + 0u] = p[0];
         entry.cleanPos[vi * 3u + 1u] = p[1];
         entry.cleanPos[vi * 3u + 2u] = p[2];
+        entry.origV[vi] = *reinterpret_cast<const float*>(vptr + entry.uvOff + 4u);
     }
 }
 
@@ -629,10 +679,17 @@ struct ScopedWallCleanSwap {
         const void*             posBegin;
         const void*             posEnd;
     };
-    std::vector<Saved> swapped;
+    static std::vector<Saved>& Scratch() {
+        static std::vector<Saved> s_swapped;
+        return s_swapped;
+    }
 
     explicit ScopedWallCleanSwap(std::vector<CachedWallSubMesh>& meshes) {
-        swapped.reserve(meshes.size());
+        auto& swapped = Scratch();
+        swapped.clear();
+        if (swapped.capacity() < meshes.size()) {
+            swapped.reserve(meshes.size());
+        }
         for (auto& entry : meshes) {
             if (entry.sm == nullptr || entry.cleanVb == nullptr || entry.cleanIb == nullptr || entry.cleanPos.empty()) {
                 continue;
@@ -654,6 +711,7 @@ struct ScopedWallCleanSwap {
     }
 
     ~ScopedWallCleanSwap() {
+        auto& swapped = Scratch();
         for (const auto& sv : swapped) {
             *reinterpret_cast<IDirect3DVertexBuffer9**>(sv.sm + 0xa0) = sv.vb;
             *reinterpret_cast<IDirect3DIndexBuffer9**>(sv.sm + 0xa4)  = sv.ib;
@@ -661,6 +719,7 @@ struct ScopedWallCleanSwap {
             *reinterpret_cast<const void**>(sv.sm + 0x10)             = sv.posBegin;
             *reinterpret_cast<const void**>(sv.sm + 0x14)             = sv.posEnd;
         }
+        swapped.clear();
     }
 };
 
@@ -838,15 +897,17 @@ static void RenderPreviewTopPlanets(IDirect3DDevice9* dev) {
         { 180.6f,  -6.0f, -169.6f, 20.0f, 210.0f},
     };
 
-    std::vector<PreviewPlanetVert> verts;
-    verts.reserve(7 * 18);
-    for (const auto& p : kTopPlanets) {
-        AddPreviewPlanetBox(verts, p.cx, p.topY, p.cz, p.halfW, p.height);
+    static std::vector<PreviewPlanetVert> s_verts;
+    if (s_verts.empty()) {
+        s_verts.reserve(7 * 18);
+        for (const auto& p : kTopPlanets) {
+            AddPreviewPlanetBox(s_verts, p.cx, p.topY, p.cz, p.halfW, p.height);
+        }
     }
 
     ScopedPreviewPlanetD3DState guard(dev, tex);
     dev->DrawPrimitiveUP(
-        D3DPT_TRIANGLELIST, static_cast<UINT>(verts.size() / 3u), verts.data(), sizeof(PreviewPlanetVert)
+        D3DPT_TRIANGLELIST, static_cast<UINT>(s_verts.size() / 3u), s_verts.data(), sizeof(PreviewPlanetVert)
     );
 }
 
@@ -864,30 +925,24 @@ static void __fastcall Hook_StaticLevelRender(uint8_t* model, void*, int arg) {
     ReleaseCachedTexturesOnDeviceChange(dev);
 
     int heightTiles = GetLevelHeightTiles();
-    std::vector<CachedWallSubMesh> live;
-    CollectLevelWallSubMeshes(model, model, live);
-
-    bool cacheValid = (model == s_cachedLevelModel)
-                   && (heightTiles == s_cachedHeightTiles)
-                   && (live.size() == s_wallSubMeshes.size());
+    bool cacheValid = (model == s_cachedLevelModel) && (heightTiles == s_cachedHeightTiles);
     if (cacheValid) {
-        for (size_t i = 0; i < live.size(); ++i) {
-            if (live[i].sm != s_wallSubMeshes[i].sm
-                || live[i].vb != s_wallSubMeshes[i].vb
-                || live[i].numVerts != s_wallSubMeshes[i].numVerts) {
-                cacheValid = false;
-                break;
-            }
+        size_t cursor = 0;
+        if (!ValidateWallSubMeshesInPlace(model, s_wallSubMeshes, cursor) || cursor != s_wallSubMeshes.size()) {
+            cacheValid = false;
         }
     }
 
     if (!cacheValid) {
+        std::vector<CachedWallSubMesh> live;
+        CollectLevelWallSubMeshes(model, model, live);
         ReleaseWallSubMeshBuffers();
         s_wallSubMeshes = std::move(live);
         BuildCleanWallSubMeshes(dev, s_wallSubMeshes);
         for (auto& entry : s_wallSubMeshes) {
             IDirect3DVertexBuffer9* activeVb = entry.ActiveVb();
             uint32_t activeNumVerts = entry.ActiveNumVerts();
+            if (entry.origV.size() == activeNumVerts) continue;
             void* ptr = nullptr;
             if (activeVb != nullptr && SUCCEEDED(activeVb->Lock(0, 0, &ptr, D3DLOCK_READONLY)) && ptr != nullptr) {
                 entry.origV.resize(activeNumVerts);

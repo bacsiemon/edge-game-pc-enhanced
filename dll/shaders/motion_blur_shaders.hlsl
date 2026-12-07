@@ -84,16 +84,38 @@ float4 PS_Velocity(
 float4 PS_TileMax1D(float2 uv : TEXCOORD0) : COLOR0 {
     float2 bestVel = float2(0.0f, 0.0f);
     float  bestMag = -1.0f;
-    float2 baseUv  = uv + g_tileStep.zw;
+    float2 curUv   = uv + g_tileStep.zw;
     int    count   = (int)g_tileInfo.x;
+    int    groups4 = count / 4;
+    int    rem     = count - groups4 * 4;
+    float2 step1   = g_tileStep.xy;
+    float2 step2   = step1 * 2.0f;
+    float2 step3   = step1 * 3.0f;
+    float2 step4   = step1 * 4.0f;
+
     [loop]
-    for (int i = 0; i < count; ++i) {
-        float2 v = tex2Dlod(s0, float4(baseUv + g_tileStep.xy * (float)i, 0.0f, 0.0f)).xy;
+    for (int g = 0; g < groups4; ++g) {
+        float2 v0 = tex2Dlod(s0, float4(curUv,         0.0f, 0.0f)).xy;
+        float2 v1 = tex2Dlod(s0, float4(curUv + step1, 0.0f, 0.0f)).xy;
+        float2 v2 = tex2Dlod(s0, float4(curUv + step2, 0.0f, 0.0f)).xy;
+        float2 v3 = tex2Dlod(s0, float4(curUv + step3, 0.0f, 0.0f)).xy;
+        curUv += step4;
+
+        float m0 = dot(v0, v0);
+        float m1 = dot(v1, v1);
+        float m2 = dot(v2, v2);
+        float m3 = dot(v3, v3);
+        if (m0 > bestMag) { bestMag = m0; bestVel = v0; }
+        if (m1 > bestMag) { bestMag = m1; bestVel = v1; }
+        if (m2 > bestMag) { bestMag = m2; bestVel = v2; }
+        if (m3 > bestMag) { bestMag = m3; bestVel = v3; }
+    }
+    [loop]
+    for (int r = 0; r < rem; ++r) {
+        float2 v = tex2Dlod(s0, float4(curUv, 0.0f, 0.0f)).xy;
+        curUv += step1;
         float m = dot(v, v);
-        if (m > bestMag) {
-            bestMag = m;
-            bestVel = v;
-        }
+        if (m > bestMag) { bestMag = m; bestVel = v; }
     }
     return float4(bestVel.x, bestVel.y, 0.0f, 1.0f);
 }
@@ -132,7 +154,7 @@ float GatherTapWeight(
     float  cDepth,
     float2 cVel,
     float  cVelLenPx,
-    float  cVelLenUv,
+    float  invCVelLenUv,
     float4 sVD,
     float  invSoftZ,
     bool   fgOnly
@@ -157,23 +179,23 @@ float GatherTapWeight(
     float sAlign = (sVelLenPx > 0.5f) ? saturate(abs(dot(sVelPx, dir)) / sVelLenPx) : 0.0f;
     float sCone  = f * ConeWeight(distPx, sVelLenPx) * (sAlign * sAlign);
 
+    // When fgOnly is set (either dual-dir fgPass OR !useCenter where cVelLenPx < 0.5),
+    // both cCone and velAlign are identically zero, so only foreground sCone contributes.
     if (fgOnly) {
         return sCone;
     }
 
-    float  b      = 1.0f - f;
-    float2 cVelPx = cVel * g_gatherParams.zw;
-    float  cAlign = (cVelLenPx > 0.5f) ? saturate(abs(dot(cVelPx, dir)) / cVelLenPx) : 0.0f;
-    float  cCone  = b * ConeWeight(distPx, cVelLenPx) * (cAlign * cAlign);
-
-    float velAlign = (cVelLenPx > 0.5f && sVelLenPx > 0.5f)
-        ? saturate(dot(cVel, sVel) / (cVelLenUv * SafeLen2(sVel)))
+    // Here useCenter is true and dir == cVelDir, so cAlign == 1.0 and cVelLenPx >= 0.5.
+    float b        = 1.0f - f;
+    float cCone    = b * ConeWeight(distPx, cVelLenPx);
+    float velAlign = (sVelLenPx > 0.5f)
+        ? saturate(dot(cVel, sVel) * invCVelLenUv * rsqrt(sVelSq + 1e-12f))
         : 0.0f;
     float sameDepth = saturate(1.0f - abs(depthDiff) * (0.5f * invSoftZ));
 
     return sCone
          + cCone
-         + velAlign * sameDepth * (cAlign * sAlign) * CylinderWeight(distPx, sVelLenPx) * CylinderWeight(distPx, cVelLenPx) * 2.0f;
+         + velAlign * sameDepth * sAlign * CylinderWeight(distPx, sVelLenPx) * CylinderWeight(distPx, cVelLenPx) * 2.0f;
 }
 
 float4 PS_Gather(float2 uv : TEXCOORD0, float2 vpos : VPOS) : COLOR0 {
@@ -186,14 +208,14 @@ float4 PS_Gather(float2 uv : TEXCOORD0, float2 vpos : VPOS) : COLOR0 {
         return float4(cColor.rgb, 1.0f);
     }
 
-    float4 cVD       = tex2Dlod(s1, float4(uv, 0.0f, 0.0f));
-    bool   cValid    = (cVD.z > 1e-4f);
-    float  cDepth    = cValid ? cVD.z : 1000.0f;
-    float2 cVel      = cValid ? cVD.xy : float2(0.0f, 0.0f);
-    float2 cVelPx    = cVel * g_gatherParams.zw;
-    float  cVelLenPx = cValid ? SafeLen2(cVelPx) : 0.0f;
-    float  cVelLenUv = SafeLen2(cVel);
-    float  invSoftZ  = 1.0f / max(g_gatherCfg.x, 1e-4f);
+    float4 cVD          = tex2Dlod(s1, float4(uv, 0.0f, 0.0f));
+    bool   cValid       = (cVD.z > 1e-4f);
+    float  cDepth       = cValid ? cVD.z : 1000.0f;
+    float2 cVel         = cValid ? cVD.xy : float2(0.0f, 0.0f);
+    float2 cVelPx       = cVel * g_gatherParams.zw;
+    float  cVelLenPx    = cValid ? SafeLen2(cVelPx) : 0.0f;
+    float  invCVelLenUv = rsqrt(dot(cVel, cVel) + 1e-12f);
+    float  invSoftZ     = 1.0f / max(g_gatherCfg.x, 1e-4f);
 
     float2 vnDir      = vnPx / max(vnLenPx, 1e-4f);
     float2 cVelDir    = cVelPx / max(cVelLenPx, 1e-4f);
@@ -214,12 +236,13 @@ float4 PS_Gather(float2 uv : TEXCOORD0, float2 vpos : VPOS) : COLOR0 {
     [loop]
     for (int k = 0; k < 5; ++k) {
         bool   fgPass    = useDualDir && (k >= 3);
+        bool   fgOnly    = !useCenter || fgPass;
         float  idx       = fgPass ? (float)(k - 3) : (float)k;
         float  denom     = useDualDir ? (fgPass ? 2.0f : 3.0f) : 5.0f;
         float  tapScale  = 5.0f / denom;
-        float2 walkVel   = (!useCenter || fgPass) ? vn : cVel;
-        float2 walkDir   = (!useCenter || fgPass) ? vnDir : cVelDir;
-        float  walkLenPx = (!useCenter || fgPass) ? vnLenPx : cVelLenPx;
+        float2 walkVel   = fgOnly ? vn : cVel;
+        float2 walkDir   = fgOnly ? vnDir : cVelDir;
+        float  walkLenPx = fgOnly ? vnLenPx : cVelLenPx;
 
         float tPos = (idx + 0.5f + jitter) / denom;
         float tNeg = (idx + 0.5f - jitter) / denom;
@@ -228,22 +251,26 @@ float4 PS_Gather(float2 uv : TEXCOORD0, float2 vpos : VPOS) : COLOR0 {
         {
             float2 offset = walkVel * tPos;
             float2 sUv    = uv + offset;
-            float3 sCol   = tex2Dlod(s0, float4(sUv, 0.0f, 0.0f)).rgb;
             float4 sVD    = tex2Dlod(s1, float4(sUv, 0.0f, 0.0f));
-            float  w      = GatherTapWeight(offset, walkDir, abs(tPos) * walkLenPx, cDepth, cVel, cVelLenPx, cVelLenUv, sVD, invSoftZ, fgPass) * tapScale;
-            sumColor  += sCol * w;
-            sumWeight += w;
+            float  w      = GatherTapWeight(offset, walkDir, abs(tPos) * walkLenPx, cDepth, cVel, cVelLenPx, invCVelLenUv, sVD, invSoftZ, fgOnly) * tapScale;
+            if (w > 1e-5f) {
+                float3 sCol = tex2Dlod(s0, float4(sUv, 0.0f, 0.0f)).rgb;
+                sumColor  += sCol * w;
+                sumWeight += w;
+            }
         }
 
         // Negative half
         {
             float2 offset = -walkVel * tNeg;
             float2 sUv    = uv + offset;
-            float3 sCol   = tex2Dlod(s0, float4(sUv, 0.0f, 0.0f)).rgb;
             float4 sVD    = tex2Dlod(s1, float4(sUv, 0.0f, 0.0f));
-            float  w      = GatherTapWeight(offset, walkDir, abs(tNeg) * walkLenPx, cDepth, cVel, cVelLenPx, cVelLenUv, sVD, invSoftZ, fgPass) * tapScale;
-            sumColor  += sCol * w;
-            sumWeight += w;
+            float  w      = GatherTapWeight(offset, walkDir, abs(tNeg) * walkLenPx, cDepth, cVel, cVelLenPx, invCVelLenUv, sVD, invSoftZ, fgOnly) * tapScale;
+            if (w > 1e-5f) {
+                float3 sCol = tex2Dlod(s0, float4(sUv, 0.0f, 0.0f)).rgb;
+                sumColor  += sCol * w;
+                sumWeight += w;
+            }
         }
     }
 

@@ -573,16 +573,32 @@ static void __cdecl RenderLevelSelectRankList_Impl(uint8_t* ls, uint8_t* ebpFram
     constexpr int kPanelH = 0x61; // exact score card height (97px)
     constexpr int kMinPanelW = 0x58; // score card width (88px)
 
-    RankTimeParts tparts[5];
-    EdgeWString lws[5];
-    int labelW = 0;
-    int timeW = 0;
-    for (int i = 0; i < 5; ++i) {
-        BuildRankTimeParts(times[i], kScale, kPrimeGap, tparts[i]);
-        lws[i].set_literal(kLabels[i], static_cast<uint32_t>(std::wcslen(kLabels[i])));
-        labelW = (std::max)(labelW, MeasureTextWidth(&lws[i], kScale, 1));
-        timeW = (std::max)(timeW, tparts[i].totalW);
+    static bool          s_rankCacheValid = false;
+    static uint32_t      s_rankCacheTimes[5]{};
+    static uint8_t       s_rankCacheFmt   = 0xffu;
+    static RankTimeParts s_rankCacheParts[5]{};
+    static EdgeWString   s_rankCacheLws[5]{};
+    static int           s_rankCacheLabelW = 0;
+    static int           s_rankCacheTimeW  = 0;
+
+    if (!s_rankCacheValid || s_rankCacheFmt != g_timeFmt ||
+        std::memcmp(s_rankCacheTimes, times, sizeof(times)) != 0) {
+        s_rankCacheLabelW = 0;
+        s_rankCacheTimeW  = 0;
+        for (int i = 0; i < 5; ++i) {
+            BuildRankTimeParts(times[i], kScale, kPrimeGap, s_rankCacheParts[i]);
+            s_rankCacheLws[i].set_literal(kLabels[i], static_cast<uint32_t>(std::wcslen(kLabels[i])));
+            s_rankCacheLabelW = (std::max)(s_rankCacheLabelW, MeasureTextWidth(&s_rankCacheLws[i], kScale, 1));
+            s_rankCacheTimeW  = (std::max)(s_rankCacheTimeW, s_rankCacheParts[i].totalW);
+        }
+        std::memcpy(s_rankCacheTimes, times, sizeof(times));
+        s_rankCacheFmt   = g_timeFmt;
+        s_rankCacheValid = true;
     }
+    const RankTimeParts* tparts = s_rankCacheParts;
+    EdgeWString* lws            = s_rankCacheLws;
+    const int labelW            = s_rankCacheLabelW;
+    const int timeW             = s_rankCacheTimeW;
 
     // Exact vertical size & alignment matching the score card (y = yBase + 0x2d, h = 0x61 = 97px).
     const int panelW = (std::max)(kMinPanelW, 2 * (kBorder + kPadX) + timeW + kGap + labelW);

@@ -60,6 +60,17 @@ void    FormatTicksWstr(double ticks, wchar_t* wbuf, size_t cap, EdgeWString* ou
 void    DrawSmoothRainbowSpriteAtFrac(
     uint8_t** sprites, uint32_t ucnt, double frameF, int w, int h, int x, int y, int alpha
 );
+struct HudQuad2D {
+    float    x, y, w, h;
+    uint32_t rgba; // R | (G<<8) | (B<<16) | (A<<24) (same layout as MakeRgba / RgbToRgba)
+};
+
+void    DrawBatchedHudQuads2D(const HudQuad2D* quads, size_t count);
+void    AppendHudPanelBgAndBorderQuads(
+    HudQuad2D* out, size_t* count, size_t cap,
+    int panelW, int panelH, int32_t opacityPct, uint8_t fgAlpha,
+    bool drawTop, bool drawBottom, bool drawLeft, bool drawRight
+);
 void    DrawHudPanelBgAndBorder(
     int panelW, int panelH, int32_t opacityPct, uint8_t fgAlpha,
     bool drawTop, bool drawBottom, bool drawLeft, bool drawRight

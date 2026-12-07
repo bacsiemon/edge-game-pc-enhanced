@@ -1,5 +1,6 @@
 #include "core/patch_registry.h"
 #include "core/mod_registry.h"
+#include <mutex>
 
 namespace {
 
@@ -30,29 +31,31 @@ FnXInputOrd102       pfnOrd102 = nullptr;
 FnXInputOrd103       pfnOrd103 = nullptr;
 
 void EnsureRealXInputLoaded() {
-    if (g_realXInput != nullptr) return;
-    wchar_t sysDir[MAX_PATH]{};
-    UINT n = GetSystemDirectoryW(sysDir, MAX_PATH);
-    if (n > 0 && n + 16 < MAX_PATH) {
-        std::memcpy(sysDir + n, L"\\xinput1_3.dll", 14 * sizeof(wchar_t));
-        g_realXInput = LoadLibraryW(sysDir);
-    }
-    if (g_realXInput == nullptr) {
-        g_realXInput = LoadLibraryW(L"C:\\Windows\\System32\\xinput1_3.dll");
-    }
-    if (g_realXInput != nullptr) {
-        pfnGetState     = reinterpret_cast<FnXInputGetState>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(2)));
-        pfnSetState     = reinterpret_cast<FnXInputSetState>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(3)));
-        pfnGetCaps      = reinterpret_cast<FnXInputGetCaps>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(4)));
-        pfnEnable       = reinterpret_cast<FnXInputEnable>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(5)));
-        pfnGetAudio     = reinterpret_cast<FnXInputGetAudio>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(6)));
-        pfnGetBattery   = reinterpret_cast<FnXInputGetBattery>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(7)));
-        pfnGetKeystroke = reinterpret_cast<FnXInputGetKeystroke>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(8)));
-        pfnOrd100       = reinterpret_cast<FnXInputOrd100>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(100)));
-        pfnOrd101       = reinterpret_cast<FnXInputOrd101>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(101)));
-        pfnOrd102       = reinterpret_cast<FnXInputOrd102>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(102)));
-        pfnOrd103       = reinterpret_cast<FnXInputOrd103>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(103)));
-    }
+    static std::once_flag s_loadOnce;
+    std::call_once(s_loadOnce, []() {
+        wchar_t sysDir[MAX_PATH]{};
+        UINT n = GetSystemDirectoryW(sysDir, MAX_PATH);
+        if (n > 0 && n + 16 < MAX_PATH) {
+            std::memcpy(sysDir + n, L"\\xinput1_3.dll", 14 * sizeof(wchar_t));
+            g_realXInput = LoadLibraryW(sysDir);
+        }
+        if (g_realXInput == nullptr) {
+            g_realXInput = LoadLibraryW(L"C:\\Windows\\System32\\xinput1_3.dll");
+        }
+        if (g_realXInput != nullptr) {
+            pfnGetState     = reinterpret_cast<FnXInputGetState>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(2)));
+            pfnSetState     = reinterpret_cast<FnXInputSetState>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(3)));
+            pfnGetCaps      = reinterpret_cast<FnXInputGetCaps>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(4)));
+            pfnEnable       = reinterpret_cast<FnXInputEnable>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(5)));
+            pfnGetAudio     = reinterpret_cast<FnXInputGetAudio>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(6)));
+            pfnGetBattery   = reinterpret_cast<FnXInputGetBattery>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(7)));
+            pfnGetKeystroke = reinterpret_cast<FnXInputGetKeystroke>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(8)));
+            pfnOrd100       = reinterpret_cast<FnXInputOrd100>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(100)));
+            pfnOrd101       = reinterpret_cast<FnXInputOrd101>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(101)));
+            pfnOrd102       = reinterpret_cast<FnXInputOrd102>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(102)));
+            pfnOrd103       = reinterpret_cast<FnXInputOrd103>(GetProcAddress(g_realXInput, MAKEINTRESOURCEA(103)));
+        }
+    });
 }
 
 void RegisterAllPatchesOnce() {

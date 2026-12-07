@@ -1,10 +1,12 @@
 #include "config/mod_state.h"
+#include "hud/hud_layout.h"
 #include "menus/smooth/smooth_shared.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -696,6 +698,23 @@ static CategoryProgress QueryCategoryProgress(int levelType) {
     uint8_t* sm = GetScreenMgr();
     if (sm == nullptr) return out;
 
+    uint32_t state = *reinterpret_cast<const uint32_t*>(sm + 0x50);
+    static uint32_t s_cacheState = 0xffffffffu;
+    static uint8_t  s_cacheTurbo = 0xffu;
+    static std::vector<CategoryProgress> s_cacheVals;
+    static std::vector<uint8_t>          s_cacheHas;
+
+    // Progress cannot change while staying inside ModeSelect (3) or ScoresSelect (0xb) with same turbo mode.
+    bool cacheable = (state == 3u || state == 0xbu) && levelType >= 0 && levelType < 256;
+    if (!cacheable || state != s_cacheState || g_turboMode != s_cacheTurbo) {
+        s_cacheState = cacheable ? state : 0xffffffffu;
+        s_cacheTurbo = g_turboMode;
+        s_cacheHas.clear();
+    }
+    if (cacheable && static_cast<size_t>(levelType) < s_cacheHas.size() && s_cacheHas[levelType] != 0u) {
+        return s_cacheVals[levelType];
+    }
+
     using GetCountFn    = int(__thiscall*)(void*, int);
     using GetInfoFn     = uint8_t*(__thiscall*)(void*, int, int);
     using GetSaveInfoFn = uint8_t*(__thiscall*)(void*, int32_t);
@@ -715,6 +734,15 @@ static CategoryProgress QueryCategoryProgress(int levelType) {
             if (rank >= 4) ++out.sOrBetter;
             if (rank >= 5) ++out.sPlus;
         }
+    }
+    if (cacheable) {
+        size_t need = static_cast<size_t>(levelType) + 1u;
+        if (s_cacheHas.size() < need) {
+            s_cacheHas.resize(need, 0u);
+            s_cacheVals.resize(need);
+        }
+        s_cacheVals[levelType] = out;
+        s_cacheHas[levelType] = 1u;
     }
     return out;
 }
@@ -764,12 +792,40 @@ static void DrawCategoryProgressBar(
 ) {
     if (w < 6 || h < 6) return;
 
-    DrawQuadRgb(x, y, w, h, Game_ColorLerp(0xFFFFFFu, 0x3B3B3Bu, fadePct));
+    auto rgbToOpaqueRgba = [](uint32_t rgb) -> uint32_t {
+        return ((rgb & 0xff0000u) >> 16)
+             | (rgb & 0x00ff00u)
+             | ((rgb & 0x0000ffu) << 16)
+             | 0xff000000u;
+    };
+
+    static std::vector<HudQuad2D> s_barQuads;
+    s_barQuads.clear();
+    s_barQuads.push_back({
+        static_cast<float>(x), static_cast<float>(y),
+        static_cast<float>(w), static_cast<float>(h),
+        rgbToOpaqueRgba(Game_ColorLerp(0xFFFFFFu, 0x3B3B3Bu, fadePct))
+    });
+
     const int innerX = x + 1;
     const int innerY = y + 1;
     const int innerW = w - 2;
     const int innerH = h - 2;
-    if (prog.total <= 0) return;
+
+    uint8_t* mstack = GetMatrixStack();
+    auto flushBarQuads = [&]() {
+        if (s_barQuads.empty()) return;
+        if (mstack != nullptr) {
+            reinterpret_cast<void(__thiscall*)(void*)>(0x41f660)(mstack);
+        }
+        DrawBatchedHudQuads2D(s_barQuads.data(), s_barQuads.size());
+        s_barQuads.clear();
+    };
+
+    if (prog.total <= 0) {
+        flushBarQuads();
+        return;
+    }
 
     auto calcFillW = [&](int cnt) -> int {
         if (cnt <= 0) return 0;
@@ -786,7 +842,11 @@ static void DrawCategoryProgressBar(
             int sw  = (std::min)(2, wComp - dx);
             int pct = (wComp > 1) ? ((dx * 100) / (wComp - 1)) : 100;
             uint32_t base = Game_ColorLerp(0xAAAAAAu, 0xFFFFFFu, pct);
-            DrawQuadRgb(innerX + dx, innerY, sw, innerH, Game_ColorLerp(0xFFFFFFu, base, fadePct));
+            s_barQuads.push_back({
+                static_cast<float>(innerX + dx), static_cast<float>(innerY),
+                static_cast<float>(sw), static_cast<float>(innerH),
+                rgbToOpaqueRgba(Game_ColorLerp(0xFFFFFFu, base, fadePct))
+            });
         }
     }
 
@@ -804,9 +864,23 @@ static void DrawCategoryProgressBar(
             int i1 = (i0 + 1) % 13;
             int fracPct = std::clamp(static_cast<int>((pos - std::floor(pos)) * 100.0f), 0, 100);
             uint32_t base = Game_ColorLerp(kPal[i0], kPal[i1], fracPct);
-            DrawQuadRgb(innerX + dx, innerY, sw, innerH, Game_ColorLerp(0xFFFFFFu, base, fadePct));
+            s_barQuads.push_back({
+                static_cast<float>(innerX + dx), static_cast<float>(innerY),
+                static_cast<float>(sw), static_cast<float>(innerH),
+                rgbToOpaqueRgba(Game_ColorLerp(0xFFFFFFu, base, fadePct))
+            });
         }
     }
+
+    if (wSPlus > 0 && fadePct > 0 && fadePct < 100) {
+        s_barQuads.push_back({
+            static_cast<float>(innerX), static_cast<float>(innerY),
+            static_cast<float>(wSPlus), static_cast<float>(innerH),
+            0xffffffffu
+        });
+    }
+
+    flushBarQuads();
 
     if (wSPlus > 0 && fadePct > 0) {
         uint8_t* renderer = GetRenderer();
@@ -816,9 +890,6 @@ static void DrawCategoryProgressBar(
         uint8_t** hSprites = (hGrp != nullptr) ? *reinterpret_cast<uint8_t***>(hGrp + 0x20) : nullptr;
         int alpha = std::clamp((fadePct * 255) / 100, 0, 255);
         if (renderer != nullptr && hSprites != nullptr && cnt > 0 && alpha > 0) {
-            if (fadePct < 100) {
-                DrawQuadRgb(innerX, innerY, wSPlus, innerH, 0xFFFFFFu);
-            }
             int32_t savedSrc = *reinterpret_cast<const int32_t*>(renderer + 0x18);
             int32_t savedDst = *reinterpret_cast<const int32_t*>(renderer + 0x1c);
             Game_SetBlend(renderer, 0);

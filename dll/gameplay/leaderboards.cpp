@@ -144,17 +144,34 @@ const OfficialLeaderboardEntry* FindOfficialLeaderboardForCurrentLevel() {
     const uint8_t* entry = reinterpret_cast<GetLevelEntryFn>(0x4a4620)(sm + 0x24c, mode, levelIdx);
     if (entry == nullptr) return nullptr;
 
+    static const uint8_t*                 s_cachedEntry  = nullptr;
+    static int32_t                        s_cachedMode   = -1;
+    static int32_t                        s_cachedIdx    = -1;
+    static int32_t                        s_cachedId     = -1;
+    static const OfficialLeaderboardEntry* s_cachedResult = nullptr;
+
     int32_t levelId = *reinterpret_cast<const int32_t*>(entry + 0x3c);
+    if (entry == s_cachedEntry && mode == s_cachedMode && levelIdx == s_cachedIdx && levelId == s_cachedId) {
+        return s_cachedResult;
+    }
+
     const EdgeString* fnStr = reinterpret_cast<const EdgeString*>(entry + 0x00);
     const char* fn = fnStr->c_str();
-    if (fn == nullptr || fn[0] == '\0') return nullptr;
-
-    for (const auto& e : kOfficialLeaderboards) {
-        if (e.levelId == levelId && _stricmp(e.filename, fn) == 0) {
-            return &e;
+    const OfficialLeaderboardEntry* found = nullptr;
+    if (fn != nullptr && fn[0] != '\0') {
+        for (const auto& e : kOfficialLeaderboards) {
+            if (e.levelId == levelId && _stricmp(e.filename, fn) == 0) {
+                found = &e;
+                break;
+            }
         }
     }
-    return nullptr;
+    s_cachedEntry  = entry;
+    s_cachedMode   = mode;
+    s_cachedIdx    = levelIdx;
+    s_cachedId     = levelId;
+    s_cachedResult = found;
+    return found;
 }
 
 bool IsSteamApiReady() {

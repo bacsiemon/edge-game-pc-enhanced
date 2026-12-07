@@ -124,19 +124,42 @@ static bool __cdecl DrawDistortedCubeSubMesh_Impl(
     size_t numVerts  = numFloats / 3u;
     if (numVerts < 8u || numVerts > 10000u) return false;
 
-    float minX = posBegin[0], maxX = posBegin[0];
-    float minY = posBegin[1], maxY = posBegin[1];
-    float minZ = posBegin[2], maxZ = posBegin[2];
-    for (size_t i = 1; i < numVerts; ++i) {
-        float vx = posBegin[i * 3u + 0u];
-        float vy = posBegin[i * 3u + 1u];
-        float vz = posBegin[i * 3u + 2u];
-        if (vx < minX) minX = vx;
-        if (vx > maxX) maxX = vx;
-        if (vy < minY) minY = vy;
-        if (vy > maxY) maxY = vy;
-        if (vz < minZ) minZ = vz;
-        if (vz > maxZ) maxZ = vz;
+    struct CachedDistortAabb {
+        const float* posBegin = nullptr;
+        size_t       numVerts = 0;
+        float        minX = 0.f, maxX = 0.f, minY = 0.f, maxY = 0.f, minZ = 0.f, maxZ = 0.f;
+    };
+    static CachedDistortAabb s_aabbCache[8]{};
+    static int s_aabbNext = 0;
+
+    float minX = 0.f, maxX = 0.f, minY = 0.f, maxY = 0.f, minZ = 0.f, maxZ = 0.f;
+    bool aabbHit = false;
+    for (const auto& c : s_aabbCache) {
+        if (c.posBegin == posBegin && c.numVerts == numVerts) {
+            minX = c.minX; maxX = c.maxX;
+            minY = c.minY; maxY = c.maxY;
+            minZ = c.minZ; maxZ = c.maxZ;
+            aabbHit = true;
+            break;
+        }
+    }
+    if (!aabbHit) {
+        minX = maxX = posBegin[0];
+        minY = maxY = posBegin[1];
+        minZ = maxZ = posBegin[2];
+        for (size_t i = 1; i < numVerts; ++i) {
+            float vx = posBegin[i * 3u + 0u];
+            float vy = posBegin[i * 3u + 1u];
+            float vz = posBegin[i * 3u + 2u];
+            if (vx < minX) minX = vx;
+            if (vx > maxX) maxX = vx;
+            if (vy < minY) minY = vy;
+            if (vy > maxY) maxY = vy;
+            if (vz < minZ) minZ = vz;
+            if (vz > maxZ) maxZ = vz;
+        }
+        s_aabbCache[s_aabbNext] = {posBegin, numVerts, minX, maxX, minY, maxY, minZ, maxZ};
+        s_aabbNext = (s_aabbNext + 1) & 7;
     }
     if ((maxX - minX) < 1e-4f || (maxY - minY) < 1e-4f || (maxZ - minZ) < 1e-4f) {
         return false;
@@ -200,7 +223,6 @@ static bool __cdecl DrawDistortedCubeSubMesh_Impl(
     };
 
     g_distortVerts.clear();
-    g_distortIndices.clear();
     constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
 
     for (int f = 0; f < 6; ++f) {
@@ -230,51 +252,74 @@ static bool __cdecl DrawDistortedCubeSubMesh_Impl(
         }
         if (facing <= 1e-4f) continue;
 
-        uint16_t baseVert = static_cast<uint16_t>(g_distortVerts.size());
+        float orgW[3]{}, uVecW[3]{}, vVecW[3]{};
+        TransformPoint(world, bf.org[0], bf.org[1], bf.org[2], orgW);
+        TransformDir(world, bf.uVec[0], bf.uVec[1], bf.uVec[2], uVecW);
+        TransformDir(world, bf.vVec[0], bf.vVec[1], bf.vVec[2], vVecW);
+
+        const float invGrid = 1.0f / static_cast<float>(kGridN);
+        const float uStepW[3] = {uVecW[0] * invGrid, uVecW[1] * invGrid, uVecW[2] * invGrid};
+        const float vStepW[3] = {vVecW[0] * invGrid, vVecW[1] * invGrid, vVecW[2] * invGrid};
+        const float invScreenH = 1.0f / cubeScreenH;
+        const float uOrg = Dot3(orgW, U);
+        const float uStepProj = Dot3(uStepW, U);
+        const float vStepProj = Dot3(vStepW, U);
+        const float dxScale = (g_distortSign * g_distortAmpPx / 50.0f) * cubeScreenW;
+
         for (int iv = 0; iv <= kGridN; ++iv) {
-            float fv = static_cast<float>(iv) / static_cast<float>(kGridN);
+            float fv = static_cast<float>(iv);
+            float px = orgW[0] + vStepW[0] * fv;
+            float py = orgW[1] + vStepW[1] * fv;
+            float pz = orgW[2] + vStepW[2] * fv;
+            float uProj = uOrg + vStepProj * fv;
             for (int iu = 0; iu <= kGridN; ++iu) {
-                float fu = static_cast<float>(iu) / static_cast<float>(kGridN);
-                float lx = bf.org[0] + bf.uVec[0] * fu + bf.vVec[0] * fv;
-                float ly = bf.org[1] + bf.uVec[1] * fu + bf.vVec[1] * fv;
-                float lz = bf.org[2] + bf.uVec[2] * fu + bf.vVec[2] * fv;
-
-                float pw[3]{};
-                TransformPoint(world, lx, ly, lz, pw);
-
-                float u = std::clamp((Dot3(pw, U) - uMin) / cubeScreenH, 0.0f, 1.0f);
+                float u = std::clamp((uProj - uMin) * invScreenH, 0.0f, 1.0f);
                 float ySpr = (1.0f - u) * 59.0f;
                 float angRad = (ySpr * 10.0f + g_distortPhaseDeg) * kDeg2Rad;
-                float dxPx = g_distortSign * std::cos(angRad) * (u * g_distortAmpPx);
-                float dxWorld = (dxPx / 50.0f) * cubeScreenW;
+                float dxWorld = std::cos(angRad) * (u * dxScale);
 
                 g_distortVerts.push_back({
-                    pw[0] + R[0] * dxWorld,
-                    pw[1] + R[1] * dxWorld,
-                    pw[2] + R[2] * dxWorld,
+                    px + R[0] * dxWorld,
+                    py + R[1] * dxWorld,
+                    pz + R[2] * dxWorld,
                     nw[0], nw[1], nw[2]
                 });
+                px += uStepW[0];
+                py += uStepW[1];
+                pz += uStepW[2];
+                uProj += uStepProj;
             }
         }
 
+        // Vertex grid appended; static index table already matches up to 6 faces of kGridN x kGridN.
+    }
+
+    if (g_distortVerts.empty()) return false;
+    const size_t vertsPerFace = static_cast<size_t>(kGridN + 1) * static_cast<size_t>(kGridN + 1);
+    const size_t faceCount = g_distortVerts.size() / vertsPerFace;
+    if (faceCount == 0) return false;
+
+    if (g_distortIndices.size() < faceCount * static_cast<size_t>(kGridN) * static_cast<size_t>(kGridN) * 6u) {
+        g_distortIndices.clear();
         const uint16_t stride = static_cast<uint16_t>(kGridN + 1);
-        for (int iv = 0; iv < kGridN; ++iv) {
-            for (int iu = 0; iu < kGridN; ++iu) {
-                uint16_t i00 = static_cast<uint16_t>(baseVert + iv * stride + iu);
-                uint16_t i10 = static_cast<uint16_t>(i00 + 1u);
-                uint16_t i01 = static_cast<uint16_t>(i00 + stride);
-                uint16_t i11 = static_cast<uint16_t>(i01 + 1u);
-                g_distortIndices.push_back(i00);
-                g_distortIndices.push_back(i10);
-                g_distortIndices.push_back(i11);
-                g_distortIndices.push_back(i00);
-                g_distortIndices.push_back(i11);
-                g_distortIndices.push_back(i01);
+        for (size_t fc = 0; fc < 6u; ++fc) {
+            uint16_t baseVert = static_cast<uint16_t>(fc * vertsPerFace);
+            for (int iv = 0; iv < kGridN; ++iv) {
+                for (int iu = 0; iu < kGridN; ++iu) {
+                    uint16_t i00 = static_cast<uint16_t>(baseVert + iv * stride + iu);
+                    uint16_t i10 = static_cast<uint16_t>(i00 + 1u);
+                    uint16_t i01 = static_cast<uint16_t>(i00 + stride);
+                    uint16_t i11 = static_cast<uint16_t>(i01 + 1u);
+                    g_distortIndices.push_back(i00);
+                    g_distortIndices.push_back(i10);
+                    g_distortIndices.push_back(i11);
+                    g_distortIndices.push_back(i00);
+                    g_distortIndices.push_back(i11);
+                    g_distortIndices.push_back(i01);
+                }
             }
         }
     }
-
-    if (g_distortVerts.empty() || g_distortIndices.empty()) return false;
 
     static const D3DMATRIX kIdentity = {
         1.f, 0.f, 0.f, 0.f,
@@ -296,7 +341,7 @@ static bool __cdecl DrawDistortedCubeSubMesh_Impl(
     dev->SetFVF(kDistortFvf);
 
     UINT totalVerts = static_cast<UINT>(g_distortVerts.size());
-    UINT totalPrims = static_cast<UINT>(g_distortIndices.size() / 3u);
+    UINT totalPrims = static_cast<UINT>(faceCount * static_cast<size_t>(kGridN) * static_cast<size_t>(kGridN) * 2u);
     dev->DrawIndexedPrimitiveUP(
         D3DPT_TRIANGLELIST,
         0,

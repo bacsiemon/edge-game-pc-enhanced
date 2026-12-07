@@ -376,6 +376,79 @@ static void EnsureMidiConfigLoadedLocked() {
 
 static std::mutex g_autoGainMutex;
 static std::unordered_map<std::string, double> g_midiRawRmsCache;
+static bool g_midiRawRmsDiskLoaded = false;
+
+static std::wstring GetMidiRmsCacheFilePathW() {
+    wchar_t localApp[MAX_PATH]{};
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH - 48) return {};
+    std::wstring dir(localApp, n);
+    dir += L"\\Two Tribes";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    dir += L"\\EDGE";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\edgemod_midi_rms_cache.txt";
+}
+
+static void LoadMidiRmsCacheFromDiskLocked() {
+    if (g_midiRawRmsDiskLoaded) return;
+    g_midiRawRmsDiskLoaded = true;
+    std::wstring path = GetMidiRmsCacheFilePathW();
+    if (path.empty()) return;
+
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0 || sz.QuadPart > 1048576) {
+        CloseHandle(h);
+        return;
+    }
+    std::string text(static_cast<size_t>(sz.QuadPart), '\0');
+    DWORD got = 0;
+    BOOL ok = ReadFile(h, &text[0], static_cast<DWORD>(sz.QuadPart), &got, nullptr);
+    CloseHandle(h);
+    if (!ok || got == 0) return;
+    text.resize(got);
+
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t nl = text.find('\n', pos);
+        if (nl == std::string::npos) nl = text.size();
+        size_t end = nl;
+        if (end > pos && text[end - 1] == '\r') --end;
+        size_t tab = text.find('\t', pos);
+        if (tab != std::string::npos && tab < end) {
+            std::string key = text.substr(pos, tab - pos);
+            std::string valStr = text.substr(tab + 1, end - tab - 1);
+            char* endPtr = nullptr;
+            double v = std::strtod(valStr.c_str(), &endPtr);
+            if (endPtr != valStr.c_str() && std::isfinite(v) && !key.empty()) {
+                g_midiRawRmsCache[std::move(key)] = v;
+            }
+        }
+        pos = nl + 1;
+    }
+}
+
+static void AppendMidiRmsCacheToDisk(const std::string& key, double rmsDb) {
+    if (key.empty() || !std::isfinite(rmsDb)) return;
+    std::wstring path = GetMidiRmsCacheFilePathW();
+    if (path.empty()) return;
+
+    HANDLE h = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    char numBuf[48]{};
+    int n = std::snprintf(numBuf, sizeof(numBuf), "\t%.6f\r\n", rmsDb);
+    if (n > 0) {
+        std::string line;
+        line.reserve(key.size() + static_cast<size_t>(n));
+        line.append(key);
+        line.append(numBuf, static_cast<size_t>(n));
+        DWORD written = 0;
+        WriteFile(h, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+    }
+    CloseHandle(h);
+}
 
 static double MeasureMidiRawRmsDb(const char* midiPath, const char* sfPath, const tml_message* head) {
     if (head == nullptr || sfPath == nullptr || sfPath[0] == '\0') return -999.0;
@@ -383,6 +456,7 @@ static double MeasureMidiRawRmsDb(const char* midiPath, const char* sfPath, cons
     std::string cacheKey = BuildFileTimestampTag(midiPath) + "||" + BuildFileTimestampTag(sfPath);
     if (!cacheKey.empty()) {
         std::lock_guard<std::mutex> lock(g_autoGainMutex);
+        LoadMidiRmsCacheFromDiskLocked();
         auto it = g_midiRawRmsCache.find(cacheKey);
         if (it != g_midiRawRmsCache.end()) {
             return it->second;
@@ -396,7 +470,7 @@ static double MeasureMidiRawRmsDb(const char* midiPath, const char* sfPath, cons
     constexpr uint32_t kMaxProbeFrames = 30u * kProbeRate;
 
     tsf_set_output(probe, TSF_STEREO_INTERLEAVED, kProbeRate, 0.0f);
-    tsf_set_max_voices(probe, 128);
+    tsf_set_max_voices(probe, 64);
     tsf_set_cubic_interpolation(probe, 0);
     tsf_set_modwheel_depth(probe, 0.0f);
     tsf_channel_set_presetnumber(probe, 9, 0, 1);
@@ -441,8 +515,11 @@ static double MeasureMidiRawRmsDb(const char* midiPath, const char* sfPath, cons
 
     const double rmsDb = (meanSq > 1e-9) ? (10.0 * std::log10(meanSq)) : -999.0;
     if (!cacheKey.empty()) {
-        std::lock_guard<std::mutex> lock(g_autoGainMutex);
-        g_midiRawRmsCache[cacheKey] = rmsDb;
+        {
+            std::lock_guard<std::mutex> lock(g_autoGainMutex);
+            g_midiRawRmsCache[cacheKey] = rmsDb;
+        }
+        AppendMidiRmsCacheToDisk(cacheKey, rmsDb);
     }
     return rmsDb;
 }
@@ -491,55 +568,90 @@ public:
         const float sr = (sampleRate > 0u) ? static_cast<float>(sampleRate) : 44100.0f;
         m_baseDelay = 0.012f * sr;
         m_depthSamp = (depthMs * 0.001f) * sr;
-        m_phaseInc = (6.283185307179586f * speedHz) / sr;
-        const size_t cap = static_cast<size_t>(std::ceil(m_baseDelay + m_depthSamp)) + 64u;
+        const float phaseInc = (6.283185307179586f * speedHz) / sr;
+        m_stepCos = std::cos(phaseInc);
+        m_stepSin = std::sin(phaseInc);
+        const size_t minCap = static_cast<size_t>(std::ceil(m_baseDelay + m_depthSamp)) + 64u;
+        size_t cap = 64u;
+        while (cap < minCap) cap <<= 1u;
+        m_mask = cap - 1u;
         m_buf[0].assign(cap, 0.0f);
         m_buf[1].assign(cap, 0.0f);
         m_writePos = 0;
-        m_phase = 0.0f;
+        m_lfoCos = 1.0f;
+        m_lfoSin = 0.0f;
     }
     void reset() {
         std::fill(m_buf[0].begin(), m_buf[0].end(), 0.0f);
         std::fill(m_buf[1].begin(), m_buf[1].end(), 0.0f);
         m_writePos = 0;
-        m_phase = 0.0f;
+        m_lfoCos = 1.0f;
+        m_lfoSin = 0.0f;
     }
     void process(float* interleaved, uint32_t frames) {
         if (m_level <= 0.0001f || m_buf[0].empty()) return;
-        const size_t cap = m_buf[0].size();
+        const size_t mask = m_mask;
         const float wet = 0.5f * m_level;
+        const float halfDepth = 0.5f * m_depthSamp;
+        const float baseMid = m_baseDelay + halfDepth;
+        const float stepC = m_stepCos;
+        const float stepS = m_stepSin;
+        float* buf0 = m_buf[0].data();
+        float* buf1 = m_buf[1].data();
+        size_t wp = m_writePos;
+        float lc = m_lfoCos;
+        float ls = m_lfoSin;
+
         for (uint32_t f = 0; f < frames; ++f) {
-            const float lfoL = std::sin(m_phase);
-            const float lfoR = std::cos(m_phase); // 90 deg quadrature for stereo width
-            m_phase += m_phaseInc;
-            if (m_phase >= 6.283185307179586f) m_phase -= 6.283185307179586f;
+            const float delayL = baseMid + ls * halfDepth;
+            const float delayR = baseMid + lc * halfDepth;
 
-            const float delays[2] = {
-                m_baseDelay + 0.5f * (lfoL + 1.0f) * m_depthSamp,
-                m_baseDelay + 0.5f * (lfoR + 1.0f) * m_depthSamp
-            };
+            const float nextC = lc * stepC - ls * stepS;
+            const float nextS = ls * stepC + lc * stepS;
+            lc = nextC;
+            ls = nextS;
 
-            for (int c = 0; c < 2; ++c) {
-                const float in = interleaved[f * 2u + c];
-                m_buf[c][m_writePos] = in;
+            const float inL = interleaved[f * 2u + 0u];
+            const float inR = interleaved[f * 2u + 1u];
+            buf0[wp] = inL;
+            buf1[wp] = inR;
 
-                float rpos = static_cast<float>(m_writePos) - delays[c];
-                while (rpos < 0.0f) rpos += static_cast<float>(cap);
-                const size_t i0 = static_cast<size_t>(rpos) % cap;
-                const size_t i1 = (i0 + 1u) % cap;
-                const float frac = rpos - std::floor(rpos);
-                const float delayed = m_buf[c][i0] * (1.0f - frac) + m_buf[c][i1] * frac;
-                interleaved[f * 2u + c] = in + wet * delayed;
-            }
-            m_writePos = (m_writePos + 1u) % cap;
+            const size_t dIntL = static_cast<size_t>(delayL);
+            const float fracL = delayL - static_cast<float>(dIntL);
+            const size_t i0L = (wp - dIntL) & mask;
+            const size_t i1L = (i0L - 1u) & mask;
+            const float delL = buf0[i0L] + (buf0[i1L] - buf0[i0L]) * fracL;
+            interleaved[f * 2u + 0u] = inL + wet * delL;
+
+            const size_t dIntR = static_cast<size_t>(delayR);
+            const float fracR = delayR - static_cast<float>(dIntR);
+            const size_t i0R = (wp - dIntR) & mask;
+            const size_t i1R = (i0R - 1u) & mask;
+            const float delR = buf1[i0R] + (buf1[i1R] - buf1[i0R]) * fracR;
+            interleaved[f * 2u + 1u] = inR + wet * delR;
+
+            wp = (wp + 1u) & mask;
         }
+        // Renormalize quadrature oscillator once per block to prevent floating-point drift.
+        const float magSq = lc * lc + ls * ls;
+        if (magSq > 1e-12f) {
+            const float invMag = 1.0f / std::sqrt(magSq);
+            lc *= invMag;
+            ls *= invMag;
+        }
+        m_writePos = wp;
+        m_lfoCos = lc;
+        m_lfoSin = ls;
     }
 private:
     float m_level = 0.0f;
     float m_baseDelay = 529.0f;
     float m_depthSamp = 88.0f;
-    float m_phaseInc = 0.0f;
-    float m_phase = 0.0f;
+    float m_stepCos = 1.0f;
+    float m_stepSin = 0.0f;
+    float m_lfoCos = 1.0f;
+    float m_lfoSin = 0.0f;
+    size_t m_mask = 0;
     size_t m_writePos = 0;
     std::vector<float> m_buf[2];
 };
@@ -598,37 +710,67 @@ public:
     void process(float* interleaved, uint32_t frames) {
         if (m_level <= 0.0001f || m_comb[0][0].buf.empty()) return;
         constexpr float kInputGain = 0.015f;
-        for (uint32_t f = 0; f < frames; ++f) {
-            const float dryL = interleaved[f * 2u + 0u];
-            const float dryR = interleaved[f * 2u + 1u];
-            const float inMono = (dryL + dryR) * kInputGain;
+        constexpr float kAntiDenorm = 1e-20f;
+        constexpr uint32_t kBlock = 64u;
+        float inMono[kBlock];
+        float acc[2][kBlock];
 
-            float acc[2] = {0.0f, 0.0f};
+        const float fb = m_feedback;
+        const float d1 = m_damp1;
+        const float d2 = m_damp2;
+        const float w1 = m_wet1;
+        const float w2 = m_wet2;
+
+        uint32_t offset = 0;
+        while (offset < frames) {
+            const uint32_t n = (std::min)(kBlock, frames - offset);
+            float* io = interleaved + static_cast<size_t>(offset) * 2u;
+            for (uint32_t f = 0; f < n; ++f) {
+                inMono[f] = (io[f * 2u + 0u] + io[f * 2u + 1u]) * kInputGain + kAntiDenorm;
+            }
+
             for (int c = 0; c < 2; ++c) {
-                float out = 0.0f;
+                float* outBuf = acc[c];
+                std::memset(outBuf, 0, n * sizeof(float));
                 for (int i = 0; i < kNumCombs; ++i) {
                     Comb& cb = m_comb[c][i];
-                    float bufOut = cb.buf[cb.idx];
-                    if (std::fabs(bufOut) < 1e-18f) bufOut = 0.0f;
-                    out += bufOut;
-                    cb.store = bufOut * m_damp2 + cb.store * m_damp1;
-                    if (std::fabs(cb.store) < 1e-18f) cb.store = 0.0f;
-                    cb.buf[cb.idx] = inMono + cb.store * m_feedback;
-                    if (++cb.idx >= cb.buf.size()) cb.idx = 0;
+                    float* buf = cb.buf.data();
+                    const size_t len = cb.buf.size();
+                    size_t idx = cb.idx;
+                    float store = cb.store;
+                    for (uint32_t f = 0; f < n; ++f) {
+                        const float bufOut = buf[idx];
+                        outBuf[f] += bufOut;
+                        store = bufOut * d2 + store * d1;
+                        buf[idx] = inMono[f] + store * fb;
+                        if (++idx >= len) idx = 0;
+                    }
+                    cb.idx = idx;
+                    cb.store = (std::fabs(store) < 1e-18f) ? 0.0f : store;
                 }
                 for (int i = 0; i < kNumAllpass; ++i) {
                     Allpass& ap = m_ap[c][i];
-                    float bufOut = ap.buf[ap.idx];
-                    if (std::fabs(bufOut) < 1e-18f) bufOut = 0.0f;
-                    const float feedOut = -out + bufOut;
-                    ap.buf[ap.idx] = out + bufOut * 0.5f;
-                    if (++ap.idx >= ap.buf.size()) ap.idx = 0;
-                    out = feedOut;
+                    float* buf = ap.buf.data();
+                    const size_t len = ap.buf.size();
+                    size_t idx = ap.idx;
+                    for (uint32_t f = 0; f < n; ++f) {
+                        const float inp = outBuf[f];
+                        const float bufOut = buf[idx];
+                        outBuf[f] = -inp + bufOut;
+                        buf[idx] = inp + bufOut * 0.5f + kAntiDenorm;
+                        if (++idx >= len) idx = 0;
+                    }
+                    ap.idx = idx;
                 }
-                acc[c] = out;
             }
-            interleaved[f * 2u + 0u] = dryL + m_wet1 * acc[0] + m_wet2 * acc[1];
-            interleaved[f * 2u + 1u] = dryR + m_wet1 * acc[1] + m_wet2 * acc[0];
+
+            for (uint32_t f = 0; f < n; ++f) {
+                const float a0 = acc[0][f];
+                const float a1 = acc[1][f];
+                io[f * 2u + 0u] += w1 * a0 + w2 * a1;
+                io[f * 2u + 1u] += w1 * a1 + w2 * a0;
+            }
+            offset += n;
         }
     }
 
@@ -657,9 +799,17 @@ private:
 static inline float SoftLimitMidiSample(float x) {
     constexpr float kKnee = 0.85f;
     constexpr float kHead = 1.0f - kKnee;
+    constexpr float kInvHead = 1.0f / kHead;
     const float ax = std::fabs(x);
     if (ax <= kKnee) return x;
-    const float limited = kKnee + kHead * std::tanh((ax - kKnee) / kHead);
+    const float u = (ax - kKnee) * kInvHead;
+    // Padé [3/2] approximation of tanh(u) for u >= 0 (max error < 0.001, clamped at u >= 3)
+    float t = 1.0f;
+    if (u < 3.0f) {
+        const float u2 = u * u;
+        t = u * (27.0f + u2) / (27.0f + 9.0f * u2);
+    }
+    const float limited = kKnee + kHead * t;
     return (x < 0.0f) ? -limited : limited;
 }
 

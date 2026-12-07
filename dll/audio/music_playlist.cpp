@@ -898,12 +898,24 @@ static void GenerateFullPlaylistXml() {
     g_playlistLoaded = true;
 }
 
+static uint32_t g_playlistRevision = 0;
+static DWORD    g_lastPlaylistStatTick = 0;
+static bool     g_hasPlaylistStatTick = false;
+
 static void EnsurePlaylistLoaded() {
+    DWORD now = GetTickCount();
+    if (g_playlistLoaded && g_hasPlaylistStatTick && (now - g_lastPlaylistStatTick) < 500u) {
+        return;
+    }
+    g_lastPlaylistStatTick = now;
+    g_hasPlaylistStatTick = true;
+
     WIN32_FILE_ATTRIBUTE_DATA fad{};
     std::string path = GetPlaylistXmlPath();
     if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &fad) ||
         (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
         GenerateFullPlaylistXml();
+        ++g_playlistRevision;
         return;
     }
 
@@ -918,8 +930,10 @@ static void EnsurePlaylistLoaded() {
         ParsePlaylistXmlText(text);
         g_xmlLastWrite = fad.ftLastWriteTime;
         g_playlistLoaded = true;
+        ++g_playlistRevision;
     } else if (!g_playlistLoaded) {
         GenerateFullPlaylistXml();
+        ++g_playlistRevision;
     }
 }
 
@@ -1049,7 +1063,19 @@ static std::string ResolveTrackPathForMusicId(int musicId) {
 
 static bool __cdecl HasDebriefMusic() {
     EnsurePlaylistLoaded();
-    return !ResolveTrackPathForMusicId(13).empty();
+    static uint32_t s_debriefRev   = 0xffffffffu;
+    static uint8_t  s_debriefTrack = 0xffu;
+    static DWORD    s_debriefTick  = 0;
+    static bool     s_debriefHas   = false;
+    DWORD now = GetTickCount();
+    if (s_debriefRev == g_playlistRevision && s_debriefTrack == g_musicPlaylist && (now - s_debriefTick) < 1000u) {
+        return s_debriefHas;
+    }
+    s_debriefHas   = !ResolveTrackPathForMusicId(13).empty();
+    s_debriefRev   = g_playlistRevision;
+    s_debriefTrack = g_musicPlaylist;
+    s_debriefTick  = now;
+    return s_debriefHas;
 }
 
 static const char* __cdecl GetMusicFilename_Impl(int musicId) {
@@ -1058,7 +1084,7 @@ static const char* __cdecl GetMusicFilename_Impl(int musicId) {
     if (path.empty()) {
         g_lastPlayedPath.clear();
         g_lastPlayedSoundFont.clear();
-        g_lastPlayedMidiCfgRev = GetMidiConfigRevision();
+        g_lastPlayedMidiCfgRev = 0u;
         return nullptr;
     }
     if (path.size() >= sizeof(s_outPath)) {
@@ -1066,8 +1092,14 @@ static const char* __cdecl GetMusicFilename_Impl(int musicId) {
     }
     std::memcpy(s_outPath, path.c_str(), path.size() + 1);
     g_lastPlayedPath = path;
-    g_lastPlayedSoundFont = GetActiveSoundFontPath();
-    g_lastPlayedMidiCfgRev = GetMidiConfigRevision();
+    const bool isMidi = EndsWithNoCase(path, ".mid") || EndsWithNoCase(path, ".midi");
+    if (isMidi) {
+        g_lastPlayedSoundFont = GetActiveSoundFontPath();
+        g_lastPlayedMidiCfgRev = GetMidiConfigRevision();
+    } else {
+        g_lastPlayedSoundFont.clear();
+        g_lastPlayedMidiCfgRev = 0u;
+    }
     return s_outPath;
 }
 
@@ -1237,10 +1269,14 @@ void OnMusicPlaylistChanged() {
     }
 
     std::string newPath = ResolveTrackPathForMusicId(curId);
-    std::string newSf   = GetActiveSoundFontPath();
-    uint64_t newCfgRev  = GetMidiConfigRevision();
     const bool sameTrack = (_stricmp(newPath.c_str(), g_lastPlayedPath.c_str()) == 0);
     const bool isMidi = EndsWithNoCase(newPath, ".mid") || EndsWithNoCase(newPath, ".midi");
+    std::string newSf;
+    uint64_t newCfgRev = 0u;
+    if (isMidi) {
+        newSf = GetActiveSoundFontPath();
+        newCfgRev = GetMidiConfigRevision();
+    }
     const bool sameSf = (_stricmp(newSf.c_str(), g_lastPlayedSoundFont.c_str()) == 0);
     const bool sameCfg = (newCfgRev == g_lastPlayedMidiCfgRev);
     if (sameTrack && (!isMidi || (sameSf && sameCfg))) {

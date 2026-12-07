@@ -6,9 +6,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #pragma warning(push, 0)
@@ -21,13 +23,22 @@ namespace edgemod {
 
 namespace {
 
-static std::wstring GetExeDirW() {
-    wchar_t buf[MAX_PATH]{};
-    DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return L".";
-    std::wstring path(buf, n);
-    size_t slash = path.find_last_of(L"\\/");
-    return (slash != std::wstring::npos) ? path.substr(0, slash) : L".";
+static const std::wstring& GetExeDirW() {
+    static std::wstring s_dir;
+    static bool s_inited = false;
+    if (!s_inited) {
+        s_inited = true;
+        wchar_t buf[MAX_PATH]{};
+        DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH) {
+            s_dir = L".";
+        } else {
+            std::wstring path(buf, n);
+            size_t slash = path.find_last_of(L"\\/");
+            s_dir = (slash != std::wstring::npos) ? path.substr(0, slash) : L".";
+        }
+    }
+    return s_dir;
 }
 
 static std::wstring Utf8ToWide(const std::string& s) {
@@ -141,6 +152,7 @@ static bool DecodeLooseVoiceFile(
         }
         uint64_t maxFrames = static_cast<uint64_t>(rate) * 30u;
         constexpr uint64_t kChunk = 4096u;
+        raw.reserve(static_cast<size_t>((std::min)(maxFrames, static_cast<uint64_t>(rate) * 4u)) * ch);
         std::vector<int16_t> tmp(static_cast<size_t>(kChunk) * ch);
         uint64_t totalFrames = 0;
         while (totalFrames < maxFrames) {
@@ -162,6 +174,7 @@ static bool DecodeLooseVoiceFile(
         }
         uint64_t maxFrames = static_cast<uint64_t>(rate) * 30u;
         constexpr uint64_t kChunk = 4096u;
+        raw.reserve(static_cast<size_t>((std::min)(maxFrames, static_cast<uint64_t>(rate) * 4u)) * ch);
         std::vector<int16_t> tmp(static_cast<size_t>(kChunk) * ch);
         uint64_t totalFrames = 0;
         while (totalFrames < maxFrames) {
@@ -204,21 +217,46 @@ static float QueryLiveSfxGain() {
     return kVanillaXactSfxBaseGain * (static_cast<float>(vol) / 100.0f);
 }
 
+struct CachedLooseVoice {
+    bool                 found      = false;
+    std::vector<int16_t> pcm;
+    uint32_t             sampleRate = 0;
+    uint16_t             channels   = 0;
+};
+
+static HANDLE g_voiceStopEvent = nullptr;
+static std::unordered_map<std::string, std::shared_ptr<const CachedLooseVoice>> g_looseVoiceCache;
+
+static HANDLE EnsureVoiceStopEventLocked() {
+    if (g_voiceStopEvent == nullptr) {
+        g_voiceStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    }
+    return g_voiceStopEvent;
+}
+
 static void StopCustomLevelVoice() {
     std::lock_guard<std::mutex> lock(g_voiceMutex);
     g_voiceStop.store(true, std::memory_order_release);
+    if (g_voiceStopEvent != nullptr) {
+        SetEvent(g_voiceStopEvent);
+    }
     if (g_voiceThread.joinable()) {
         g_voiceThread.join();
     }
     g_voicePlaying.store(false, std::memory_order_release);
 }
 
-static void VoicePlaybackWorker(std::vector<int16_t> pcm, uint32_t sampleRate, uint16_t channels) {
+static void VoicePlaybackWorker(std::shared_ptr<const CachedLooseVoice> voice, HANDLE hStopEvent) {
     struct PlayingResetGuard {
         ~PlayingResetGuard() {
             g_voicePlaying.store(false, std::memory_order_release);
         }
     } guard;
+
+    if (!voice || voice->pcm.empty() || voice->channels == 0) return;
+    const std::vector<int16_t>& pcm = voice->pcm;
+    const uint32_t sampleRate = voice->sampleRate;
+    const uint16_t channels = voice->channels;
 
     HANDLE hEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (hEvent == nullptr) return;
@@ -264,23 +302,29 @@ static void VoicePlaybackWorker(std::vector<int16_t> pcm, uint32_t sampleRate, u
             std::memset(dst, 0, nSamples * sizeof(int16_t));
         } else {
             for (size_t i = 0; i < nSamples; ++i) {
-                long s = std::lround(static_cast<float>(src[i]) * gain);
-                dst[i] = static_cast<int16_t>(std::clamp<long>(s, -32768, 32767));
+                float scaled = static_cast<float>(src[i]) * gain;
+                int32_t s = static_cast<int32_t>(scaled + ((scaled >= 0.0f) ? 0.5f : -0.5f));
+                dst[i] = static_cast<int16_t>(std::clamp<int32_t>(s, -32768, 32767));
             }
         }
         frameCursor += nFrames;
 
-        if (prepared[slot]) {
-            g_winmmWaveOut.unprepareFn(hwo, &hdr[slot], sizeof(WAVEHDR));
-            prepared[slot] = false;
+        const DWORD bytesNeeded = static_cast<DWORD>(nSamples * sizeof(int16_t));
+        if (!prepared[slot] || hdr[slot].dwBufferLength != bytesNeeded) {
+            if (prepared[slot]) {
+                g_winmmWaveOut.unprepareFn(hwo, &hdr[slot], sizeof(WAVEHDR));
+                prepared[slot] = false;
+            }
+            std::memset(&hdr[slot], 0, sizeof(WAVEHDR));
+            hdr[slot].lpData         = reinterpret_cast<LPSTR>(dst);
+            hdr[slot].dwBufferLength = bytesNeeded;
+            if (g_winmmWaveOut.prepareFn(hwo, &hdr[slot], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+                return false;
+            }
+            prepared[slot] = true;
+        } else {
+            hdr[slot].dwFlags &= ~WHDR_DONE;
         }
-        std::memset(&hdr[slot], 0, sizeof(WAVEHDR));
-        hdr[slot].lpData         = reinterpret_cast<LPSTR>(dst);
-        hdr[slot].dwBufferLength = static_cast<DWORD>(nSamples * sizeof(int16_t));
-        if (g_winmmWaveOut.prepareFn(hwo, &hdr[slot], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
-            return false;
-        }
-        prepared[slot] = true;
         if (g_winmmWaveOut.writeFn(hwo, &hdr[slot], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
             g_winmmWaveOut.unprepareFn(hwo, &hdr[slot], sizeof(WAVEHDR));
             prepared[slot] = false;
@@ -292,6 +336,9 @@ static void VoicePlaybackWorker(std::vector<int16_t> pcm, uint32_t sampleRate, u
 
     submitSlot(0);
     submitSlot(1);
+
+    HANDLE waitHandles[2] = {hEvent, hStopEvent};
+    DWORD waitCount = (hStopEvent != nullptr) ? 2u : 1u;
 
     while ((inFlight[0] || inFlight[1])) {
         if (g_voiceStop.load(std::memory_order_acquire)) {
@@ -307,7 +354,7 @@ static void VoicePlaybackWorker(std::vector<int16_t> pcm, uint32_t sampleRate, u
             }
         }
         if (!inFlight[0] && !inFlight[1]) break;
-        WaitForSingleObject(hEvent, 25);
+        WaitForMultipleObjects(waitCount, waitHandles, FALSE, 25);
     }
 
     for (int s = 0; s < 2; ++s) {
@@ -323,42 +370,63 @@ static void VoicePlaybackWorker(std::vector<int16_t> pcm, uint32_t sampleRate, u
 static void TryPlayLooseLevelVoice(const char* cueName) {
     if (!IsSafeCueFileName(cueName) || !EnsureWinmmWaveOutLoaded()) return;
 
-    std::wstring exeDir = GetExeDirW();
-    std::vector<std::wstring> stems;
-    stems.reserve(2);
-    stems.push_back(exeDir + L"\\sfx\\" + Utf8ToWide(cueName));
-    if (_strnicmp(cueName, "levelsfx_", 9) == 0 && cueName[9] != '\0') {
-        stems.push_back(exeDir + L"\\sfx\\" + Utf8ToWide(cueName + 9));
+    std::string cacheKey(cueName);
+    for (char& ch : cacheKey) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     }
 
-    static const wchar_t* const kExts[3] = {L".wav", L".mp3", L".flac"};
-    std::vector<int16_t> pcm;
-    uint32_t sampleRate = 0;
-    uint16_t channels   = 0;
-    bool decoded        = false;
-
-    for (const auto& stem : stems) {
-        for (int k = 0; k < 3; ++k) {
-            std::wstring fullPath = stem + kExts[k];
-            DWORD attrs = GetFileAttributesW(fullPath.c_str());
-            if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-                continue;
-            }
-            if (DecodeLooseVoiceFile(fullPath, k, &pcm, &sampleRate, &channels)) {
-                decoded = true;
-                break;
-            }
+    std::shared_ptr<const CachedLooseVoice> cached;
+    {
+        auto it = g_looseVoiceCache.find(cacheKey);
+        if (it != g_looseVoiceCache.end()) {
+            cached = it->second;
         }
-        if (decoded) break;
     }
 
-    if (!decoded || pcm.empty()) return;
+    if (!cached) {
+        const std::wstring& exeDir = GetExeDirW();
+        std::vector<std::wstring> stems;
+        stems.reserve(2);
+        stems.push_back(exeDir + L"\\sfx\\" + Utf8ToWide(cueName));
+        if (_strnicmp(cueName, "levelsfx_", 9) == 0 && cueName[9] != '\0') {
+            stems.push_back(exeDir + L"\\sfx\\" + Utf8ToWide(cueName + 9));
+        }
+
+        static const wchar_t* const kExts[3] = {L".wav", L".mp3", L".flac"};
+        auto entry = std::make_shared<CachedLooseVoice>();
+        for (const auto& stem : stems) {
+            for (int k = 0; k < 3; ++k) {
+                std::wstring fullPath = stem + kExts[k];
+                DWORD attrs = GetFileAttributesW(fullPath.c_str());
+                if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                    continue;
+                }
+                if (DecodeLooseVoiceFile(fullPath, k, &entry->pcm, &entry->sampleRate, &entry->channels) && !entry->pcm.empty()) {
+                    entry->found = true;
+                    break;
+                }
+            }
+            if (entry->found) break;
+        }
+        // Keep cache bounded so custom packs with many voices never bloat RAM.
+        if (g_looseVoiceCache.size() >= 16u) {
+            g_looseVoiceCache.clear();
+        }
+        g_looseVoiceCache.emplace(std::move(cacheKey), entry);
+        cached = std::move(entry);
+    }
+
+    if (!cached || !cached->found || cached->pcm.empty()) return;
 
     StopCustomLevelVoice();
     std::lock_guard<std::mutex> lock(g_voiceMutex);
+    HANDLE hStop = EnsureVoiceStopEventLocked();
+    if (hStop != nullptr) {
+        ResetEvent(hStop);
+    }
     g_voiceStop.store(false, std::memory_order_release);
     g_voicePlaying.store(true, std::memory_order_release);
-    g_voiceThread = std::thread(VoicePlaybackWorker, std::move(pcm), sampleRate, channels);
+    g_voiceThread = std::thread(VoicePlaybackWorker, std::move(cached), hStop);
 }
 
 static SharedCuePtr* __cdecl PlayCueInstance_Impl(

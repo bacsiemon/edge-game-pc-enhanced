@@ -330,70 +330,61 @@ static OverlapLiveLighting CaptureLiveD3DLighting(IDirect3DDevice9* dev, const u
     return out;
 }
 
-static void EmitOverlapCubeVerts(
-    std::vector<OverlapVert>& out,
-    const float center[3], const float rot[3][3], float half,
+struct PreparedOverlapCubeBasis {
+    bool     isOrtho = false;
+    float    orthoToCam[3]{};
+    float    camPos[3]{};
+    float    wn[6][3]{};
+    float    unitVerts[6][4][3]{};
+    uint32_t faceRgb[6]{}; // 0x00RRGGBB
+    bool     orthoVisible[6]{};
+};
+
+static void PrepareOverlapCubeBasis(
+    PreparedOverlapCubeBasis* out,
+    const float rot[3][3],
     const D3DMATRIX& view, const D3DMATRIX& proj,
     bool useDarkCubeThemeShading, const OverlapLiveLighting* liveLit,
     uint8_t darkStyle, uint8_t themeIdx,
-    float baseR, float baseG, float baseB, float alpha
+    float baseR, float baseG, float baseB
 ) {
-    if (half <= 0.02f || alpha <= 0.002f) return;
-
     struct FaceDef {
         float n[3];
         float v[4][3];
     };
-    const float h = half;
-    const FaceDef kFaces[6] = {
-        {{ 1.f,  0.f,  0.f}, {{ h, -h,  h}, { h, -h, -h}, { h,  h, -h}, { h,  h,  h}}},
-        {{-1.f,  0.f,  0.f}, {{-h, -h, -h}, {-h, -h,  h}, {-h,  h,  h}, {-h,  h, -h}}},
-        {{ 0.f,  1.f,  0.f}, {{-h,  h,  h}, { h,  h,  h}, { h,  h, -h}, {-h,  h, -h}}},
-        {{ 0.f, -1.f,  0.f}, {{-h, -h, -h}, { h, -h, -h}, { h, -h,  h}, {-h, -h,  h}}},
-        {{ 0.f,  0.f,  1.f}, {{-h, -h,  h}, { h, -h,  h}, { h,  h,  h}, {-h,  h,  h}}},
-        {{ 0.f,  0.f, -1.f}, {{ h, -h, -h}, {-h, -h, -h}, {-h,  h, -h}, { h,  h, -h}}},
+    static constexpr FaceDef kUnitFaces[6] = {
+        {{ 1.f,  0.f,  0.f}, {{ 1.f, -1.f,  1.f}, { 1.f, -1.f, -1.f}, { 1.f,  1.f, -1.f}, { 1.f,  1.f,  1.f}}},
+        {{-1.f,  0.f,  0.f}, {{-1.f, -1.f, -1.f}, {-1.f, -1.f,  1.f}, {-1.f,  1.f,  1.f}, {-1.f,  1.f, -1.f}}},
+        {{ 0.f,  1.f,  0.f}, {{-1.f,  1.f,  1.f}, { 1.f,  1.f,  1.f}, { 1.f,  1.f, -1.f}, {-1.f,  1.f, -1.f}}},
+        {{ 0.f, -1.f,  0.f}, {{-1.f, -1.f, -1.f}, { 1.f, -1.f, -1.f}, { 1.f, -1.f,  1.f}, {-1.f, -1.f,  1.f}}},
+        {{ 0.f,  0.f,  1.f}, {{-1.f, -1.f,  1.f}, { 1.f, -1.f,  1.f}, { 1.f,  1.f,  1.f}, {-1.f,  1.f,  1.f}}},
+        {{ 0.f,  0.f, -1.f}, {{ 1.f, -1.f, -1.f}, {-1.f, -1.f, -1.f}, {-1.f,  1.f, -1.f}, { 1.f,  1.f, -1.f}}},
     };
 
-    const bool isOrtho = (std::fabs(proj._44) > 0.5f);
-    float orthoToCam[3] = {view._13, view._23, view._33};
-    float camPos[3] = {
-        -(view._41 * view._11 + view._42 * view._12 + view._43 * view._13),
-        -(view._41 * view._21 + view._42 * view._22 + view._43 * view._23),
-        -(view._41 * view._31 + view._42 * view._32 + view._43 * view._33),
-    };
+    out->isOrtho = (std::fabs(proj._44) > 0.5f);
+    out->orthoToCam[0] = view._13;
+    out->orthoToCam[1] = view._23;
+    out->orthoToCam[2] = view._33;
+    out->camPos[0] = -(view._41 * view._11 + view._42 * view._12 + view._43 * view._13);
+    out->camPos[1] = -(view._41 * view._21 + view._42 * view._22 + view._43 * view._23);
+    out->camPos[2] = -(view._41 * view._31 + view._42 * view._32 + view._43 * view._33);
 
-    // Android CGeomCube::ApplyLight(0.6, 1.0, 0.75) normalized direction
     constexpr float kLx = 0.43273109f;
     constexpr float kLy = 0.72121847f;
     constexpr float kLz = 0.54091382f;
-    // PC/Java world Light 0 direction
     constexpr float kPcLx = 0.3600000f;
     constexpr float kPcLy = 0.7500000f;
     constexpr float kPcLz = 0.5548874f;
 
-    int ai = std::clamp(static_cast<int>(std::lround(alpha * 255.0f)), 0, 255);
-    if (ai <= 0) return;
-
     for (int f = 0; f < 6; ++f) {
-        float wn[3]{};
-        OverlapTransformRot3(rot, kFaces[f].n[0], kFaces[f].n[1], kFaces[f].n[2], wn);
-
-        float fc[3] = {
-            center[0] + wn[0] * h,
-            center[1] + wn[1] * h,
-            center[2] + wn[2] * h,
-        };
-        float toCam[3] = {
-            isOrtho ? orthoToCam[0] : (camPos[0] - fc[0]),
-            isOrtho ? orthoToCam[1] : (camPos[1] - fc[1]),
-            isOrtho ? orthoToCam[2] : (camPos[2] - fc[2]),
-        };
-        if (wn[0] * toCam[0] + wn[1] * toCam[1] + wn[2] * toCam[2] <= 0.0f) continue;
+        float* wn = out->wn[f];
+        OverlapTransformRot3(rot, kUnitFaces[f].n[0], kUnitFaces[f].n[1], kUnitFaces[f].n[2], wn);
+        out->orthoVisible[f] = (wn[0] * out->orthoToCam[0] + wn[1] * out->orthoToCam[1] + wn[2] * out->orthoToCam[2] > 0.0f);
+        if (out->isOrtho && !out->orthoVisible[f]) continue;
 
         int ri = 0, gi = 0, bi = 0;
         if (useDarkCubeThemeShading) {
             if (liveLit != nullptr && liveLit->valid) {
-                // Bit-exact match to the active D3D9 Dark Cube lighting & material (zero brightness pop at s=0.999)
                 float r = liveLit->baseR;
                 float g = liveLit->baseG;
                 float b = liveLit->baseB;
@@ -408,7 +399,6 @@ static void EmitOverlapCubeVerts(
                 gi = std::clamp(static_cast<int>(std::lround(g * 255.0f)), 0, 255);
                 bi = std::clamp(static_cast<int>(std::lround(b * 255.0f)), 0, 255);
             } else if (darkStyle == 1u) {
-                // Fallback: Mobile Android metallic dark cube curve (CGeomCube::RenderAsCube w22==9, 0.70..0.80 ramp)
                 float ndotl = (std::max)(0.0f, wn[0] * kLx + wn[1] * kLy + wn[2] * kLz);
                 float coeff = (themeIdx < 2u) ? 0.35f : 0.20f;
                 float u = ndotl * 1.25f;
@@ -425,7 +415,6 @@ static void EmitOverlapCubeVerts(
                 int vi = std::clamp(static_cast<int>(std::lround(val)), 0, 255);
                 ri = gi = bi = vi;
             } else {
-                // Fallback: PC / Java dark cube
                 float ndotl = (std::max)(0.0f, wn[0] * kPcLx + wn[1] * kPcLy + wn[2] * kPcLz);
                 int vi = std::clamp(static_cast<int>(std::lround(20.0f + 30.5f * ndotl)), 0, 255);
                 ri = gi = bi = vi;
@@ -437,15 +426,43 @@ static void EmitOverlapCubeVerts(
             gi = std::clamp(static_cast<int>(std::lround(baseG * shade + ndotl * 18.0f)), 0, 255);
             bi = std::clamp(static_cast<int>(std::lround(baseB * shade + ndotl * 14.0f)), 0, 255);
         }
-
-        D3DCOLOR col = D3DCOLOR_ARGB(ai, ri, gi, bi);
-        float wv[4][3]{};
+        out->faceRgb[f] = (static_cast<uint32_t>(ri) << 16)
+                        | (static_cast<uint32_t>(gi) << 8)
+                        | static_cast<uint32_t>(bi);
         for (int i = 0; i < 4; ++i) {
-            float rv[3]{};
-            OverlapTransformRot3(rot, kFaces[f].v[i][0], kFaces[f].v[i][1], kFaces[f].v[i][2], rv);
-            wv[i][0] = center[0] + rv[0];
-            wv[i][1] = center[1] + rv[1];
-            wv[i][2] = center[2] + rv[2];
+            OverlapTransformRot3(rot, kUnitFaces[f].v[i][0], kUnitFaces[f].v[i][1], kUnitFaces[f].v[i][2], out->unitVerts[f][i]);
+        }
+    }
+}
+
+static void EmitOverlapCubeVertsPrepared(
+    std::vector<OverlapVert>& out,
+    const PreparedOverlapCubeBasis& basis,
+    const float center[3], float half, float alpha
+) {
+    if (half <= 0.02f || alpha <= 0.002f) return;
+    int ai = std::clamp(static_cast<int>(std::lround(alpha * 255.0f)), 0, 255);
+    if (ai <= 0) return;
+    const uint32_t aMask = static_cast<uint32_t>(ai) << 24;
+
+    for (int f = 0; f < 6; ++f) {
+        if (basis.isOrtho) {
+            if (!basis.orthoVisible[f]) continue;
+        } else {
+            const float* wn = basis.wn[f];
+            float fcx = center[0] + wn[0] * half;
+            float fcy = center[1] + wn[1] * half;
+            float fcz = center[2] + wn[2] * half;
+            if (wn[0] * (basis.camPos[0] - fcx) + wn[1] * (basis.camPos[1] - fcy) + wn[2] * (basis.camPos[2] - fcz) <= 0.0f) {
+                continue;
+            }
+        }
+        D3DCOLOR col = aMask | basis.faceRgb[f];
+        float wv[4][3];
+        for (int i = 0; i < 4; ++i) {
+            wv[i][0] = center[0] + basis.unitVerts[f][i][0] * half;
+            wv[i][1] = center[1] + basis.unitVerts[f][i][1] * half;
+            wv[i][2] = center[2] + basis.unitVerts[f][i][2] * half;
         }
         out.push_back({wv[0][0], wv[0][1], wv[0][2], col});
         out.push_back({wv[1][0], wv[1][1], wv[1][2], col});
@@ -605,7 +622,14 @@ void __cdecl RenderMobileOverlapCube(
 
     static std::vector<OverlapVert> s_verts;
     s_verts.clear();
-    s_verts.reserve(27 * 18);
+    if (s_verts.capacity() < 27u * 18u) s_verts.reserve(27u * 18u);
+
+    PreparedOverlapCubeBasis basis{};
+    PrepareOverlapCubeBasis(
+        &basis, rot, view, proj,
+        useDarkCubeThemeShading, liveLit.valid ? &liveLit : nullptr,
+        eff.darkCube, themeIdx, baseR, baseG, baseB
+    );
 
     // 1. 3x3x3 grid of 26 non-center mini-cubes back-to-front (Android EDGE EX 0x2ccd4c..0x2ccf68)
     float cellStep = (2.0f * half) / 3.0f;
@@ -656,12 +680,7 @@ void __cdecl RenderMobileOverlapCube(
         });
 
         for (int i = 0; i < cellCnt; ++i) {
-            EmitOverlapCubeVerts(
-                s_verts, cells[i].pos, rot, miniHalf, view, proj,
-                useDarkCubeThemeShading, liveLit.valid ? &liveLit : nullptr,
-                eff.darkCube, themeIdx,
-                baseR, baseG, baseB, cells[i].alpha
-            );
+            EmitOverlapCubeVertsPrepared(s_verts, basis, cells[i].pos, miniHalf, cells[i].alpha);
         }
     }
 
@@ -670,12 +689,7 @@ void __cdecl RenderMobileOverlapCube(
         float tShell = (a > 0.6f) ? ((a - 0.6f) / 0.1f) : ((0.6f - a) / 0.5f);
         float shellAlpha = (1.0f - std::clamp(tShell, 0.0f, 1.0f)) * 0.5f;
         if (shellAlpha > 0.005f) {
-            EmitOverlapCubeVerts(
-                s_verts, center, rot, half * 1.0015f, view, proj,
-                useDarkCubeThemeShading, liveLit.valid ? &liveLit : nullptr,
-                eff.darkCube, themeIdx,
-                baseR, baseG, baseB, shellAlpha
-            );
+            EmitOverlapCubeVertsPrepared(s_verts, basis, center, half * 1.0015f, shellAlpha);
         }
     }
 

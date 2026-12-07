@@ -88,13 +88,126 @@ struct QuadVertRhw {
 
 constexpr DWORD kQuadFvf = D3DFVF_XYZRHW | D3DFVF_TEX1;
 
+// Open-addressed generation-stamped flat hash map (zero heap allocs/frees per frame after warm-up).
+template <typename K, typename V, typename Hash>
+struct FlatGenMap {
+    struct Slot {
+        uint32_t gen   = 0;
+        bool     alive = false;
+        K        key{};
+        V        val{};
+    };
+
+    std::vector<Slot> slots;
+    uint32_t          gen   = 1;
+    size_t            count = 0;
+
+    void clear() {
+        count = 0;
+        ++gen;
+        if (gen == 0u) {
+            for (auto& s : slots) {
+                s.gen = 0u;
+                s.alive = false;
+            }
+            gen = 1u;
+        }
+    }
+
+    bool empty() const { return count == 0u; }
+
+    void swap(FlatGenMap& o) noexcept {
+        slots.swap(o.slots);
+        std::swap(gen, o.gen);
+        std::swap(count, o.count);
+    }
+
+    void rehash(size_t newCap) {
+        std::vector<Slot> next(newCap);
+        const size_t mask = newCap - 1u;
+        Hash hasher{};
+        for (const auto& s : slots) {
+            if (s.gen != gen || !s.alive) continue;
+            size_t idx = hasher(s.key) & mask;
+            while (next[idx].gen == 1u) {
+                idx = (idx + 1u) & mask;
+            }
+            next[idx].gen = 1u;
+            next[idx].alive = true;
+            next[idx].key = s.key;
+            next[idx].val = s.val;
+        }
+        slots.swap(next);
+        gen = 1u;
+    }
+
+    V* find(const K& key) {
+        if (count == 0u || slots.empty()) return nullptr;
+        const size_t mask = slots.size() - 1u;
+        size_t idx = Hash{}(key) & mask;
+        for (size_t probes = 0; probes < slots.size(); ++probes) {
+            Slot& s = slots[idx];
+            if (s.gen != gen) return nullptr;
+            if (s.alive && s.key == key) return &s.val;
+            idx = (idx + 1u) & mask;
+        }
+        return nullptr;
+    }
+
+    V& getOrInsert(const K& key, const V& defVal) {
+        if (slots.empty()) {
+            rehash(256u);
+        } else if ((count + 1u) * 2u >= slots.size()) {
+            rehash(slots.size() * 2u);
+        }
+        const size_t mask = slots.size() - 1u;
+        size_t idx = Hash{}(key) & mask;
+        size_t firstDead = static_cast<size_t>(-1);
+        for (;;) {
+            Slot& s = slots[idx];
+            if (s.gen != gen) {
+                size_t dst = (firstDead != static_cast<size_t>(-1)) ? firstDead : idx;
+                Slot& t = slots[dst];
+                t.gen = gen;
+                t.alive = true;
+                t.key = key;
+                t.val = defVal;
+                ++count;
+                return t.val;
+            }
+            if (s.alive && s.key == key) {
+                return s.val;
+            }
+            if (!s.alive && firstDead == static_cast<size_t>(-1)) {
+                firstDead = idx;
+            }
+            idx = (idx + 1u) & mask;
+        }
+    }
+
+    void insertOrAssign(const K& key, const V& val) {
+        getOrInsert(key, val) = val;
+    }
+
+    template <typename Pred>
+    void eraseIf(Pred&& pred) {
+        if (count == 0u) return;
+        for (auto& s : slots) {
+            if (s.gen == gen && s.alive && pred(s.key)) {
+                s.alive = false;
+                if (count > 0u) --count;
+            }
+        }
+    }
+};
+
 // Capture & history state
 std::vector<EntityScopeEntry> s_entityStack;
 std::vector<RecordedDraw>     s_frameDraws;
-std::unordered_map<EntitySubPair, uint32_t, EntitySubPairHash> s_frameOccurMap;
-std::unordered_map<ObjKey, D3DMATRIX, ObjKeyHash>              s_prevWorldMap;
-std::unordered_map<ObjKey, D3DMATRIX, ObjKeyHash>              s_currWorldMap;
-std::unordered_map<uintptr_t, SubMeshCenter>                   s_subMeshCenterMap;
+FlatGenMap<EntitySubPair, uint32_t, EntitySubPairHash> s_frameOccurMap;
+FlatGenMap<ObjKey, D3DMATRIX, ObjKeyHash>              s_prevWorldMap;
+FlatGenMap<ObjKey, D3DMATRIX, ObjKeyHash>              s_currWorldMap;
+std::unordered_map<uintptr_t, SubMeshCenter>           s_subMeshCenterMap;
 
 bool       s_hasCurrViewProj = false;
 D3DMATRIX  s_currView{};
@@ -148,10 +261,8 @@ struct MbResources {
     IDirect3DPixelShader9*       psTileMax1D    = nullptr;
     IDirect3DPixelShader9*       psNeighborMax  = nullptr;
     IDirect3DPixelShader9*       psGather       = nullptr;
-    IDirect3DStateBlock9*        stateBlock     = nullptr;
 
     void ReleaseAll() {
-        SafeRelease(stateBlock);
         SafeRelease(psGather);
         SafeRelease(psNeighborMax);
         SafeRelease(psTileMax1D);
@@ -439,11 +550,18 @@ bool EnsureMotionBlurResources(IDirect3DDevice9* dev, UINT w, UINT h, D3DFORMAT 
         return false;
     };
 
+    auto createVel2Rt = [&](UINT rw, UINT rh, IDirect3DTexture9** outTex, IDirect3DSurface9** outSurf) -> bool {
+        if (CreateRtTexAndSurf(dev, rw, rh, D3DFMT_G16R16F, outTex, outSurf)) {
+            return true;
+        }
+        return CreateRtTexAndSurf(dev, rw, rh, D3DFMT_A16B16G16R16F, outTex, outSurf);
+    };
+
     if (!CreateRtTexAndSurf(dev, w, h, colorFmt, &s_res.sceneCopyTex, &s_res.sceneCopySurf) ||
         !CreateRtTexAndSurf(dev, w, h, D3DFMT_A16B16G16R16F, &s_res.velDepthTex, &s_res.velDepthSurf) ||
-        !CreateRtTexAndSurf(dev, tileW, h, D3DFMT_A16B16G16R16F, &s_res.tileMaxHTex, &s_res.tileMaxHSurf) ||
-        !CreateRtTexAndSurf(dev, tileW, tileH, D3DFMT_A16B16G16R16F, &s_res.tileMaxTex, &s_res.tileMaxSurf) ||
-        !CreateRtTexAndSurf(dev, tileW, tileH, D3DFMT_A16B16G16R16F, &s_res.neighborMaxTex, &s_res.neighborMaxSurf)) {
+        !createVel2Rt(tileW, h, &s_res.tileMaxHTex, &s_res.tileMaxHSurf) ||
+        !createVel2Rt(tileW, tileH, &s_res.tileMaxTex, &s_res.tileMaxSurf) ||
+        !createVel2Rt(tileW, tileH, &s_res.neighborMaxTex, &s_res.neighborMaxSurf)) {
         return failInit();
     }
 
@@ -462,8 +580,7 @@ bool EnsureMotionBlurResources(IDirect3DDevice9* dev, UINT w, UINT h, D3DFORMAT 
         FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(shaders::kPsVelocity), &s_res.psVelocity)) ||
         FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(shaders::kPsTileMax1D), &s_res.psTileMax1D)) ||
         FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(shaders::kPsNeighborMax), &s_res.psNeighborMax)) ||
-        FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(shaders::kPsGather), &s_res.psGather)) ||
-        FAILED(dev->CreateStateBlock(D3DSBT_ALL, &s_res.stateBlock))) {
+        FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(shaders::kPsGather), &s_res.psGather))) {
         return failInit();
     }
 
@@ -515,18 +632,133 @@ void AdvanceMotionBlurHistory() {
     s_hasPrevFrame = true;
 }
 
+struct SavedMotionBlurD3DState {
+    IDirect3DDevice9* dev = nullptr;
+    D3DVIEWPORT9      vp{};
+    bool              hasVp = false;
+    DWORD rsScissor = 0, rsAlphaBlend = 0, rsAlphaTest = 0, rsSepAlpha = 0, rsStencil = 0;
+    DWORD rsZEnable = 0, rsZWrite = 0, rsZFunc = 0, rsColorWrite = 0, rsSrgbWrite = 0;
+    DWORD rsMsaa = 0, rsDepthBias = 0, rsSlopeBias = 0, rsClipPlane = 0, rsCull = 0;
+    DWORD sampMin[3]{}, sampMag[3]{}, sampMip[3]{}, sampAddrU[3]{}, sampAddrV[3]{}, sampSrgb[3]{};
+    IDirect3DBaseTexture9*       tex[3]{};
+    IDirect3DVertexBuffer9*      streamVb     = nullptr;
+    UINT                         streamOff    = 0;
+    UINT                         streamStride = 0;
+    IDirect3DIndexBuffer9*       ib           = nullptr;
+    DWORD                        fvf          = 0;
+    IDirect3DVertexDeclaration9* vdecl        = nullptr;
+    IDirect3DVertexShader9*      vs           = nullptr;
+    IDirect3DPixelShader9*       ps           = nullptr;
+    bool                         captured     = false;
+
+    explicit SavedMotionBlurD3DState(IDirect3DDevice9* d) : dev(d) {
+        if (dev == nullptr) return;
+        hasVp = SUCCEEDED(dev->GetViewport(&vp));
+        dev->GetRenderState(D3DRS_SCISSORTESTENABLE, &rsScissor);
+        dev->GetRenderState(D3DRS_ALPHABLENDENABLE, &rsAlphaBlend);
+        dev->GetRenderState(D3DRS_ALPHATESTENABLE, &rsAlphaTest);
+        dev->GetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, &rsSepAlpha);
+        dev->GetRenderState(D3DRS_STENCILENABLE, &rsStencil);
+        dev->GetRenderState(D3DRS_ZENABLE, &rsZEnable);
+        dev->GetRenderState(D3DRS_ZWRITEENABLE, &rsZWrite);
+        dev->GetRenderState(D3DRS_ZFUNC, &rsZFunc);
+        dev->GetRenderState(D3DRS_COLORWRITEENABLE, &rsColorWrite);
+        dev->GetRenderState(D3DRS_SRGBWRITEENABLE, &rsSrgbWrite);
+        dev->GetRenderState(D3DRS_MULTISAMPLEANTIALIAS, &rsMsaa);
+        dev->GetRenderState(D3DRS_DEPTHBIAS, &rsDepthBias);
+        dev->GetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, &rsSlopeBias);
+        dev->GetRenderState(D3DRS_CLIPPLANEENABLE, &rsClipPlane);
+        dev->GetRenderState(D3DRS_CULLMODE, &rsCull);
+        for (DWORD s = 0; s < 3; ++s) {
+            dev->GetSamplerState(s, D3DSAMP_MINFILTER, &sampMin[s]);
+            dev->GetSamplerState(s, D3DSAMP_MAGFILTER, &sampMag[s]);
+            dev->GetSamplerState(s, D3DSAMP_MIPFILTER, &sampMip[s]);
+            dev->GetSamplerState(s, D3DSAMP_ADDRESSU, &sampAddrU[s]);
+            dev->GetSamplerState(s, D3DSAMP_ADDRESSV, &sampAddrV[s]);
+            dev->GetSamplerState(s, D3DSAMP_SRGBTEXTURE, &sampSrgb[s]);
+            dev->GetTexture(s, &tex[s]);
+        }
+        dev->GetStreamSource(0, &streamVb, &streamOff, &streamStride);
+        dev->GetIndices(&ib);
+        dev->GetFVF(&fvf);
+        if (fvf == 0) {
+            dev->GetVertexDeclaration(&vdecl);
+        }
+        dev->GetVertexShader(&vs);
+        dev->GetPixelShader(&ps);
+        captured = true;
+    }
+
+    void Restore() {
+        if (!captured || dev == nullptr) return;
+        captured = false;
+        if (hasVp) dev->SetViewport(&vp);
+        dev->SetRenderState(D3DRS_SCISSORTESTENABLE, rsScissor);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, rsAlphaBlend);
+        dev->SetRenderState(D3DRS_ALPHATESTENABLE, rsAlphaTest);
+        dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, rsSepAlpha);
+        dev->SetRenderState(D3DRS_STENCILENABLE, rsStencil);
+        dev->SetRenderState(D3DRS_ZENABLE, rsZEnable);
+        dev->SetRenderState(D3DRS_ZWRITEENABLE, rsZWrite);
+        dev->SetRenderState(D3DRS_ZFUNC, rsZFunc);
+        dev->SetRenderState(D3DRS_COLORWRITEENABLE, rsColorWrite);
+        dev->SetRenderState(D3DRS_SRGBWRITEENABLE, rsSrgbWrite);
+        dev->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, rsMsaa);
+        dev->SetRenderState(D3DRS_DEPTHBIAS, rsDepthBias);
+        dev->SetRenderState(D3DRS_SLOPESCALEDEPTHBIAS, rsSlopeBias);
+        dev->SetRenderState(D3DRS_CLIPPLANEENABLE, rsClipPlane);
+        dev->SetRenderState(D3DRS_CULLMODE, rsCull);
+        for (DWORD s = 0; s < 3; ++s) {
+            dev->SetSamplerState(s, D3DSAMP_MINFILTER, sampMin[s]);
+            dev->SetSamplerState(s, D3DSAMP_MAGFILTER, sampMag[s]);
+            dev->SetSamplerState(s, D3DSAMP_MIPFILTER, sampMip[s]);
+            dev->SetSamplerState(s, D3DSAMP_ADDRESSU, sampAddrU[s]);
+            dev->SetSamplerState(s, D3DSAMP_ADDRESSV, sampAddrV[s]);
+            dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, sampSrgb[s]);
+            dev->SetTexture(s, tex[s]);
+            SafeRelease(tex[s]);
+        }
+        dev->SetStreamSource(0, streamVb, streamOff, streamStride);
+        SafeRelease(streamVb);
+        dev->SetIndices(ib);
+        SafeRelease(ib);
+        if (fvf != 0) {
+            dev->SetFVF(fvf);
+        } else if (vdecl != nullptr) {
+            dev->SetVertexDeclaration(vdecl);
+        }
+        SafeRelease(vdecl);
+        dev->SetVertexShader(vs);
+        SafeRelease(vs);
+        dev->SetPixelShader(ps);
+        SafeRelease(ps);
+    }
+
+    ~SavedMotionBlurD3DState() { Restore(); }
+};
+
 void __cdecl MotionBlur_BeginWorldFrame(const uint8_t* ws, const uint8_t* renderer) {
     g_motionBlurCaptureActive = 0;
+    s_hasCurrViewProj = false;
+
+    if (g_motionBlur == 0u || ws == nullptr || renderer == nullptr) {
+        if (g_motionBlur == 0u && s_res.dev != nullptr) {
+            s_res.ReleaseAll();
+        }
+        if (s_hasPrevFrame || s_hasLastQpc || !s_frameDraws.empty() || !s_entityStack.empty() ||
+            !s_prevWorldMap.empty() || !s_currWorldMap.empty() || !s_subMeshCenterMap.empty()) {
+            s_entityStack.clear();
+            s_frameDraws.clear();
+            s_frameOccurMap.clear();
+            ResetMotionBlurHistory();
+        }
+        return;
+    }
+
     s_entityStack.clear();
     s_frameDraws.clear();
     s_frameOccurMap.clear();
     s_currWorldMap.clear();
-    s_hasCurrViewProj = false;
-
-    if (g_motionBlur == 0u || ws == nullptr || renderer == nullptr) {
-        ResetMotionBlurHistory();
-        return;
-    }
 
     const uint8_t* sm = GetScreenMgr();
     if (sm == nullptr) {
@@ -649,16 +881,11 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
     const UINT physW = s_res.width;
     const UINT physH = s_res.height;
 
-    if (FAILED(s_res.stateBlock->Capture())) {
-        SafeRelease(savedDs);
-        SafeRelease(savedRt);
-        ResetMotionBlurHistory();
-        return;
-    }
+    SavedMotionBlurD3DState savedState(dev);
 
     // Resolve (or copy) current 3D scene color before overwriting savedRt
     if (FAILED(dev->StretchRect(savedRt, nullptr, s_res.sceneCopySurf, nullptr, D3DTEXF_NONE))) {
-        s_res.stateBlock->Apply();
+        savedState.Restore();
         SafeRelease(savedDs);
         SafeRelease(savedRt);
         ResetMotionBlurHistory();
@@ -738,6 +965,11 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
 
     const float maxCubeStepDist = (std::max)(90.0f, 1800.0f * dt);
     const uint8_t mode = (g_blurMode <= 2u) ? g_blurMode : 2u;
+    DWORD lastCull = 0xffffffffu;
+    DWORD lastBias = 0xffffffffu;
+    IDirect3DVertexBuffer9* lastVb = nullptr;
+    UINT lastStride = 0;
+    IDirect3DIndexBuffer9* lastIb = nullptr;
     for (const RecordedDraw& d : s_frameDraws) {
         D3DMATRIX currWVP = MulMat4(d.currWorld, s_currVP);
         D3DMATRIX currWV  = MulMat4(d.currWorld, s_currView);
@@ -747,9 +979,9 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
         const D3DMATRIX* pPrevWorld = nullptr;
         D3DMATRIX alignedPrev{};
         if (d.isDynamic) {
-            auto it = s_prevWorldMap.find(d.key);
-            if (it != s_prevWorldMap.end()) {
-                pPrevWorld = &it->second;
+            D3DMATRIX* foundPrev = s_prevWorldMap.find(d.key);
+            if (foundPrev != nullptr) {
+                pPrevWorld = foundPrev;
                 if (d.isCube) {
                     if (AlignCubePrevWorld(*pPrevWorld, d.currWorld, d.localCenter, maxCubeStepDist, &alignedPrev)) {
                         pPrevWorld = &alignedPrev;
@@ -824,17 +1056,30 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
             }
         }
 
-        const float currWvZ[4] = {currWV._13, currWV._23, currWV._33, currWV._43 + depthRef};
-        const float prevWvZ[4] = {prevWV._13, prevWV._23, prevWV._33, prevWV._43 + depthRef};
-        dev->SetVertexShaderConstantF(0, &currWVP._11, 4);
-        dev->SetVertexShaderConstantF(4, &prevWVP._11, 4);
-        dev->SetVertexShaderConstantF(8, currWvZ, 1);
-        dev->SetVertexShaderConstantF(9, prevWvZ, 1);
+        float vsConsts[40];
+        std::memcpy(vsConsts + 0,  &currWVP._11, 16 * sizeof(float));
+        std::memcpy(vsConsts + 16, &prevWVP._11, 16 * sizeof(float));
+        vsConsts[32] = currWV._13; vsConsts[33] = currWV._23; vsConsts[34] = currWV._33; vsConsts[35] = currWV._43 + depthRef;
+        vsConsts[36] = prevWV._13; vsConsts[37] = prevWV._23; vsConsts[38] = prevWV._33; vsConsts[39] = prevWV._43 + depthRef;
+        dev->SetVertexShaderConstantF(0, vsConsts, 10);
 
-        dev->SetRenderState(D3DRS_CULLMODE, d.cullMode);
-        dev->SetRenderState(D3DRS_DEPTHBIAS, d.depthBias);
-        dev->SetStreamSource(0, d.vb, 0, d.stride);
-        dev->SetIndices(d.ib);
+        if (d.cullMode != lastCull) {
+            dev->SetRenderState(D3DRS_CULLMODE, d.cullMode);
+            lastCull = d.cullMode;
+        }
+        if (d.depthBias != lastBias) {
+            dev->SetRenderState(D3DRS_DEPTHBIAS, d.depthBias);
+            lastBias = d.depthBias;
+        }
+        if (d.vb != lastVb || d.stride != lastStride) {
+            dev->SetStreamSource(0, d.vb, 0, d.stride);
+            lastVb = d.vb;
+            lastStride = d.stride;
+        }
+        if (d.ib != lastIb) {
+            dev->SetIndices(d.ib);
+            lastIb = d.ib;
+        }
         dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, d.numVerts, 0, d.primCount);
     }
 
@@ -939,13 +1184,9 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
     }
     DrawFullscreenQuad(dev, physW, physH, 1.0f, 1.0f);
 
-    // Unbind textures & restore original render target + state
-    dev->SetTexture(0, nullptr);
-    dev->SetTexture(1, nullptr);
-    dev->SetTexture(2, nullptr);
-    dev->SetRenderTarget(0, savedRt);
+    // Restore original depth-stencil & state (savedRt is already bound from Pass 5)
     dev->SetDepthStencilSurface(savedDs);
-    s_res.stateBlock->Apply();
+    savedState.Restore();
     InvalidateEngineTextureCache();
 
     SafeRelease(savedDs);
@@ -958,6 +1199,10 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
 
 void __cdecl RenderDeferredEdgeTimer3D(const uint8_t* renderer) {
     if (g_motionBlur == 0u || renderer == nullptr) return;
+    if (GetEffectiveEdgeTimerMode() != 2u) {
+        RenderEdgeTimer3D();
+        return;
+    }
     IDirect3DDevice9* dev = *reinterpret_cast<IDirect3DDevice9* const*>(renderer + 0xcc);
     if (dev == nullptr) {
         RenderEdgeTimer3D();
@@ -1209,9 +1454,9 @@ void __cdecl MotionBlur_RecordSubMeshDraw(
     ObjKey key{reinterpret_cast<uintptr_t>(entityPtr), reinterpret_cast<uintptr_t>(subMesh), 0u};
     if (isDynamic) {
         EntitySubPair pair{key.entity, key.subMesh};
-        uint32_t& occ = s_frameOccurMap[pair];
+        uint32_t& occ = s_frameOccurMap.getOrInsert(pair, 0u);
         key.occ = occ++;
-        s_currWorldMap[key] = currWorld;
+        s_currWorldMap.insertOrAssign(key, currWorld);
     }
 
     RecordedDraw rec{};
@@ -1319,9 +1564,9 @@ void __cdecl MotionBlur_RecordCubeProxyDraw(void* d3dDevPtr, const uint8_t* cube
 
     ObjKey key{reinterpret_cast<uintptr_t>(cube), reinterpret_cast<uintptr_t>(subMesh), 0u};
     EntitySubPair pair{key.entity, key.subMesh};
-    uint32_t& occ = s_frameOccurMap[pair];
+    uint32_t& occ = s_frameOccurMap.getOrInsert(pair, 0u);
     key.occ = occ++;
-    s_currWorldMap[key] = currWorld;
+    s_currWorldMap.insertOrAssign(key, currWorld);
 
     if (!emitVelocity) return;
 
@@ -1354,13 +1599,7 @@ void __cdecl ResetMotionBlurHistory() {
 void __cdecl ResetMotionBlurEntity(const void* entityPtr) {
     if (entityPtr == nullptr) return;
     const uintptr_t e = reinterpret_cast<uintptr_t>(entityPtr);
-    for (auto it = s_prevWorldMap.begin(); it != s_prevWorldMap.end(); ) {
-        if (it->first.entity == e) {
-            it = s_prevWorldMap.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    s_prevWorldMap.eraseIf([e](const ObjKey& k) { return k.entity == e; });
 }
 
 void __cdecl ReleaseMotionBlurResources() {

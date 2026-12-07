@@ -67,9 +67,15 @@ static bool IsAudioMutedByFocus() {
 
 static void __stdcall RendererBeginSceneTexFlags_Impl(void* dev) {
     if (g_muteUnfocused != 0 || g_focusMuteApplied) {
-        bool focused = QueryWindowFocused(nullptr);
-        if (focused != g_windowFocused) {
-            g_windowFocused = focused;
+        // WndProc handles focus events immediately; poll at 10 Hz as a lightweight safety fallback.
+        static DWORD s_lastFocusPoll = 0;
+        DWORD now = GetTickCount();
+        if (s_lastFocusPoll == 0 || (now - s_lastFocusPoll) >= 100u) {
+            s_lastFocusPoll = now;
+            bool focused = QueryWindowFocused(nullptr);
+            if (focused != g_windowFocused) {
+                g_windowFocused = focused;
+            }
         }
         SyncFocusAudioMute();
     }

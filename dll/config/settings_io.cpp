@@ -531,7 +531,7 @@ static void SaveModSettings() {
     uint8_t speedometerPos = (g_speedometerPos < HUD_POS_COUNT) ? g_speedometerPos : HUD_POS_BR;
 
     std::string out;
-    out.reserve(1536);
+    out.reserve(4096);
     out += "; EDGE PC Mod settings (auto-managed)\r\n";
     out += "[edgemod]\r\n";
     auto writeInt = [&](const char* k, int32_t v) {
@@ -678,9 +678,6 @@ static void SaveModSettings() {
         ptr += written;
         remaining -= written;
     }
-    if (writeOk) {
-        FlushFileBuffers(hFile);
-    }
     CloseHandle(hFile);
 
     if (!writeOk) {
@@ -690,7 +687,7 @@ static void SaveModSettings() {
 
     bool moved = false;
     for (int attempt = 0; attempt < 3; ++attempt) {
-        if (MoveFileExW(tmpPath, iniPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        if (MoveFileExW(tmpPath, iniPath, MOVEFILE_REPLACE_EXISTING)) {
             moved = true;
             break;
         }

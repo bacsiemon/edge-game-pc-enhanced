@@ -408,7 +408,7 @@ struct OptTooltipLayout {
     int      cardH = 0;
     int      notchY = 0;
     int      lineStep = 18;
-    std::vector<std::wstring> lines;
+    const std::vector<std::wstring>* linesPtr = nullptr;
 };
 
 OptTooltipLayout ResolveTooltipLayout(uint32_t expectedState) {
@@ -501,15 +501,32 @@ OptTooltipLayout ResolveTooltipLayout(uint32_t expectedState) {
 
     int maxCardW = (std::min)(topDocked ? kTooltipPreviewMaxW : kTooltipMaxCardW, availW);
     int maxTextW = (std::max)(40, maxCardW - 2 * kTooltipPadX);
-    int widestLineW = 0;
-    WrapTooltipLines(text, maxTextW, out.lines, &widestLineW);
-    if (out.lines.empty()) return out;
 
     uint8_t rawGlyphH = *reinterpret_cast<const uint8_t*>(0x5f91e9);
+    static const wchar_t* s_wrapTextPtr = nullptr;
+    static std::wstring   s_wrapTextCopy;
+    static int            s_wrapMaxTextW = -1;
+    static uint8_t        s_wrapGlyphH   = 0;
+    static int            s_wrapWidestW  = 0;
+    static std::vector<std::wstring> s_wrapLines;
+
+    bool cacheHit = (s_wrapMaxTextW == maxTextW && s_wrapGlyphH == rawGlyphH &&
+                     ((s_wrapTextPtr == text) || (s_wrapTextCopy == text)));
+    if (!cacheHit) {
+        s_wrapLines.clear();
+        s_wrapWidestW = 0;
+        WrapTooltipLines(text, maxTextW, s_wrapLines, &s_wrapWidestW);
+        s_wrapTextPtr  = text;
+        s_wrapTextCopy = text;
+        s_wrapMaxTextW = maxTextW;
+        s_wrapGlyphH   = rawGlyphH;
+    }
+    if (s_wrapLines.empty()) return out;
+    int widestLineW = s_wrapWidestW;
     int glyphH = (rawGlyphH > 0) ? static_cast<int>(rawGlyphH) : 9;
     int charH = (std::max)(8, (glyphH * kTooltipScale + 0xfff) >> 12);
     int lineStep = charH + kTooltipLineGap;
-    int nLines = static_cast<int>(out.lines.size());
+    int nLines = static_cast<int>(s_wrapLines.size());
     int textBlockH = nLines * charH + (nLines - 1) * kTooltipLineGap;
 
     int cardW = std::clamp(widestLineW + 2 * kTooltipPadX, (std::min)(kTooltipMinCardW, maxCardW), maxCardW);
@@ -532,6 +549,7 @@ OptTooltipLayout ResolveTooltipLayout(uint32_t expectedState) {
     out.cardH    = cardH;
     out.notchY   = notchY;
     out.lineStep = lineStep;
+    out.linesPtr = &s_wrapLines;
     return out;
 }
 
@@ -541,7 +559,7 @@ struct OptTooltipState {
 
     void Reset() {
         cur.valid = false;
-        cur.lines.clear();
+        cur.linesPtr = nullptr;
     }
 };
 
@@ -585,7 +603,7 @@ bool __cdecl GetActiveOptionsTooltipRect(
 
 void __cdecl RenderOptionsTooltipOverlay(uint8_t* renderer, uint32_t expectedState) {
     if (g_tooltip.ownerState != expectedState || !g_tooltip.cur.valid ||
-        g_tooltip.cur.lines.empty()) {
+        g_tooltip.cur.linesPtr == nullptr || g_tooltip.cur.linesPtr->empty()) {
         return;
     }
     uint8_t* sm = GetScreenMgr();
@@ -642,7 +660,7 @@ void __cdecl RenderOptionsTooltipOverlay(uint8_t* renderer, uint32_t expectedSta
     *pFontCol = textRgba;
     const int textX = cardX + kTooltipPadX;
     int textY = cardY + kTooltipPadY;
-    for (const std::wstring& line : g_tooltip.cur.lines) {
+    for (const std::wstring& line : *g_tooltip.cur.linesPtr) {
         EdgeWString ws{};
         ws.set_literal(line.c_str(), static_cast<uint32_t>(line.size()));
         Game_DrawText(&ws, textX, textY, kTooltipScale, kTooltipScale, kTooltipExtraX, 0, 0x14);

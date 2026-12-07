@@ -74,17 +74,25 @@ static inline float ClampSample(float x) {
     return x;
 }
 
+static inline int16_t FloatToInt16Fast(float val) {
+    const float clamped = ClampSample(val);
+    const float scaled = clamped * 32767.0f;
+    return static_cast<int16_t>(scaled + ((scaled >= 0.0f) ? 0.5f : -0.5f));
+}
+
 static void WriteTypedSample(uint32_t sampleType, void* basePtr, uint32_t idx, float val) {
     const float clamped = ClampSample(val);
     switch (sampleType) {
-    case 0:
-        reinterpret_cast<int8_t*>(basePtr)[idx] = static_cast<int8_t>(std::lrint(clamped * 127.0f));
+    case 0: {
+        const float s = clamped * 127.0f;
+        reinterpret_cast<int8_t*>(basePtr)[idx] = static_cast<int8_t>(s + ((s >= 0.0f) ? 0.5f : -0.5f));
         break;
+    }
     case 1:
-        reinterpret_cast<uint8_t*>(basePtr)[idx] = static_cast<uint8_t>(std::lrint((clamped + 1.0f) * 127.5f));
+        reinterpret_cast<uint8_t*>(basePtr)[idx] = static_cast<uint8_t>((clamped + 1.0f) * 127.5f + 0.5f);
         break;
     case 2:
-        reinterpret_cast<int16_t*>(basePtr)[idx] = static_cast<int16_t>(std::lrint(clamped * 32767.0f));
+        reinterpret_cast<int16_t*>(basePtr)[idx] = FloatToInt16Fast(clamped);
         break;
     case 3:
         reinterpret_cast<float*>(basePtr)[idx] = clamped;
@@ -164,9 +172,21 @@ uint32_t EdgeAudioDecoder::decodeDeinterleaved(
     const uint32_t srcCh = sourceChannels();
     if (srcCh == 0) return 0;
 
-    m_scratch.resize(static_cast<size_t>(frames) * srcCh);
+    const size_t need = static_cast<size_t>(frames) * srcCh;
+    if (m_scratch.size() < need) m_scratch.resize(need);
     const uint32_t got = decodeFloatFrames(m_scratch.data(), frames);
     if (got > 0) m_decodedAnySinceRewind = true;
+
+    if (sampleType == 2u && srcCh == 2u && channels == 2u && ppChannels[0] != nullptr && ppChannels[1] != nullptr) {
+        auto* dstL = reinterpret_cast<int16_t*>(ppChannels[0]) + offset;
+        auto* dstR = reinterpret_cast<int16_t*>(ppChannels[1]) + offset;
+        const float* src = m_scratch.data();
+        for (uint32_t f = 0; f < got; ++f) {
+            dstL[f] = FloatToInt16Fast(src[f * 2u + 0u]);
+            dstR[f] = FloatToInt16Fast(src[f * 2u + 1u]);
+        }
+        return got;
+    }
 
     for (uint32_t f = 0; f < got; ++f) {
         const float* frm = m_scratch.data() + static_cast<size_t>(f) * srcCh;
@@ -187,9 +207,20 @@ uint32_t EdgeAudioDecoder::decodeInterleaved(
     const uint32_t srcCh = sourceChannels();
     if (srcCh == 0) return 0;
 
-    m_scratch.resize(static_cast<size_t>(frames) * srcCh);
+    const size_t need = static_cast<size_t>(frames) * srcCh;
+    if (m_scratch.size() < need) m_scratch.resize(need);
     const uint32_t got = decodeFloatFrames(m_scratch.data(), frames);
     if (got > 0) m_decodedAnySinceRewind = true;
+
+    if (sampleType == 2u && srcCh == channels) {
+        auto* dst = reinterpret_cast<int16_t*>(pBuffer) + static_cast<size_t>(offset) * channels;
+        const float* src = m_scratch.data();
+        const size_t totalSamples = static_cast<size_t>(got) * channels;
+        for (size_t i = 0; i < totalSamples; ++i) {
+            dst[i] = FloatToInt16Fast(src[i]);
+        }
+        return got;
+    }
 
     for (uint32_t f = 0; f < got; ++f) {
         const float* frm = m_scratch.data() + static_cast<size_t>(f) * srcCh;
@@ -450,8 +481,15 @@ protected:
                     if (SUCCEEDED(buf->Lock(&pData, nullptr, &cbLen)) && pData != nullptr && cbLen >= 4) {
                         const size_t nSamples = cbLen / sizeof(int16_t);
                         const int16_t* pcm = reinterpret_cast<const int16_t*>(pData);
+                        const size_t oldSz = m_fifo.size();
+                        if (m_fifo.capacity() < oldSz + nSamples) {
+                            m_fifo.reserve((std::max)(oldSz + nSamples, size_t(32768u)));
+                        }
+                        m_fifo.resize(oldSz + nSamples);
+                        float* dst = m_fifo.data() + oldSz;
+                        constexpr float kInv32768 = 1.0f / 32768.0f;
                         for (size_t i = 0; i < nSamples; ++i) {
-                            m_fifo.push_back(static_cast<float>(pcm[i]) / 32768.0f);
+                            dst[i] = static_cast<float>(pcm[i]) * kInv32768;
                         }
                         buf->Unlock();
                     }
@@ -538,8 +576,9 @@ static uint8_t __stdcall OpenMusicDecoder_Impl(uint8_t* mp, const EdgeString* pa
         return 0;
     }
 
-    std::string sfPath = GetActiveSoundFontPath();
-    float sfGainDb = GetActiveSoundFontGainDb();
+    const bool isMidi = EndsWithNoCase(fullPath, ".mid") || EndsWithNoCase(fullPath, ".midi");
+    std::string sfPath = isMidi ? GetActiveSoundFontPath() : std::string();
+    float sfGainDb = isMidi ? GetActiveSoundFontGainDb() : 0.0f;
     auto* dec = static_cast<EdgeAudioDecoder*>(CreateCustomMusicDecoder(fullPath.c_str(), sfPath.c_str(), sfGainDb));
     if (dec == nullptr) {
         return 0;
@@ -584,7 +623,6 @@ void* CreateCustomMusicDecoder(const char* fullPath, const char* soundFontPath, 
     std::string p(fullPath);
 
     if (EndsWithNoCase(p, ".mid") || EndsWithNoCase(p, ".midi")) {
-        const MidiTuningConfig cfg = GetActiveMidiTuningConfig();
         return CreateMidiMusicDecoder(fullPath, soundFontPath, soundFontGainDb);
     }
     if (EndsWithNoCase(p, ".mp3")) {

@@ -197,6 +197,107 @@ static void ResetEdge3DState() {
     g_slotState[1].active = false;
 }
 
+struct ScopedEdgeTimer2DD3DState {
+    IDirect3DDevice9* dev = nullptr;
+    DWORD rsLighting = 0, rsCull = 0, rsZEnable = 0, rsZWrite = 0;
+    DWORD rsAlphaBlend = 0, rsSrcBlend = 0, rsDstBlend = 0, rsAlphaTest = 0;
+    DWORD rsFog = 0, rsColorVert = 0, rsDiffuseSrc = 0;
+    DWORD tss0ColorOp = 0, tss0ColorArg1 = 0, tss0AlphaOp = 0, tss0AlphaArg1 = 0;
+    DWORD tss1ColorOp = 0, tss1AlphaOp = 0;
+    DWORD savedFvf = 0;
+    IDirect3DVertexDeclaration9* savedDecl = nullptr;
+    IDirect3DBaseTexture9* savedTex0 = nullptr;
+    IDirect3DPixelShader9* savedPs = nullptr;
+    bool valid = false;
+
+    explicit ScopedEdgeTimer2DD3DState(IDirect3DDevice9* d) : dev(d) {
+        if (dev == nullptr) return;
+        dev->GetRenderState(D3DRS_LIGHTING, &rsLighting);
+        dev->GetRenderState(D3DRS_CULLMODE, &rsCull);
+        dev->GetRenderState(D3DRS_ZENABLE, &rsZEnable);
+        dev->GetRenderState(D3DRS_ZWRITEENABLE, &rsZWrite);
+        dev->GetRenderState(D3DRS_ALPHABLENDENABLE, &rsAlphaBlend);
+        dev->GetRenderState(D3DRS_SRCBLEND, &rsSrcBlend);
+        dev->GetRenderState(D3DRS_DESTBLEND, &rsDstBlend);
+        dev->GetRenderState(D3DRS_ALPHATESTENABLE, &rsAlphaTest);
+        dev->GetRenderState(D3DRS_FOGENABLE, &rsFog);
+        dev->GetRenderState(D3DRS_COLORVERTEX, &rsColorVert);
+        dev->GetRenderState(D3DRS_DIFFUSEMATERIALSOURCE, &rsDiffuseSrc);
+        dev->GetTextureStageState(0, D3DTSS_COLOROP, &tss0ColorOp);
+        dev->GetTextureStageState(0, D3DTSS_COLORARG1, &tss0ColorArg1);
+        dev->GetTextureStageState(0, D3DTSS_ALPHAOP, &tss0AlphaOp);
+        dev->GetTextureStageState(0, D3DTSS_ALPHAARG1, &tss0AlphaArg1);
+        dev->GetTextureStageState(1, D3DTSS_COLOROP, &tss1ColorOp);
+        dev->GetTextureStageState(1, D3DTSS_ALPHAOP, &tss1AlphaOp);
+        dev->GetFVF(&savedFvf);
+        if (savedFvf == 0) {
+            dev->GetVertexDeclaration(&savedDecl);
+        }
+        dev->GetTexture(0, &savedTex0);
+        dev->GetPixelShader(&savedPs);
+        valid = true;
+
+        if (savedPs != nullptr) dev->SetPixelShader(nullptr);
+        if (savedTex0 != nullptr) dev->SetTexture(0, nullptr);
+        dev->SetFVF(kTimer2DFvf);
+        dev->SetRenderState(D3DRS_LIGHTING, FALSE);
+        dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+        dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        dev->SetRenderState(D3DRS_COLORVERTEX, TRUE);
+        dev->SetRenderState(D3DRS_DIFFUSEMATERIALSOURCE, D3DMCS_COLOR1);
+        dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+        dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+        dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+        dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        dev->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+    }
+
+    ~ScopedEdgeTimer2DD3DState() {
+        if (!valid || dev == nullptr) return;
+        dev->SetRenderState(D3DRS_LIGHTING, rsLighting);
+        dev->SetRenderState(D3DRS_CULLMODE, rsCull);
+        dev->SetRenderState(D3DRS_ZENABLE, rsZEnable);
+        dev->SetRenderState(D3DRS_ZWRITEENABLE, rsZWrite);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, rsAlphaBlend);
+        dev->SetRenderState(D3DRS_SRCBLEND, rsSrcBlend);
+        dev->SetRenderState(D3DRS_DESTBLEND, rsDstBlend);
+        dev->SetRenderState(D3DRS_ALPHATESTENABLE, rsAlphaTest);
+        dev->SetRenderState(D3DRS_FOGENABLE, rsFog);
+        dev->SetRenderState(D3DRS_COLORVERTEX, rsColorVert);
+        dev->SetRenderState(D3DRS_DIFFUSEMATERIALSOURCE, rsDiffuseSrc);
+        dev->SetTextureStageState(0, D3DTSS_COLOROP, tss0ColorOp);
+        dev->SetTextureStageState(0, D3DTSS_COLORARG1, tss0ColorArg1);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAOP, tss0AlphaOp);
+        dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, tss0AlphaArg1);
+        dev->SetTextureStageState(1, D3DTSS_COLOROP, tss1ColorOp);
+        dev->SetTextureStageState(1, D3DTSS_ALPHAOP, tss1AlphaOp);
+        if (savedFvf != 0) {
+            dev->SetFVF(savedFvf);
+        } else if (savedDecl != nullptr) {
+            dev->SetVertexDeclaration(savedDecl);
+        }
+        if (savedDecl != nullptr) savedDecl->Release();
+        if (savedTex0 != nullptr) {
+            dev->SetTexture(0, savedTex0);
+            savedTex0->Release();
+        }
+        if (savedPs != nullptr) {
+            dev->SetPixelShader(savedPs);
+            savedPs->Release();
+        }
+
+        uint32_t* tcache = *reinterpret_cast<uint32_t**>(0x5f87cc);
+        if (tcache != nullptr) *tcache = 0;
+    }
+};
+
 struct ScopedEdgeTimer3DD3DState {
     IDirect3DDevice9* dev = nullptr;
     D3DMATRIX savedWorld{};
@@ -648,10 +749,12 @@ static bool RenderEdgeTimer2DAtPos(
         static_cast<uint8_t>(rgb & 0xffu)
     );
 
-    std::vector<TimerVert2D> shadowVerts;
-    std::vector<TimerVert2D> fgVerts;
-    shadowVerts.reserve(160);
-    fgVerts.reserve(160);
+    static std::vector<TimerVert2D> shadowVerts;
+    static std::vector<TimerVert2D> fgVerts;
+    shadowVerts.clear();
+    fgVerts.clear();
+    if (shadowVerts.capacity() < 160u) shadowVerts.reserve(160u);
+    if (fgVerts.capacity() < 160u) fgVerts.reserve(160u);
 
     float shadowOff = 1.25f * u;
     float intScale  = bounceF * u;
@@ -684,8 +787,7 @@ static bool RenderEdgeTimer2DAtPos(
     if (shadowVerts.empty() && fgVerts.empty()) return true;
 
     reinterpret_cast<void(__thiscall*)(void*)>(0x407410)(renderer);
-    ScopedEdgeTimer3DD3DState guard(dev);
-    dev->SetFVF(kTimer2DFvf);
+    ScopedEdgeTimer2DD3DState guard(dev);
     if (!shadowVerts.empty()) {
         dev->DrawPrimitiveUP(
             D3DPT_TRIANGLELIST,
@@ -786,21 +888,41 @@ void __cdecl RenderEdgeTimer3D() {
         return;
     }
 
+    bool anyActive = (ws[0x6c] != 0u) || (ws[0x6d] != 0u && ws[0x48] != 0u);
+    GhostEdgeTimerState ghostStates[3]{};
+    int ghostCnt = GetGhostEdgeTimerStates(ghostStates);
+    if (!anyActive) {
+        for (int i = 0; i < ghostCnt; ++i) {
+            if (ghostStates[i].active) {
+                anyActive = true;
+                break;
+            }
+        }
+    }
+    if (!anyActive) {
+        ResetEdge3DState();
+        return;
+    }
+
     D3DMATRIX view{}, proj{};
     bool useAA = EnsureEdgeTimer3DResources(dev) &&
                  SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &view)) &&
                  SUCCEEDED(dev->GetTransform(D3DTS_PROJECTION, &proj));
 
-    std::vector<TimerVert3DAA> shadowVertsAA;
-    std::vector<TimerVert3DAA> fgVertsAA;
-    std::vector<TimerVert3D> shadowVerts;
-    std::vector<TimerVert3D> fgVerts;
+    static std::vector<TimerVert3DAA> shadowVertsAA;
+    static std::vector<TimerVert3DAA> fgVertsAA;
+    static std::vector<TimerVert3D> shadowVerts;
+    static std::vector<TimerVert3D> fgVerts;
+    shadowVertsAA.clear();
+    fgVertsAA.clear();
+    shadowVerts.clear();
+    fgVerts.clear();
     if (useAA) {
-        shadowVertsAA.reserve(64);
-        fgVertsAA.reserve(64);
+        if (shadowVertsAA.capacity() < 64u) shadowVertsAA.reserve(64u);
+        if (fgVertsAA.capacity() < 64u) fgVertsAA.reserve(64u);
     } else {
-        shadowVerts.reserve(256);
-        fgVerts.reserve(256);
+        if (shadowVerts.capacity() < 256u) shadowVerts.reserve(256u);
+        if (fgVerts.capacity() < 256u) fgVerts.reserve(256u);
     }
 
     auto emitTimer3D = [&](
@@ -885,10 +1007,8 @@ void __cdecl RenderEdgeTimer3D() {
 
     // Emit translucent Ghost 3D Edge Timers first so player/dark-cube timers draw cleanly on top
     {
-        GhostEdgeTimerState states[3]{};
-        int cnt = GetGhostEdgeTimerStates(states);
-        for (int i = cnt - 1; i >= 0; --i) {
-            const GhostEdgeTimerState& gst = states[i];
+        for (int i = ghostCnt - 1; i >= 0; --i) {
+            const GhostEdgeTimerState& gst = ghostStates[i];
             if (!gst.active) continue;
             Edge3DSlotState ghostSt{};
             ghostSt.active  = true;

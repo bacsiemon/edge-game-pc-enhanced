@@ -600,9 +600,11 @@ static void __fastcall Hook_BumperRender(uint8_t* bumper) {
         lightGuard.BeginRestorePc();
     }
 
-    // Always flush tcache[0] even if styles match: Java/themed bumpers use distinct D3D9 textures
-    // on the same engine Texture* (levelwall_<t+1>.img).
-    OnColorThemeChanged();
+    // Only flush tcache[0] when WALL_TARGET_BUMPER can resolve a different D3D9 texture than WALL_TARGET_TERRAIN.
+    const bool needBumperTexFlush = (bumperStyle != eff.terrain) || (bumperStyle == 2u) || IsGraphicsPreviewActive();
+    if (needBumperTexFlush) {
+        OnColorThemeChanged();
+    }
     g_wallDrawTarget = WALL_TARGET_BUMPER;
 
     {
@@ -666,7 +668,9 @@ static void __fastcall Hook_BumperRender(uint8_t* bumper) {
     }
 
     g_wallDrawTarget = WALL_TARGET_TERRAIN;
-    OnColorThemeChanged();
+    if (needBumperTexFlush) {
+        OnColorThemeChanged();
+    }
 
     if (bumperStyle != 0u && renderer != nullptr) {
         reinterpret_cast<SetLightingFn>(0x405e40)(renderer, 1);

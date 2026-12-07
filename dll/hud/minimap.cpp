@@ -67,18 +67,63 @@ static void EnsureTerrainTexture(IDirect3DDevice9* dev, uint8_t* level) {
                          sizeX != g_mmSizeX || sizeZ != g_mmSizeZ ||
                          heightTiles != g_mmHeightTiles || g_mmTerrainTex == nullptr);
 
-    bool fpDirty = levelChanged || (static_cast<int32_t>(g_mmFpFallenState.size()) != fpCount);
-    if (!fpDirty && fpCount > 0) {
+    bool fpSizeChanged = levelChanged || (static_cast<int32_t>(g_mmFpFallenState.size()) != fpCount);
+    int32_t dirtyMinX = sizeX, dirtyMaxX = -1;
+    int32_t dirtyMinZ = sizeZ, dirtyMaxZ = -1;
+    bool fpDirty = fpSizeChanged;
+    if (!fpSizeChanged && fpCount > 0) {
         for (int32_t i = 0; i < fpCount; ++i) {
             const uint8_t* fp = fps[i];
             uint8_t fallen = (fp != nullptr && *reinterpret_cast<const int32_t*>(fp + 0x0c) <= -600) ? 1u : 0u;
             if (g_mmFpFallenState[i] != fallen) {
                 fpDirty = true;
-                break;
+                g_mmFpFallenState[i] = fallen;
+                if (fp != nullptr) {
+                    int32_t gx = *reinterpret_cast<const int32_t*>(fp + 0x04) / 30;
+                    int32_t gz = *reinterpret_cast<const int32_t*>(fp + 0x08) / 30;
+                    if (gx >= 0 && gx < sizeX && gz >= 0 && gz < sizeZ) {
+                        if (gx < dirtyMinX) dirtyMinX = gx;
+                        if (gx > dirtyMaxX) dirtyMaxX = gx;
+                        if (gz < dirtyMinZ) dirtyMinZ = gz;
+                        if (gz > dirtyMaxZ) dirtyMaxZ = gz;
+                    }
+                }
             }
         }
     }
     if (!fpDirty) return;
+
+    auto computeTerrainPixel = [&](int32_t gx, int32_t gz) -> uint32_t {
+        int32_t rowOffset = gz * sizeX;
+        for (int32_t y = heightTiles; y >= 1; --y) {
+            const uint8_t* layer = grid[y];
+            if (layer != nullptr && layer[rowOffset + gx] > 0) {
+                uint8_t shade = (y == 1) ? 0x8Bu
+                              : (y == 2) ? 0xABu
+                              : (y == 3) ? 0xCDu
+                                         : 0xE5u;
+                return D3DCOLOR_ARGB(255, shade, shade, shade);
+            }
+        }
+        return 0u;
+    };
+
+    // Fast sub-rect update when only falling platform states changed on the same cached texture.
+    if (!fpSizeChanged && dirtyMinX <= dirtyMaxX && dirtyMinZ <= dirtyMaxZ) {
+        RECT dirtyRect{dirtyMinX, dirtyMinZ, dirtyMaxX + 1, dirtyMaxZ + 1};
+        D3DLOCKED_RECT locked{};
+        if (SUCCEEDED(g_mmTerrainTex->LockRect(0, &locked, &dirtyRect, 0)) && locked.pBits != nullptr) {
+            uint8_t* dstBase = static_cast<uint8_t*>(locked.pBits);
+            for (int32_t gz = dirtyMinZ; gz <= dirtyMaxZ; ++gz) {
+                uint32_t* row = reinterpret_cast<uint32_t*>(dstBase + (gz - dirtyMinZ) * locked.Pitch);
+                for (int32_t gx = dirtyMinX; gx <= dirtyMaxX; ++gx) {
+                    row[gx - dirtyMinX] = computeTerrainPixel(gx, gz);
+                }
+            }
+            g_mmTerrainTex->UnlockRect(0);
+            return;
+        }
+    }
 
     int32_t reqTexW = NextPow2(sizeX);
     int32_t reqTexH = NextPow2(sizeZ);
@@ -112,21 +157,8 @@ static void EnsureTerrainTexture(IDirect3DDevice9* dev, uint8_t* level) {
             std::memset(row, 0, static_cast<size_t>(g_mmTexW) * 4u);
             continue;
         }
-        int32_t rowOffset = gz * sizeX;
         for (int32_t gx = 0; gx < sizeX; ++gx) {
-            uint32_t pixel = 0;
-            for (int32_t y = heightTiles; y >= 1; --y) {
-                const uint8_t* layer = grid[y];
-                if (layer != nullptr && layer[rowOffset + gx] > 0) {
-                    uint8_t shade = (y == 1) ? 0x8Bu
-                                  : (y == 2) ? 0xABu
-                                  : (y == 3) ? 0xCDu
-                                             : 0xE5u;
-                    pixel = D3DCOLOR_ARGB(255, shade, shade, shade);
-                    break;
-                }
-            }
-            row[gx] = pixel;
+            row[gx] = computeTerrainPixel(gx, gz);
         }
         for (int32_t gx = sizeX; gx < g_mmTexW; ++gx) {
             row[gx] = 0;

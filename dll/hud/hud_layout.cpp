@@ -1,8 +1,10 @@
 #include "hud/hud_layout.h"
+#include <d3d9.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace edgemod {
 
@@ -79,29 +81,157 @@ void DrawSmoothRainbowSpriteAtFrac(
     drawSpriteAlpha(sprites[idx1], 0, 0, w, h, x, y, a2);
 }
 
-void DrawHudPanelBgAndBorder(
+static inline D3DCOLOR RgbaToD3DColor(uint32_t rgba) {
+    uint8_t r = static_cast<uint8_t>(rgba & 0xffu);
+    uint8_t g = static_cast<uint8_t>((rgba >> 8) & 0xffu);
+    uint8_t b = static_cast<uint8_t>((rgba >> 16) & 0xffu);
+    uint8_t a = static_cast<uint8_t>((rgba >> 24) & 0xffu);
+    return D3DCOLOR_ARGB(a, r, g, b);
+}
+
+void DrawBatchedHudQuads2D(const HudQuad2D* quads, size_t count) {
+    if (quads == nullptr || count == 0) return;
+    uint8_t* renderer = GetRenderer();
+    IDirect3DDevice9* dev = (renderer != nullptr)
+        ? *reinterpret_cast<IDirect3DDevice9**>(renderer + 0xcc)
+        : nullptr;
+    if (dev == nullptr) {
+        for (size_t i = 0; i < count; ++i) {
+            uint32_t c = quads[i].rgba;
+            Game_DrawQuad(
+                static_cast<int>(quads[i].x), static_cast<int>(quads[i].y),
+                static_cast<int>(quads[i].w), static_cast<int>(quads[i].h), &c
+            );
+        }
+        return;
+    }
+
+    struct BatchVert2D {
+        float x, y, z;
+        D3DCOLOR col;
+    };
+    static std::vector<BatchVert2D> s_verts;
+    s_verts.clear();
+    if (s_verts.capacity() < count * 6u) {
+        s_verts.reserve(count * 6u);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (quads[i].w <= 0.0f || quads[i].h <= 0.0f) continue;
+        float x0 = quads[i].x;
+        float x1 = quads[i].x + quads[i].w;
+        float y0 = -quads[i].y;
+        float y1 = -(quads[i].y + quads[i].h);
+        D3DCOLOR col = RgbaToD3DColor(quads[i].rgba);
+        s_verts.push_back({x0, y0, 0.0f, col});
+        s_verts.push_back({x1, y0, 0.0f, col});
+        s_verts.push_back({x1, y1, 0.0f, col});
+        s_verts.push_back({x0, y0, 0.0f, col});
+        s_verts.push_back({x1, y1, 0.0f, col});
+        s_verts.push_back({x0, y1, 0.0f, col});
+    }
+    if (s_verts.empty()) return;
+
+    DWORD savedFvf = 0, savedLighting = 0, savedZEnable = 0, savedCull = 0;
+    DWORD savedColorVert = 0, savedDiffuseSrc = 0;
+    DWORD savedColorOp = 0, savedColorArg1 = 0, savedAlphaOp = 0, savedAlphaArg1 = 0;
+    DWORD savedTss1Color = 0, savedTss1Alpha = 0;
+    IDirect3DBaseTexture9* savedTex0 = nullptr;
+    dev->GetFVF(&savedFvf);
+    dev->GetRenderState(D3DRS_LIGHTING, &savedLighting);
+    dev->GetRenderState(D3DRS_ZENABLE, &savedZEnable);
+    dev->GetRenderState(D3DRS_CULLMODE, &savedCull);
+    dev->GetRenderState(D3DRS_COLORVERTEX, &savedColorVert);
+    dev->GetRenderState(D3DRS_DIFFUSEMATERIALSOURCE, &savedDiffuseSrc);
+    dev->GetTextureStageState(0, D3DTSS_COLOROP, &savedColorOp);
+    dev->GetTextureStageState(0, D3DTSS_COLORARG1, &savedColorArg1);
+    dev->GetTextureStageState(0, D3DTSS_ALPHAOP, &savedAlphaOp);
+    dev->GetTextureStageState(0, D3DTSS_ALPHAARG1, &savedAlphaArg1);
+    dev->GetTextureStageState(1, D3DTSS_COLOROP, &savedTss1Color);
+    dev->GetTextureStageState(1, D3DTSS_ALPHAOP, &savedTss1Alpha);
+    dev->GetTexture(0, &savedTex0);
+
+    dev->SetFVF(D3DFVF_XYZ | D3DFVF_DIFFUSE);
+    if (savedTex0 != nullptr) dev->SetTexture(0, nullptr);
+    dev->SetRenderState(D3DRS_LIGHTING, FALSE);
+    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+    dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    dev->SetRenderState(D3DRS_COLORVERTEX, TRUE);
+    dev->SetRenderState(D3DRS_DIFFUSEMATERIALSOURCE, D3DMCS_COLOR1);
+    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    dev->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+
+    dev->DrawPrimitiveUP(
+        D3DPT_TRIANGLELIST,
+        static_cast<UINT>(s_verts.size() / 3u),
+        s_verts.data(),
+        sizeof(BatchVert2D)
+    );
+
+    if (savedTex0 != nullptr) {
+        dev->SetTexture(0, savedTex0);
+        savedTex0->Release();
+    }
+    dev->SetTextureStageState(1, D3DTSS_ALPHAOP, savedTss1Alpha);
+    dev->SetTextureStageState(1, D3DTSS_COLOROP, savedTss1Color);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, savedAlphaArg1);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, savedAlphaOp);
+    dev->SetTextureStageState(0, D3DTSS_COLORARG1, savedColorArg1);
+    dev->SetTextureStageState(0, D3DTSS_COLOROP, savedColorOp);
+    dev->SetRenderState(D3DRS_DIFFUSEMATERIALSOURCE, savedDiffuseSrc);
+    dev->SetRenderState(D3DRS_COLORVERTEX, savedColorVert);
+    dev->SetRenderState(D3DRS_CULLMODE, savedCull);
+    dev->SetRenderState(D3DRS_ZENABLE, savedZEnable);
+    dev->SetRenderState(D3DRS_LIGHTING, savedLighting);
+    if (savedFvf != 0) dev->SetFVF(savedFvf);
+    uint32_t* tcache = *reinterpret_cast<uint32_t**>(0x5f87cc);
+    if (tcache != nullptr) *tcache = 0;
+}
+
+void AppendHudPanelBgAndBorderQuads(
+    HudQuad2D* out, size_t* count, size_t cap,
     int panelW, int panelH, int32_t opacityPct, uint8_t fgAlpha,
     bool drawTop, bool drawBottom, bool drawLeft, bool drawRight
 ) {
+    if (out == nullptr || count == nullptr) return;
+    auto push = [&](float x, float y, float w, float h, uint32_t rgba) {
+        if (*count < cap && w > 0.0f && h > 0.0f) {
+            out[(*count)++] = {x, y, w, h, rgba};
+        }
+    };
     double bgScale = static_cast<double>(std::clamp(opacityPct, 0, 100)) / 100.0;
     double fgScale = static_cast<double>(fgAlpha) / 255.0;
     uint8_t bgAlpha  = static_cast<uint8_t>(std::lround(255.0 * bgScale * fgScale));
     uint8_t brdAlpha = static_cast<uint8_t>(std::lround(64.0 * bgScale * fgScale));
     if (bgAlpha > 0) {
-        uint32_t bgRgba = MakeRgba(0x21, 0x21, 0x21, bgAlpha);
-        Game_DrawQuad(0, 0, panelW, panelH, &bgRgba);
+        push(0.0f, 0.0f, static_cast<float>(panelW), static_cast<float>(panelH), MakeRgba(0x21, 0x21, 0x21, bgAlpha));
     }
     if (brdAlpha > 0) {
         uint32_t borderRgba = MakeRgba(255, 255, 255, brdAlpha);
-        if (drawTop)    Game_DrawQuad(0, 0, panelW, 1, &borderRgba);
-        if (drawBottom) Game_DrawQuad(0, panelH - 1, panelW, 1, &borderRgba);
+        if (drawTop)    push(0.0f, 0.0f, static_cast<float>(panelW), 1.0f, borderRgba);
+        if (drawBottom) push(0.0f, static_cast<float>(panelH - 1), static_cast<float>(panelW), 1.0f, borderRgba);
         int sideY = drawTop ? 1 : 0;
         int sideH = panelH - (drawTop ? 1 : 0) - (drawBottom ? 1 : 0);
         if (sideH > 0) {
-            if (drawLeft)  Game_DrawQuad(0, sideY, 1, sideH, &borderRgba);
-            if (drawRight) Game_DrawQuad(panelW - 1, sideY, 1, sideH, &borderRgba);
+            if (drawLeft)  push(0.0f, static_cast<float>(sideY), 1.0f, static_cast<float>(sideH), borderRgba);
+            if (drawRight) push(static_cast<float>(panelW - 1), static_cast<float>(sideY), 1.0f, static_cast<float>(sideH), borderRgba);
         }
     }
+}
+
+void DrawHudPanelBgAndBorder(
+    int panelW, int panelH, int32_t opacityPct, uint8_t fgAlpha,
+    bool drawTop, bool drawBottom, bool drawLeft, bool drawRight
+) {
+    HudQuad2D quads[5]{};
+    size_t n = 0;
+    AppendHudPanelBgAndBorderQuads(
+        quads, &n, 5, panelW, panelH, opacityPct, fgAlpha, drawTop, drawBottom, drawLeft, drawRight
+    );
+    DrawBatchedHudQuads2D(quads, n);
 }
 
 uint8_t CalcHudShadowAlpha(int32_t shadowOpacityPct, uint8_t fgAlpha) {

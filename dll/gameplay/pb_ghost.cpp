@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -778,7 +779,7 @@ bool SaveGhostTrackFile(
         DeleteFileW(tmpPath);
         return false;
     }
-    if (!MoveFileExW(tmpPath, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!MoveFileExW(tmpPath, path, MOVEFILE_REPLACE_EXISTING)) {
         DeleteFileW(tmpPath);
         return false;
     }
@@ -1239,11 +1240,17 @@ void __cdecl OnPbGhostModeChanged() {
 void __cdecl OnPbGhostLevelStart() {
     if (IsGraphicsPreviewActive()) return;
 
+    int32_t nextLevelId = ResolveCurrentLevelId();
+    bool    nextTurbo   = (g_turboMode != 0u);
+    bool    sameLevel   = (nextLevelId != 0 && nextLevelId == g_activeLevelId && nextTurbo == g_activeTurbo);
+
     g_recordFrames.clear();
     g_recordFrames.reserve(4096u);
-    for (int i = 0; i < 3; ++i) {
-        g_replaySlots[i].loaded = false;
-        g_replaySlots[i].frames.clear();
+    if (!sameLevel) {
+        for (int i = 0; i < 3; ++i) {
+            g_replaySlots[i].loaded = false;
+            g_replaySlots[i].frames.clear();
+        }
     }
     g_levelTickCount    = 0;
     g_replayCursor      = -1;
@@ -1254,13 +1261,14 @@ void __cdecl OnPbGhostLevelStart() {
     g_hasLastGhostVP          = false;
     g_lastOffscreenGhostCount = 0;
 
-    g_activeLevelId   = ResolveCurrentLevelId();
-    g_activeTurbo     = (g_turboMode != 0u);
+    g_activeLevelId   = nextLevelId;
+    g_activeTurbo     = nextTurbo;
     g_recordingActive = (g_activeLevelId != 0);
 
     if (g_activeLevelId != 0) {
         for (int i = 0; i < 3; ++i) {
-            if (IsGhostSlotEnabled(i)) {
+            if (IsGhostSlotEnabled(i) && !g_replaySlots[i].loaded) {
+                g_replaySlots[i].frames.clear();
                 LoadGhostTrackFile(g_activeLevelId, g_activeTurbo, kSlotIdxToMode[i], g_replaySlots[i].frames);
                 g_replaySlots[i].loaded = true;
             }
@@ -1405,6 +1413,8 @@ void __cdecl OnPbGhostLevelCompleted(const uint8_t* ws) {
             g_activeLevelId, g_activeTurbo, GHOST_MODE_PB,
             scoreTicks, levelTicks, prisms, totalPrisms, g_recordFrames
         );
+        g_replaySlots[0].loaded = false;
+        g_replaySlots[0].frames.clear();
     }
 
     // 2. Any% Speedrun ghost: saved on strictly faster raw level time (ws+0x10c)
@@ -1416,6 +1426,8 @@ void __cdecl OnPbGhostLevelCompleted(const uint8_t* ws) {
                 g_activeLevelId, g_activeTurbo, GHOST_MODE_ANY_PERCENT,
                 scoreTicks, levelTicks, prisms, totalPrisms, g_recordFrames
             );
+            g_replaySlots[1].loaded = false;
+            g_replaySlots[1].frames.clear();
         }
 
         // 3. 100% Speedrun ghost: saved on strictly faster raw level time with all prisms collected
@@ -1427,6 +1439,8 @@ void __cdecl OnPbGhostLevelCompleted(const uint8_t* ws) {
                     g_activeLevelId, g_activeTurbo, GHOST_MODE_100_PERCENT,
                     scoreTicks, levelTicks, prisms, totalPrisms, g_recordFrames
                 );
+                g_replaySlots[2].loaded = false;
+                g_replaySlots[2].frames.clear();
             }
         }
     }
@@ -1657,6 +1671,8 @@ static void DrawGhostItems(
         return a.depth < b.depth; // farthest first
     });
 
+    std::optional<SavedPbGhostD3DState> batchSaved;
+    DWORD savedBiasDw = 0;
     for (int oi = 0; oi < transpCnt; ++oi) {
         int d = order[oi].idx;
         const GhostDrawItem& item = draws[d];
@@ -1665,10 +1681,13 @@ static void DrawGhostItems(
         GetGhostModeRgb(item.mode, item.isEdgeTime, &baseR, &baseG, &baseB);
 
         if (item.style == GHOST_STYLE_SOLID && solidAction[d] == 1u) {
-            SavedPbGhostD3DState saved(dev);
+            if (!batchSaved.has_value()) {
+                batchSaved.emplace(dev);
+                savedBiasDw = batchSaved->rsDepthBias;
+                dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+                dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+            }
             PbGhostVert verts[36]{};
-            dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-            dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
             dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
             dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
             dev->SetRenderState(D3DRS_DEPTHBIAS, solidBiasDw);
@@ -1678,14 +1697,19 @@ static void DrawGhostItems(
                 dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(vc / 3), verts, sizeof(PbGhostVert));
             }
         } else if (item.style == GHOST_STYLE_SOLID && solidAction[d] == 2u) {
+            batchSaved.reset();
             RenderMobileOverlapCube(dev, item.center, item.rot, item.half, solidDissolve[d], false, baseR, baseG, baseB);
         } else if (item.style == GHOST_STYLE_DEFAULT) {
             float opMul = computeProxDim(item.center) * std::clamp(item.finishAlpha, 0.0f, 1.0f);
             if (opMul <= 0.004f) continue;
-            SavedPbGhostD3DState saved(dev);
+            if (!batchSaved.has_value()) {
+                batchSaved.emplace(dev);
+                savedBiasDw = batchSaved->rsDepthBias;
+                dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+                dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+            }
+            dev->SetRenderState(D3DRS_DEPTHBIAS, savedBiasDw);
             PbGhostVert verts[36]{};
-            dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-            dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
             float drawHalf = item.half * 1.005f;
             int vc = 0;
             EmitPbGhostCubeFaces(verts, &vc, item.center, item.rot, drawHalf, view, proj, baseR, baseG, baseB, 0.36f * opMul, false);
@@ -1693,16 +1717,18 @@ static void DrawGhostItems(
                 dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
                 dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
                 dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(vc / 3), verts, sizeof(PbGhostVert));
-            }
-            EmitPbGhostCubeFaces(verts, &vc, item.center, item.rot, drawHalf, view, proj, baseR, baseG, baseB, 0.18f * opMul, false);
-            if (vc > 0) {
-                dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+
+                uint32_t a2 = static_cast<uint32_t>(std::clamp(static_cast<int>(std::lround(0.18f * opMul * 255.0f)), 0, 255)) << 24;
+                for (int vi = 0; vi < vc; ++vi) {
+                    verts[vi].diffuse = (verts[vi].diffuse & 0x00ffffffu) | a2;
+                }
                 dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
                 dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(vc / 3), verts, sizeof(PbGhostVert));
             }
         } else if (item.style == GHOST_STYLE_ANDROID_HINT || item.style == GHOST_STYLE_JAVA_HINT) {
             float opMul = computeProxDim(item.center) * std::clamp(item.finishAlpha, 0.0f, 1.0f);
             if (opMul <= 0.004f) continue;
+            batchSaved.reset();
             uint32_t rgb = packRgbU32(baseR, baseG, baseB);
             D3DMATRIX worldMat = makeWorldMat(item.center, item.rot);
             uint8_t hintStyle = (item.style == GHOST_STYLE_ANDROID_HINT) ? 1u : 2u;
@@ -1724,6 +1750,15 @@ void __cdecl RenderSolidGhostShadowsIfActive(void* d3dDev, const uint8_t* ws) {
         }
         return;
     }
+
+    bool hasSolidSlot = false;
+    for (int s = 0; s < 3; ++s) {
+        if (GetEffectiveGhostSlotStyle(s) == GHOST_STYLE_SOLID) {
+            hasSolidSlot = true;
+            break;
+        }
+    }
+    if (!hasSolidSlot) return;
 
     uint8_t* sm = GetScreenMgr();
     if (sm == nullptr) return;

@@ -706,6 +706,11 @@ static void* __cdecl ResolveD3DTextureForApply(const uint8_t* texObj, IDirect3DD
     if (d3dDev == nullptr) return defaultTex;
     if (*reinterpret_cast<const uint32_t*>(texObj + 0x08) != kTexturesFolderHash) return defaultTex;
 
+    // Fast path for vanilla PC theme outside holo-switch / moving-platform-edge / preview renders.
+    if (g_colorTheme == 0u && !g_inHoloSwitchRender && !g_inMovingPlatEdgeRender && !IsGraphicsPreviewActive()) {
+        return defaultTex;
+    }
+
     const CustomThemeSettings eff = GetEffectiveTheme();
     uint32_t hash0 = *reinterpret_cast<const uint32_t*>(texObj + 0x04);
     uint8_t* lvl = GetLevel();

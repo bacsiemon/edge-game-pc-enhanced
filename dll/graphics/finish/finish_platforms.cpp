@@ -71,8 +71,9 @@ static void __cdecl RenderMobileFinishPlatform_Impl(const uint8_t* finish) {
 
     float y = static_cast<float>(fz) * 30.0f + 0.03f;
 
-    std::vector<FinishVert> verts;
-    verts.reserve(30);
+    static std::vector<FinishVert> verts;
+    verts.clear();
+    if (verts.capacity() < 30u) verts.reserve(30u);
     // 4 mitered trapezoids forming the 3x3 ring (0 T-junctions) + 1 center inner quad
     EmitMiteredRingXZ(verts, x0, x1, z0, z1, xm, xp, zm, zp, y, outerCol, outerCol);
     EmitQuadXZ(verts, x0, x1, z0, z1, y, innerCol);
@@ -99,8 +100,9 @@ static void __cdecl RenderMobileFinishPlatform_Impl(const uint8_t* finish) {
         jitterAmp = 1.0f + 5.0f * env;
     }
 
-    std::vector<FinishVert> glowVerts;
-    glowVerts.reserve(60);
+    static std::vector<FinishVert> glowVerts;
+    glowVerts.clear();
+    if (glowVerts.capacity() < 60u) glowVerts.reserve(60u);
 
     for (int idx = 0; idx < 10; ++idx) {
         float u = static_cast<float>(idx) / 10.0f;
@@ -191,8 +193,9 @@ static void __cdecl RenderJavaFinishPlatform_Impl(const uint8_t* finish) {
 
     float y = static_cast<float>(fz) * 30.0f + 0.03f;
 
-    std::vector<FinishVert> outerVerts;
-    outerVerts.reserve(6);
+    static std::vector<FinishVert> outerVerts;
+    outerVerts.clear();
+    if (outerVerts.capacity() < 6u) outerVerts.reserve(6u);
     EmitQuadXZ(outerVerts, xm, xp, zm, zp, y, outerCol);
 
     ScopedD3DState guard(dev);
@@ -203,8 +206,9 @@ static void __cdecl RenderJavaFinishPlatform_Impl(const uint8_t* finish) {
     dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 2, outerVerts.data(), sizeof(FinishVert));
 
     // 3-ring smoothstep feathered 1x1 center halo + 4 Catmull-Rom in-place shimmering layers
-    std::vector<FinishVert> blendVerts;
-    blendVerts.reserve(78 * 5);
+    static std::vector<FinishVert> blendVerts;
+    blendVerts.clear();
+    if (blendVerts.capacity() < 78u * 5u) blendVerts.reserve(78u * 5u);
     EmitFeatheredQuadXZ(
         blendVerts,
         x0 + 2.0f, x1 - 2.0f, z0 + 2.0f, z1 - 2.0f,

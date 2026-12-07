@@ -54,22 +54,48 @@ EdgeWString* __cdecl FmtFloatWstr(double val, EdgeWString* out) {
     return out;
 }
 
-static int32_t __cdecl ComputeVirtHeight_Impl(const uint8_t* renderer) {
+static void ComputeVirtDimsCached(const uint8_t* renderer, int32_t* outW, int32_t* outH) {
+    int32_t physW = *reinterpret_cast<const int32_t*>(renderer + 0xb8);
     int32_t physH = *reinterpret_cast<const int32_t*>(renderer + 0xbc);
-    if (physH <= 0) return physH;
-    float scale = GetEffectiveUiScale();
-    float num = g_autoScale ? 720.0f : static_cast<float>(physH);
-    int32_t vh = static_cast<int32_t>(std::lrint(num / scale));
-    if (vh < 0x200) vh = 0x200;
+    if (physH <= 0) {
+        if (outW) *outW = physW;
+        if (outH) *outH = physH;
+        return;
+    }
+
+    static int32_t s_cPhysW = -1, s_cPhysH = -1;
+    static uint8_t s_cAuto  = 0xffu;
+    static float   s_cScale = -1.0f;
+    static int32_t s_cVw    = 0, s_cVh = 0;
+
+    float curScale = g_uiScale;
+    if (physW != s_cPhysW || physH != s_cPhysH || g_autoScale != s_cAuto || curScale != s_cScale) {
+        float scale = GetEffectiveUiScale();
+        float num = g_autoScale ? 720.0f : static_cast<float>(physH);
+        int32_t vh = static_cast<int32_t>(std::lrint(num / scale));
+        if (vh < 0x200) vh = 0x200;
+        int32_t vw = static_cast<int32_t>((static_cast<uint64_t>(static_cast<uint32_t>(vh)) * static_cast<uint32_t>(physW)) / static_cast<uint32_t>(physH));
+        s_cPhysW = physW;
+        s_cPhysH = physH;
+        s_cAuto  = g_autoScale;
+        s_cScale = curScale;
+        s_cVw    = vw;
+        s_cVh    = vh;
+    }
+    if (outW) *outW = s_cVw;
+    if (outH) *outH = s_cVh;
+}
+
+static int32_t __cdecl ComputeVirtHeight_Impl(const uint8_t* renderer) {
+    int32_t vh = 0;
+    ComputeVirtDimsCached(renderer, nullptr, &vh);
     return vh;
 }
 
 static int32_t __cdecl ComputeVirtWidth_Impl(const uint8_t* renderer) {
-    uint32_t physH = *reinterpret_cast<const uint32_t*>(renderer + 0xbc);
-    uint32_t physW = *reinterpret_cast<const uint32_t*>(renderer + 0xb8);
-    if (static_cast<int32_t>(physH) <= 0) return static_cast<int32_t>(physW);
-    uint32_t vh = static_cast<uint32_t>(ComputeVirtHeight_Impl(renderer));
-    return static_cast<int32_t>((static_cast<uint64_t>(vh) * physW) / physH);
+    int32_t vw = 0;
+    ComputeVirtDimsCached(renderer, &vw, nullptr);
+    return vw;
 }
 
 void __cdecl ApplyUiScale(void* screenMgrPtr) {
@@ -138,10 +164,15 @@ void DevSetRS(void* dev, uint32_t rs, uint32_t val) {
     reinterpret_cast<HRESULT(__stdcall*)(void*, uint32_t, uint32_t)>(vt[0xe4 / 4])(dev, rs, val);
 }
 
-void SyncSepAlpha(const uint8_t* renderer) {
+int32_t g_lastSepAlphaMode = -1;
+
+void SyncSepAlpha(const uint8_t* renderer, bool force = false) {
     void* dev = *reinterpret_cast<void* const*>(renderer + 0xcc);
     if (dev == nullptr) return;
-    if (*reinterpret_cast<const int32_t*>(renderer + 0x1c) == 1) {
+    int32_t mode = (*reinterpret_cast<const int32_t*>(renderer + 0x1c) == 1) ? 1 : 0;
+    if (!force && mode == g_lastSepAlphaMode) return;
+    g_lastSepAlphaMode = mode;
+    if (mode == 1) {
         DevSetRS(dev, 0xcf /* SRCBLENDALPHA */, 1 /* ONE */);
         DevSetRS(dev, 0xd0 /* DESTBLENDALPHA */, 2 /* ZERO -> wait: orig pushed 2 then 1 -> eax=0xcf edx=1, eax=0xd0 edx=2! */);
     } else {
@@ -260,7 +291,7 @@ void __cdecl Begin2D_Impl(uint8_t* renderer, uint32_t retAddr) {
     DevSetRS(dev, 0xce, 1); // SEPARATEALPHABLENDENABLE
     DevSetRS(dev, 0xab, 1); // BLENDOP
     DevSetRS(dev, 0xd1, 1); // BLENDOPALPHA
-    SyncSepAlpha(renderer);
+    SyncSepAlpha(renderer, true);
 }
 
 void __cdecl End2D_Impl(uint8_t* renderer) {
@@ -280,6 +311,7 @@ void __cdecl End2D_Impl(uint8_t* renderer) {
     }
     DevSetRS(dev, 0xae, 0); // SCISSORTESTENABLE
     DevSetRS(dev, 0xce, 0); // SEPARATEALPHABLENDENABLE
+    g_lastSepAlphaMode = -1;
 
     auto** vt = *reinterpret_cast<void***>(dev);
     auto setRt = reinterpret_cast<HRESULT(__stdcall*)(void*, uint32_t, void*)>(vt[0x94 / 4]);

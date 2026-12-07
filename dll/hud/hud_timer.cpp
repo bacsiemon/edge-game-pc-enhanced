@@ -20,24 +20,54 @@ static uint32_t GetCurrentLevelPbTicks() {
     uint8_t* sm = GetScreenMgr();
     if (sm == nullptr) return 0u;
 
+    uint32_t state    = *reinterpret_cast<const uint32_t*>(sm + 0x50);
     int32_t levelType = *reinterpret_cast<const int32_t*>(sm + 0x1e0);
     int32_t levelIdx  = *reinterpret_cast<const int32_t*>(sm + 0x1c0);
     if (levelType < 0 || levelType > 2 || levelIdx < 0) return 0u;
 
+    uint8_t* lvl = GetLevel();
+    static bool     s_pbCacheValid = false;
+    static int32_t  s_pbLevelType  = -1;
+    static int32_t  s_pbLevelIdx   = -1;
+    static uint8_t  s_pbTurbo      = 0;
+    static uint8_t* s_pbLvlPtr     = nullptr;
+    static uint32_t s_pbTicks      = 0u;
+
+    if (state == 0x11u && s_pbCacheValid && s_pbLevelType == levelType &&
+        s_pbLevelIdx == levelIdx && s_pbTurbo == g_turboMode && s_pbLvlPtr == lvl) {
+        return s_pbTicks;
+    }
+
     void* levelList = sm + 0x24c;
     using HasLevelFn = bool(__thiscall*)(void*, int32_t, int32_t);
-    if (!reinterpret_cast<HasLevelFn>(0x4a45d0)(levelList, levelType, levelIdx)) return 0u;
+    if (!reinterpret_cast<HasLevelFn>(0x4a45d0)(levelList, levelType, levelIdx)) {
+        s_pbCacheValid = false;
+        return 0u;
+    }
 
     using GetLevelInfoFn = uint8_t*(__thiscall*)(void*, int32_t, int32_t);
     uint8_t* info = reinterpret_cast<GetLevelInfoFn>(0x4a4620)(levelList, levelType, levelIdx);
-    if (info == nullptr) return 0u;
+    if (info == nullptr) {
+        s_pbCacheValid = false;
+        return 0u;
+    }
 
     int32_t levelId = *reinterpret_cast<const int32_t*>(info + 0x3c);
     using GetLevelSaveInfoFn = uint8_t*(__thiscall*)(void*, int32_t);
     uint8_t* save = reinterpret_cast<GetLevelSaveInfoFn>(0x4920e0)(sm + 0x298, levelId);
-    if (save == nullptr || save[0] == 0) return 0u;
+    uint32_t ticks = (save != nullptr && save[0] != 0) ? *reinterpret_cast<const uint32_t*>(save + 0x4) : 0u;
 
-    return *reinterpret_cast<const uint32_t*>(save + 0x4);
+    if (state == 0x11u) {
+        s_pbCacheValid = true;
+        s_pbLevelType  = levelType;
+        s_pbLevelIdx   = levelIdx;
+        s_pbTurbo      = g_turboMode;
+        s_pbLvlPtr     = lvl;
+        s_pbTicks      = ticks;
+    } else {
+        s_pbCacheValid = false;
+    }
+    return ticks;
 }
 
 static void SetTimerRankTextWstr(int rank, EdgeWString* out) {

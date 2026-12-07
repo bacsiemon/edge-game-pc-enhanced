@@ -177,34 +177,49 @@ void __cdecl RenderHudPrismCounterOverlay(
     uint32_t* pTextCol = reinterpret_cast<uint32_t*>(0x5f4268);
     uint32_t savedTextCol = *pTextCol;
 
-    DrawHudPanelBgAndBorder(panelW, panelH, g_prismBgOpacity, fgAlpha, drawTop, drawBottom, drawLeft, drawRight);
     uint8_t shAlpha = CalcHudShadowAlpha(g_prismShadowOpacity, fgAlpha);
     uint32_t shadowRgba = MakeRgba(0, 0, 0, shAlpha);
 
     float clockTicks = static_cast<float>(GetHudTimerClockSec() * 15.0);
     if (showGrid) {
+        HudQuad2D quads[5 + 40]{};
+        size_t qn = 0;
+        AppendHudPanelBgAndBorderQuads(
+            quads, &qn, 45, panelW, panelH, g_prismBgOpacity, fgAlpha, drawTop, drawBottom, drawLeft, drawRight
+        );
         uint32_t uncollectedRgba = MakeRgba(0x7d, 0x7d, 0x7d, fgAlpha);
         for (int i = 0; i < total; ++i) {
             int r = i / 10;
             int c = i % 10;
             int dx = kPadX + c * (kDot + kDotGap);
             int dy = kPadY + r * (kDot + kDotGap);
-            if (shAlpha > 0) {
-                Game_DrawQuad(dx + 2, dy + 2, kDot, kDot, &shadowRgba);
+            if (shAlpha > 0 && qn < 45) {
+                quads[qn++] = {static_cast<float>(dx + 2), static_cast<float>(dy + 2), static_cast<float>(kDot), static_cast<float>(kDot), shadowRgba};
             }
             uint32_t dotRgba = (i < collected)
                 ? RgbToRgba(CalcSmoothRainbow(clockTicks - static_cast<float>(i), 1.0f), fgAlpha)
                 : uncollectedRgba;
-            Game_DrawQuad(dx, dy, kDot, kDot, &dotRgba);
+            if (qn < 45) {
+                quads[qn++] = {static_cast<float>(dx), static_cast<float>(dy), static_cast<float>(kDot), static_cast<float>(kDot), dotRgba};
+            }
         }
+        DrawBatchedHudQuads2D(quads, qn);
     } else {
         uint32_t rainbowRgba = RgbToRgba(CalcSmoothRainbow(clockTicks, 1.0f), fgAlpha);
         uint32_t iconRgba = (collected > 0) ? rainbowRgba : MakeRgba(0x7d, 0x7d, 0x7d, fgAlpha);
         int iconY = kPadY + (kRowH - kDot) / 2;
-        if (shAlpha > 0) {
-            Game_DrawQuad(kPadX + 2, iconY + 2, kDot, kDot, &shadowRgba);
+        HudQuad2D quads[7]{};
+        size_t qn = 0;
+        AppendHudPanelBgAndBorderQuads(
+            quads, &qn, 7, panelW, panelH, g_prismBgOpacity, fgAlpha, drawTop, drawBottom, drawLeft, drawRight
+        );
+        if (shAlpha > 0 && qn < 7) {
+            quads[qn++] = {static_cast<float>(kPadX + 2), static_cast<float>(iconY + 2), static_cast<float>(kDot), static_cast<float>(kDot), shadowRgba};
         }
-        Game_DrawQuad(kPadX, iconY, kDot, kDot, &iconRgba);
+        if (qn < 7) {
+            quads[qn++] = {static_cast<float>(kPadX), static_cast<float>(iconY), static_cast<float>(kDot), static_cast<float>(kDot), iconRgba};
+        }
+        DrawBatchedHudQuads2D(quads, qn);
         if (shAlpha > 0) {
             *pTextCol = shadowRgba;
             Game_DrawText(&cntWs, kPadX + kDot + kIconGap + 2, kPadY + 2, 0x2000, 0x2000, 1, 0, 0x14);

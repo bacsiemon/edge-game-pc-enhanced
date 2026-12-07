@@ -1,4 +1,5 @@
 #include "menus/options/options_internal.h"
+#include "hud/hud_layout.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -182,8 +183,16 @@ void DrawOptRowControlIndicator(
     int trackW = rightBound - trackX;
     if (trackW <= 8) return;
 
+    HudQuad2D quads[32]{};
+    size_t qn = 0;
+    auto pushQ = [&](int x, int y, int w, int h, uint32_t rgba) {
+        if (qn < 32 && w > 0 && h > 0) {
+            quads[qn++] = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), rgba};
+        }
+    };
+
     if (kind == CTRL_SLIDER) {
-        Game_DrawQuad(trackX, trackY, trackW, 2, &dimRgba);
+        pushQ(trackX, trackY, trackW, 2, dimRgba);
         float norm = std::clamp(GetSliderNormalized(item), 0.0f, 1.0f);
         float defNorm = std::clamp(GetSliderDefaultNormalized(item), 0.0f, 1.0f);
         int fillPos = std::clamp(static_cast<int>(std::lround(norm * static_cast<float>(trackW))), 0, trackW);
@@ -196,15 +205,15 @@ void DrawOptRowControlIndicator(
             int fStart = (std::min)(origPos, fillPos);
             int fLen = (std::max)(origPos, fillPos) - fStart;
             if (fLen > 0) {
-                Game_DrawQuad(trackX + fStart, trackY, fLen, 2, &activeRgba);
+                pushQ(trackX + fStart, trackY, fLen, 2, activeRgba);
             }
         } else if (fillPos > 0) {
-            Game_DrawQuad(trackX, trackY, fillPos, 2, &activeRgba);
+            pushQ(trackX, trackY, fillPos, 2, activeRgba);
         }
         int defX = std::clamp(trackX + static_cast<int>(std::lround(defNorm * static_cast<float>(trackW))) - 1, trackX, rightBound - 2);
-        Game_DrawQuad(defX, trackY - 2, 2, 6, &defMarkRgba);
+        pushQ(defX, trackY - 2, 2, 6, defMarkRgba);
         int knobX = std::clamp(trackX + fillPos - 2, trackX, rightBound - 4);
-        Game_DrawQuad(knobX, trackY - 3, 4, 8, &activeRgba);
+        pushQ(knobX, trackY - 3, 4, 8, activeRgba);
     } else if (kind == CTRL_POPUP) {
         int count = GetPopupChoiceCount(item);
         if (count <= 0) return;
@@ -216,17 +225,25 @@ void DrawOptRowControlIndicator(
             int dx = trackX + i * pitch;
             if (dx + dotSize > rightBound) break;
             if (i == cur) {
-                Game_DrawQuad(dx, trackY - 1, dotSize, dotSize + 1, &activeRgba);
+                pushQ(dx, trackY - 1, dotSize, dotSize + 1, activeRgba);
             } else {
-                Game_DrawQuad(dx, trackY, dotSize, dotSize, &dimRgba);
+                pushQ(dx, trackY, dotSize, dotSize, dimRgba);
             }
         }
     } else if (kind == CTRL_TOGGLE) {
         int state = GetToggleState(item);
         constexpr int kToggleW = 22;
         constexpr int kKnobW = 11;
-        Game_DrawQuad(trackX, trackY - 1, kToggleW, 5, &dimRgba);
-        Game_DrawQuad(trackX + (state ? (kToggleW - kKnobW) : 0), trackY - 1, kKnobW, 5, &activeRgba);
+        pushQ(trackX, trackY - 1, kToggleW, 5, dimRgba);
+        pushQ(trackX + (state ? (kToggleW - kKnobW) : 0), trackY - 1, kKnobW, 5, activeRgba);
+    }
+
+    if (qn > 0) {
+        uint8_t* mstack = GetMatrixStack();
+        if (mstack != nullptr) {
+            reinterpret_cast<void(__thiscall*)(void*)>(0x41f660)(mstack);
+        }
+        DrawBatchedHudQuads2D(quads, qn);
     }
 }
 
@@ -321,46 +338,68 @@ void DrawOptPopupOverlay(
         int hiCellY = 0;
         bool hasHiCell = false;
 
+        HudQuad2D gridQuads[64]{};
+        size_t gqn = 0;
+        auto pushGridQ = [&](int x, int y, int w, int h, uint32_t rgba) {
+            if (gqn < 64 && w > 0 && h > 0) {
+                gridQuads[gqn++] = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), rgba};
+            }
+        };
+
         for (int r = 0; r < 3; ++r) {
             for (int c = 0; c < 3; ++c) {
                 int cx = drawX + padX + c * (cellW + cellGap);
                 int cy = popupY + padY + r * (cellH + cellGap);
                 int uiIdx = kHudGridCellToUiIdx[r][c];
                 if (uiIdx < 0) {
-                    // Non-selectable center cell representing the viewport / player cube
                     int bx = cx + 2;
                     int by = cy + 2;
                     int bw = cellW - 4;
                     int bh = cellH - 4;
-                    Game_DrawQuad(bx, by, bw, 1, &centerBrd);
-                    Game_DrawQuad(bx, by + bh - 1, bw, 1, &centerBrd);
-                    Game_DrawQuad(bx, by + 1, 1, bh - 2, &centerBrd);
-                    Game_DrawQuad(bx + bw - 1, by + 1, 1, bh - 2, &centerBrd);
-                    Game_DrawQuad(cx + (cellW - 6) / 2, cy + (cellH - 6) / 2, 6, 6, &centerCube);
+                    pushGridQ(bx, by, bw, 1, centerBrd);
+                    pushGridQ(bx, by + bh - 1, bw, 1, centerBrd);
+                    pushGridQ(bx, by + 1, 1, bh - 2, centerBrd);
+                    pushGridQ(bx + bw - 1, by + 1, 1, bh - 2, centerBrd);
+                    pushGridQ(cx + (cellW - 6) / 2, cy + (cellH - 6) / 2, 6, 6, centerCube);
                     continue;
                 }
 
                 bool isHi = g_optUi.popupSlotVisible && (uiIdx == g_optUi.popupHighlight);
                 bool isCur = (uiIdx == curChoice);
                 if (isHi) {
-                    Game_DrawQuad(cx, cy, cellW, cellH, &hiCol);
+                    pushGridQ(cx, cy, cellW, cellH, hiCol);
                     hiCellX = cx;
                     hiCellY = cy;
                     hasHiCell = true;
                 } else {
                     uint32_t fillCol = isCur ? cellCurBg : cellIdleBg;
                     uint32_t rimCol  = isCur ? cellCurBrd : cellIdleBrd;
-                    Game_DrawQuad(cx, cy, cellW, cellH, &fillCol);
-                    Game_DrawQuad(cx, cy, cellW, 1, &rimCol);
-                    Game_DrawQuad(cx, cy + cellH - 1, cellW, 1, &rimCol);
-                    Game_DrawQuad(cx, cy + 1, 1, cellH - 2, &rimCol);
-                    Game_DrawQuad(cx + cellW - 1, cy + 1, 1, cellH - 2, &rimCol);
+                    pushGridQ(cx, cy, cellW, cellH, fillCol);
+                    pushGridQ(cx, cy, cellW, 1, rimCol);
+                    pushGridQ(cx, cy + cellH - 1, cellW, 1, rimCol);
+                    pushGridQ(cx, cy + 1, 1, cellH - 2, rimCol);
+                    pushGridQ(cx + cellW - 1, cy + 1, 1, cellH - 2, rimCol);
                 }
 
                 if (uiIdx == defChoice) {
-                    Game_DrawQuad(cx + 4, cy + 4, 4, 4, &textCol);
+                    pushGridQ(cx + 4, cy + 4, 4, 4, textCol);
                 }
+            }
+        }
+        if (gqn > 0) {
+            uint8_t* mstack = GetMatrixStack();
+            if (mstack != nullptr) {
+                reinterpret_cast<void(__thiscall*)(void*)>(0x41f660)(mstack);
+            }
+            DrawBatchedHudQuads2D(gridQuads, gqn);
+        }
 
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c) {
+                int uiIdx = kHudGridCellToUiIdx[r][c];
+                if (uiIdx < 0) continue;
+                int cx = drawX + padX + c * (cellW + cellGap);
+                int cy = popupY + padY + r * (cellH + cellGap);
                 *pFontCol = textCol;
                 EdgeWString cTmp;
                 bool cFree = false;

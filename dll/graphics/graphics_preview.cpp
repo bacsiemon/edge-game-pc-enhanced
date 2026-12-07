@@ -47,6 +47,8 @@ struct PreviewState {
     bool             fileValid          = false;
     FILETIME         lastWriteTime{};
     DWORD            lastFileSize       = 0;
+    DWORD            lastValidateTick   = 0;
+    bool             hasValidateTick    = false;
 
     bool             edgeTimerActive      = false;
     int32_t          edgeTimerTicks       = 1;
@@ -261,12 +263,26 @@ static bool ParseAndValidatePreviewBin(const uint8_t* data, size_t size) {
 }
 
 static bool ValidatePreviewLevelFile() {
-    wchar_t path[MAX_PATH]{};
-    if (!BuildPreviewFilePathW(path, MAX_PATH)) {
+    DWORD now = GetTickCount();
+    if (g_pv.fileValidated && g_pv.hasValidateTick && (now - g_pv.lastValidateTick) < 1000u) {
+        return g_pv.fileValid;
+    }
+    g_pv.lastValidateTick = now;
+    g_pv.hasValidateTick = true;
+
+    static bool s_pathCached = false;
+    static bool s_pathOk = false;
+    static wchar_t s_cachedPath[MAX_PATH]{};
+    if (!s_pathCached) {
+        s_pathOk = BuildPreviewFilePathW(s_cachedPath, MAX_PATH);
+        s_pathCached = true;
+    }
+    if (!s_pathOk) {
         g_pv.fileValidated = true;
         g_pv.fileValid = false;
         return false;
     }
+    const wchar_t* path = s_cachedPath;
     WIN32_FILE_ATTRIBUTE_DATA fad{};
     if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad) ||
         (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
@@ -1588,14 +1604,11 @@ static void __declspec(naked) hk_applyPreviewCamera() {
 namespace edgemod {
 
 bool __cdecl IsGraphicsPreviewActive() {
+    if (!g_pv.previewLoaded || !g_pv.inMainGraphics) return false;
     uint8_t* sm = GetScreenMgr();
+    if (sm == nullptr || *reinterpret_cast<const uint32_t*>(sm + 0x50) != 9u) return false;
     uint8_t* ws = GetWorldScreen();
-    return g_pv.previewLoaded
-        && g_pv.inMainGraphics
-        && sm != nullptr
-        && *reinterpret_cast<const uint32_t*>(sm + 0x50) == 9u
-        && ws != nullptr
-        && ws[0x2120] != 0;
+    return ws != nullptr && ws[0x2120] != 0;
 }
 
 bool __cdecl IsGraphicsPreviewLoading() {
@@ -1716,6 +1729,9 @@ void __cdecl SetGraphicsPreviewHoverState(
 ) {
     bool prevInGraphics = g_pv.inMainGraphics;
     g_pv.inMainGraphics   = inMainGraphics;
+    if (inMainGraphics && !prevInGraphics) {
+        g_pv.hasValidateTick = false;
+    }
     g_pv.inMainGhost      = inMainGraphics && inMainGhost;
     g_pv.hoveredKind      = hoveredKind;
     g_pv.popupOpen        = popupOpen;

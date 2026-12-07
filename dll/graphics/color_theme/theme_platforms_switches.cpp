@@ -12,6 +12,88 @@ static inline IDirect3DDevice9* GetD3DDevice() {
 }
 
 
+struct BumperOccCache {
+    const uint8_t*        lvl = nullptr;
+    const uint8_t* const* bumpersPtr = nullptr;
+    int16_t               bumperCount = 0;
+    bool                  useGrid = false;
+    int                   minX = 0, minL = 0, minZ = 0;
+    int                   dimX = 0, dimL = 0, dimZ = 0;
+    std::vector<uint8_t>  grid;
+
+    void Clear() {
+        lvl = nullptr;
+        bumpersPtr = nullptr;
+        bumperCount = 0;
+        useGrid = false;
+        grid.clear();
+    }
+};
+
+static BumperOccCache s_bumperOcc;
+
+static void EnsureBumperOccCache(const uint8_t* lvl) {
+    int16_t bumperCount = *reinterpret_cast<const int16_t*>(lvl + 0x0c);
+    uint8_t* const* bumpers = *reinterpret_cast<uint8_t* const* const*>(lvl + 0x10);
+    if (s_bumperOcc.lvl == lvl && s_bumperOcc.bumpersPtr == bumpers && s_bumperOcc.bumperCount == bumperCount) {
+        return;
+    }
+    s_bumperOcc.lvl = lvl;
+    s_bumperOcc.bumpersPtr = bumpers;
+    s_bumperOcc.bumperCount = bumperCount;
+    s_bumperOcc.useGrid = false;
+    s_bumperOcc.grid.clear();
+    if (bumperCount <= 0 || bumpers == nullptr) return;
+
+    int minX = 0x7fffffff, maxX = -0x7fffffff;
+    int minL = 0x7fffffff, maxL = -0x7fffffff;
+    int minZ = 0x7fffffff, maxZ = -0x7fffffff;
+    int validCount = 0;
+    for (int i = 0; i < bumperCount; ++i) {
+        const uint8_t* b = bumpers[i];
+        if (b == nullptr) continue;
+        int bx = *reinterpret_cast<const int32_t*>(b + 0x08);
+        int bz = *reinterpret_cast<const int32_t*>(b + 0x0c);
+        int by = *reinterpret_cast<const int32_t*>(b + 0x10);
+        if ((bx % 30) != 0 || (bz % 30) != 0 || (by % 30) != 0) {
+            return; // Non-grid-aligned bumper: keep exact linear fallback
+        }
+        int gx = bx / 30;
+        int gz = bz / 30;
+        int gl = by / 30 + 1;
+        if (gx < minX) minX = gx;
+        if (gx > maxX) maxX = gx;
+        if (gl < minL) minL = gl;
+        if (gl > maxL) maxL = gl;
+        if (gz < minZ) minZ = gz;
+        if (gz > maxZ) maxZ = gz;
+        ++validCount;
+    }
+    if (validCount == 0) return;
+    int64_t dx = static_cast<int64_t>(maxX) - minX + 1;
+    int64_t dl = static_cast<int64_t>(maxL) - minL + 1;
+    int64_t dz = static_cast<int64_t>(maxZ) - minZ + 1;
+    if (dx <= 0 || dl <= 0 || dz <= 0 || dx * dl * dz > 262144) {
+        return; // Huge sparse spread: keep exact linear fallback
+    }
+    s_bumperOcc.minX = minX;
+    s_bumperOcc.minL = minL;
+    s_bumperOcc.minZ = minZ;
+    s_bumperOcc.dimX = static_cast<int>(dx);
+    s_bumperOcc.dimL = static_cast<int>(dl);
+    s_bumperOcc.dimZ = static_cast<int>(dz);
+    s_bumperOcc.grid.assign(static_cast<size_t>(dx * dl * dz), 0u);
+    for (int i = 0; i < bumperCount; ++i) {
+        const uint8_t* b = bumpers[i];
+        if (b == nullptr) continue;
+        int gx = *reinterpret_cast<const int32_t*>(b + 0x08) / 30 - minX;
+        int gz = *reinterpret_cast<const int32_t*>(b + 0x0c) / 30 - minZ;
+        int gl = *reinterpret_cast<const int32_t*>(b + 0x10) / 30 + 1 - minL;
+        s_bumperOcc.grid[static_cast<size_t>((gl * s_bumperOcc.dimZ + gz) * s_bumperOcc.dimX + gx)] = 1u;
+    }
+    s_bumperOcc.useGrid = true;
+}
+
 static bool IsLevelCellSolidOrBumper(const uint8_t* lvl, int gx, int layer, int gz) {
     if (lvl == nullptr) return false;
     int sizeX = static_cast<int>(*reinterpret_cast<const int16_t*>(lvl + 0x72));
@@ -22,6 +104,18 @@ static bool IsLevelCellSolidOrBumper(const uint8_t* lvl, int gx, int layer, int 
         if (grid != nullptr && grid[layer] != nullptr && grid[layer][gz * sizeX + gx] != 0u) {
             return true;
         }
+    }
+    EnsureBumperOccCache(lvl);
+    if (s_bumperOcc.useGrid) {
+        int rx = gx - s_bumperOcc.minX;
+        int rl = layer - s_bumperOcc.minL;
+        int rz = gz - s_bumperOcc.minZ;
+        if (static_cast<unsigned>(rx) < static_cast<unsigned>(s_bumperOcc.dimX)
+            && static_cast<unsigned>(rl) < static_cast<unsigned>(s_bumperOcc.dimL)
+            && static_cast<unsigned>(rz) < static_cast<unsigned>(s_bumperOcc.dimZ)) {
+            return s_bumperOcc.grid[static_cast<size_t>((rl * s_bumperOcc.dimZ + rz) * s_bumperOcc.dimX + rx)] != 0u;
+        }
+        return false;
     }
     int16_t bumperCount = *reinterpret_cast<const int16_t*>(lvl + 0x0c);
     uint8_t* const* bumpers = *reinterpret_cast<uint8_t* const* const*>(lvl + 0x10);
@@ -130,7 +224,7 @@ struct CachedPlatEdgeSubMesh {
 };
 
 static IDirect3DDevice9* s_platEdgeCacheDev = nullptr;
-static bool s_anyPlatEdgeVbModified = false;
+static int s_modifiedPlatEdgeCount = 0;
 static std::vector<CachedPlatEdgeSubMesh> s_platEdgeSubMeshes;
 
 static void ReadPlatEdgeSubMeshData(CachedPlatEdgeSubMesh& info, const uint8_t* basePtr) {
@@ -207,7 +301,7 @@ static void SyncMovingPlatEdgeUVs(uint8_t* nodePtr, bool customTheme) {
                                         ReadPlatEdgeSubMeshData(info, static_cast<const uint8_t*>(ptr));
                                         if (info.origU[0] < 0.005f) {
                                             info.appliedCustom = true;
-                                            s_anyPlatEdgeVbModified = true;
+                                            ++s_modifiedPlatEdgeCount;
                                         }
                                         vb->Unlock();
                                         s_platEdgeSubMeshes.push_back(std::move(info));
@@ -230,9 +324,12 @@ static void SyncMovingPlatEdgeUVs(uint8_t* nodePtr, bool customTheme) {
                                             *reinterpret_cast<float*>(basePtr + i * entry->stride + entry->uvOff + 4u) = outV;
                                         }
                                         entry->vb->Unlock();
+                                        bool wasCustom = entry->appliedCustom;
                                         entry->appliedCustom = customTheme;
-                                        if (customTheme) {
-                                            s_anyPlatEdgeVbModified = true;
+                                        if (customTheme && !wasCustom) {
+                                            ++s_modifiedPlatEdgeCount;
+                                        } else if (!customTheme && wasCustom && s_modifiedPlatEdgeCount > 0) {
+                                            --s_modifiedPlatEdgeCount;
                                         }
                                     }
                                 }
@@ -318,12 +415,22 @@ static void PrepareMovingPlatformDepthPlan(uint8_t* lvl) {
     }
 
     // Active platforms (rainbow edges) take visual precedence over inactive ones, then earlier index.
-    std::sort(s_mpOrder.begin(), s_mpOrder.end(), [](uint16_t a, uint16_t b) {
-        const uint8_t sa = s_mpEntries[a].state;
-        const uint8_t sb = s_mpEntries[b].state;
-        if (sa != sb) return sa > sb;
-        return a < b;
-    });
+    bool hasMixedStates = false;
+    uint8_t firstState = s_mpEntries[0].state;
+    for (size_t i = 1; i < n; ++i) {
+        if (s_mpEntries[i].state != firstState) {
+            hasMixedStates = true;
+            break;
+        }
+    }
+    if (hasMixedStates) {
+        std::sort(s_mpOrder.begin(), s_mpOrder.end(), [](uint16_t a, uint16_t b) {
+            const uint8_t sa = s_mpEntries[a].state;
+            const uint8_t sb = s_mpEntries[b].state;
+            if (sa != sb) return sa > sb;
+            return a < b;
+        });
+    }
 
     for (uint16_t idx : s_mpOrder) {
         const MovingPlatEntry& a = s_mpEntries[idx];
@@ -409,7 +516,7 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
     if (curDev != s_platEdgeCacheDev) {
         s_platEdgeSubMeshes.clear();
         s_platEdgeCacheDev = curDev;
-        s_anyPlatEdgeVbModified = false;
+        s_modifiedPlatEdgeCount = 0;
     }
 
     const CustomThemeSettings eff = GetEffectiveTheme();
@@ -418,7 +525,7 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
 
     MovingPlatDepthPlan plan = ResolveMovingPlatformDepthPlan(plat);
     if (plan.skip) {
-        if (borderStyle == 0u && s_anyPlatEdgeVbModified) {
+        if (borderStyle == 0u && s_modifiedPlatEdgeCount > 0) {
             uint8_t* edgeModel = *reinterpret_cast<uint8_t**>(plat + 0x60);
             if (edgeModel != nullptr) {
                 SyncMovingPlatEdgeUVs(edgeModel, false);
@@ -435,7 +542,7 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
     BeginParkedMovingPlatPad(platPad, plat, state);
 
     if (bodyStyle == 0u && borderStyle == 0u && eff.terrain == 0u && eff.wallGradient == 0u) {
-        if (s_anyPlatEdgeVbModified) {
+        if (s_modifiedPlatEdgeCount > 0) {
             uint8_t* edgeModel = *reinterpret_cast<uint8_t**>(plat + 0x60);
             if (edgeModel != nullptr) {
                 SyncMovingPlatEdgeUVs(edgeModel, false);
@@ -457,12 +564,13 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
             double yVal = static_cast<double>(*reinterpret_cast<const float*>(bodyModel + 0x34))
                         - *reinterpret_cast<const double*>(0x585020);
             int yInt = static_cast<int>(yVal);
-            OnColorThemeChanged();
+            const bool needPlatTexFlush = (bodyStyle != eff.terrain) || (bodyStyle == 2u) || IsGraphicsPreviewActive();
+            if (needPlatTexFlush) OnColorThemeChanged();
             g_wallDrawTarget = WALL_TARGET_MOVING_PLAT;
             Hook_SetHeightUV(bodyModel, yInt);
             reinterpret_cast<DrawMeshFn>(0x421460)(bodyModel, 0);
             g_wallDrawTarget = WALL_TARGET_TERRAIN;
-            OnColorThemeChanged();
+            if (needPlatTexFlush) OnColorThemeChanged();
         }
     }
 
@@ -470,7 +578,7 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
     if (state == 1 && edgeModel != nullptr) {
         int32_t animTick = *reinterpret_cast<const int32_t*>(plat + 0x68);
         if (borderStyle == 0u) {
-            if (s_anyPlatEdgeVbModified) {
+            if (s_modifiedPlatEdgeCount > 0) {
                 SyncMovingPlatEdgeUVs(edgeModel, false);
             }
             int32_t visTick = animTick + static_cast<int32_t>(std::floor(GetPauseExtraTicks()));
@@ -517,7 +625,7 @@ struct CachedSwitchSubMesh {
 };
 
 static IDirect3DDevice9* s_switchCacheDev = nullptr;
-static bool s_anySwitchVbModified = false;
+static int s_modifiedSwitchCount = 0;
 static std::vector<CachedSwitchSubMesh> s_switchSubMeshes;
 
 static void SyncSwitchModelVertexColors(uint8_t* nodePtr, uint8_t targetTheme) {
@@ -600,7 +708,7 @@ static void SyncSwitchModelVertexColors(uint8_t* nodePtr, uint8_t targetTheme) {
                                         vb->Unlock();
                                         info.appliedTheme = initialApplied;
                                         if (initialApplied != 0u) {
-                                            s_anySwitchVbModified = true;
+                                            ++s_modifiedSwitchCount;
                                         }
                                         s_switchSubMeshes.push_back(std::move(info));
                                         entry = &s_switchSubMeshes.back();
@@ -623,9 +731,12 @@ static void SyncSwitchModelVertexColors(uint8_t* nodePtr, uint8_t targetTheme) {
                                             *reinterpret_cast<uint32_t*>(basePtr + i * entry->stride + entry->colorOff) = outCol;
                                         }
                                         entry->vb->Unlock();
+                                        uint8_t prevApplied = entry->appliedTheme;
                                         entry->appliedTheme = targetTheme;
-                                        if (targetTheme != 0u) {
-                                            s_anySwitchVbModified = true;
+                                        if (targetTheme != 0u && prevApplied == 0u) {
+                                            ++s_modifiedSwitchCount;
+                                        } else if (targetTheme == 0u && prevApplied != 0u && s_modifiedSwitchCount > 0) {
+                                            --s_modifiedSwitchCount;
                                         }
                                     }
                                 }
@@ -654,11 +765,11 @@ static void __fastcall Hook_SwitchRender(uint8_t* sw) {
     if (curDev != s_switchCacheDev) {
         s_switchSubMeshes.clear();
         s_switchCacheDev = curDev;
-        s_anySwitchVbModified = false;
+        s_modifiedSwitchCount = 0;
     }
 
     uint8_t targetTheme = GetEffectiveTheme().switches;
-    if (targetTheme == 0u && !s_anySwitchVbModified) {
+    if (targetTheme == 0u && s_modifiedSwitchCount == 0) {
         orig(sw);
         return;
     }
@@ -995,12 +1106,13 @@ static void __fastcall Hook_FallingPlatformRender(uint8_t* plat) {
 
 void ResetThemeEntityCaches() {
     ResetThemeBumperCaches();
+    s_bumperOcc.Clear();
 
     s_platEdgeSubMeshes.clear();
-    s_anyPlatEdgeVbModified = false;
+    s_modifiedPlatEdgeCount = 0;
 
     s_switchSubMeshes.clear();
-    s_anySwitchVbModified = false;
+    s_modifiedSwitchCount = 0;
 
     s_mpDepthPlan.clear();
     s_mpEntries.clear();

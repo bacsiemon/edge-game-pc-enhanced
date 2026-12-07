@@ -894,15 +894,26 @@ void RenderJavaHintGhost(
         float cornersU[4] = {
             Dot3(corners[0], U), Dot3(corners[1], U), Dot3(corners[2], U), Dot3(corners[3], U)
         };
+        float faceUMin = (std::min)((std::min)(cornersU[0], cornersU[1]), (std::min)(cornersU[2], cornersU[3]));
+        float faceUMax = (std::max)((std::max)(cornersU[0], cornersU[1]), (std::max)(cornersU[2], cornersU[3]));
 
-        auto deformPoint = [&](float pw[3], float uNorm, float out[3]) {
-            float dxWorld = 0.0f;
-            if (std::fabs(signedGlitch) > 1e-3f) {
-                float ySpr = (1.0f - uNorm) * 59.0f;
-                float angRad = (ySpr * 10.0f + glitchPhaseDeg) * kDeg2Rad;
-                float dxPx = signedGlitch * std::cos(angRad) * (uNorm * 8.0f);
-                dxWorld = (dxPx / 50.0f) * cubeScreenW;
+        const bool hasGlitch = (std::fabs(signedGlitch) > 1e-3f);
+        auto calcDxWorld = [&](float uNorm) -> float {
+            if (!hasGlitch) return 0.0f;
+            float ySpr = (1.0f - uNorm) * 59.0f;
+            float angRad = (ySpr * 10.0f + glitchPhaseDeg) * kDeg2Rad;
+            float dxPx = signedGlitch * std::cos(angRad) * (uNorm * 8.0f);
+            return (dxPx / 50.0f) * cubeScreenW;
+        };
+
+        float bandDx[kBands + 1]{};
+        if (hasGlitch) {
+            for (int b = 0; b <= kBands; ++b) {
+                bandDx[b] = calcDxWorld(static_cast<float>(b) / static_cast<float>(kBands));
             }
+        }
+
+        auto deformPointWithDx = [&](const float pw[3], float dxWorld, float out[3]) {
             float rOff = Dot3(pw, R) - cR;
             float shiftR = rOff * (scaleX - 1.0f) + dxWorld;
             out[0] = pw[0] + R[0] * shiftR;
@@ -910,15 +921,18 @@ void RenderJavaHintGhost(
             out[2] = pw[2] + R[2] * shiftR;
         };
 
+        const float invCubeH = 1.0f / cubeScreenH;
         for (int band = 0; band < kBands; ++band) {
             float bandA = ((band % 2) == 0) ? evenA : oddA;
             if (bandA <= 0.004f) continue;
-            D3DCOLOR bandCol = PackArgbU8(static_cast<int>(std::lround(bandA * 255.0f)), faceRgb);
 
             float uNorm0 = static_cast<float>(band) / static_cast<float>(kBands);
             float uNorm1 = static_cast<float>(band + 1) / static_cast<float>(kBands);
             float uLo = uMin + cubeScreenH * uNorm0;
             float uHi = uMin + cubeScreenH * uNorm1;
+            if (uHi < faceUMin - 1e-5f || uLo > faceUMax + 1e-5f) continue;
+
+            D3DCOLOR bandCol = PackArgbU8(static_cast<int>(std::lround(bandA * 255.0f)), faceRgb);
 
             // Sutherland-Hodgman clip of quad against u >= uLo and u <= uHi
             float polyA[8][3]{}, polyB[8][3]{};
@@ -946,11 +960,11 @@ void RenderJavaHintGhost(
                     } else if (inA && !inB) {
                         float t = da / (da - db);
                         for (int c = 0; c < 3; ++c) outP[outCnt][c] = inP[i][c] + (inP[j][c] - inP[i][c]) * t;
-                        outU[outCnt++] = inU[i] + (inU[j] - inU[i]) * t;
+                        outU[outCnt++] = bound;
                     } else if (!inA && inB) {
                         float t = da / (da - db);
                         for (int c = 0; c < 3; ++c) outP[outCnt][c] = inP[i][c] + (inP[j][c] - inP[i][c]) * t;
-                        outU[outCnt++] = inU[i] + (inU[j] - inU[i]) * t;
+                        outU[outCnt++] = bound;
                         std::memcpy(outP[outCnt], inP[j], 12);
                         outU[outCnt++] = inU[j];
                     }
@@ -965,8 +979,18 @@ void RenderJavaHintGhost(
 
             float defPts[8][3]{};
             for (int k = 0; k < cntOut; ++k) {
-                float uN = std::clamp((polyAU[k] - uMin) / cubeScreenH, 0.0f, 1.0f);
-                deformPoint(polyA[k], uN, defPts[k]);
+                float dxW = 0.0f;
+                if (hasGlitch) {
+                    if (std::fabs(polyAU[k] - uLo) <= 1e-4f) {
+                        dxW = bandDx[band];
+                    } else if (std::fabs(polyAU[k] - uHi) <= 1e-4f) {
+                        dxW = bandDx[band + 1];
+                    } else {
+                        float uN = std::clamp((polyAU[k] - uMin) * invCubeH, 0.0f, 1.0f);
+                        dxW = calcDxWorld(uN);
+                    }
+                }
+                deformPointWithDx(polyA[k], dxW, defPts[k]);
             }
             for (int k = 1; k + 1 < cntOut; ++k) {
                 g_ghostVerts.push_back({defPts[0][0], defPts[0][1], defPts[0][2], bandCol});
@@ -1094,12 +1118,15 @@ void RenderPcPreviewHintGhost(
         {{maxX, minY, maxZ}, {0.f, 0.f, -dz}, {0.f,  dy, 0.f}, { 1.f, 0.f, 0.f}}, // +X front-right
     };
 
-    constexpr int kGrid = 16;
+    const bool distortActive = applyDistort && std::fabs(signedGlitch) > 1e-3f;
+    const int kGrid = distortActive ? 16 : 1;
     constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
     float glitchPhaseDeg = static_cast<float>(std::fmod(javaTime * 15.0, 360.0));
 
     g_ghostVerts.clear();
-    g_ghostVerts.reserve(3 * kGrid * kGrid * 6);
+    if (g_ghostVerts.capacity() < static_cast<size_t>(3 * kGrid * kGrid * 6)) {
+        g_ghostVerts.reserve(static_cast<size_t>(3 * kGrid * kGrid * 6));
+    }
 
     for (int f = 0; f < 3; ++f) {
         const BoxFace& bf = faces[f];

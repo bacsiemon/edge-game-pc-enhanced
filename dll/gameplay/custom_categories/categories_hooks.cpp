@@ -1140,6 +1140,25 @@ std::string GetCustomCategoryNameUtf8(int32_t levelType) {
 }
 
 int32_t __cdecl FindCustomCategoryTypeByNameUtf8(const std::string& name) {
+    if (name.empty()) return -1;
+    // Fast path when input is already trimmed lowercase ASCII (e.g. g_turboLastCustomCat / g_normalLastCustomCat).
+    bool needsNorm = (static_cast<unsigned char>(name.front()) <= 0x20u || static_cast<unsigned char>(name.back()) <= 0x20u);
+    if (!needsNorm) {
+        for (unsigned char c : name) {
+            if (c >= 'A' && c <= 'Z') {
+                needsNorm = true;
+                break;
+            }
+        }
+    }
+    if (!needsNorm) {
+        for (size_t i = 0; i < g_customCategories.size(); ++i) {
+            if (g_customCategories[i].lowerName == name) {
+                return static_cast<int32_t>(3 + i);
+            }
+        }
+        return -1;
+    }
     std::string low = ToLowerAscii(TrimAscii(name));
     if (low.empty()) return -1;
     for (size_t i = 0; i < g_customCategories.size(); ++i) {

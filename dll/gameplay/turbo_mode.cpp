@@ -715,9 +715,6 @@ void __cdecl SaveTurboScores() {
         ptr += written;
         remaining -= written;
     }
-    if (writeOk) {
-        FlushFileBuffers(hFile);
-    }
     CloseHandle(hFile);
 
     if (!writeOk) {
@@ -727,7 +724,7 @@ void __cdecl SaveTurboScores() {
 
     bool moved = false;
     for (int attempt = 0; attempt < 3; ++attempt) {
-        if (MoveFileExW(tmpPath, iniPath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        if (MoveFileExW(tmpPath, iniPath, MOVEFILE_REPLACE_EXISTING)) {
             moved = true;
             break;
         }

@@ -359,8 +359,11 @@ static void RenderMobileFinishEffect(IDirect3DDevice9* dev, uint32_t curFrame, u
     float eye[3]{};
     GetCameraEyeFromDevice(dev, eye);
 
-    std::vector<FinishVert> verts;
-    verts.reserve(static_cast<size_t>(nSlabs) * 18u);
+    static std::vector<FinishVert> verts;
+    verts.clear();
+    if (verts.capacity() < static_cast<size_t>(nSlabs) * 18u) {
+        verts.reserve(static_cast<size_t>(nSlabs) * 18u);
+    }
 
     constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
     float mid = 0.5f * nf;
@@ -434,10 +437,17 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
     float rx =  0.70710678f, ry = 0.0f,        rz = -0.70710678f;
     float ux = -0.40824829f, uy = 0.81649658f, uz = -0.40824829f;
     float fx =  0.57735027f, fy = 0.57735027f, fz =  0.57735027f;
-    if (SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &view))) {
+    float eye[3]{};
+    bool gotView = SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &view));
+    if (gotView) {
         rx = view._11; ry = view._21; rz = view._31;
         ux = view._12; uy = view._22; uz = view._32;
         fx = view._13; fy = view._23; fz = view._33;
+        eye[0] = -(view._11 * view._41 + view._12 * view._42 + view._13 * view._43);
+        eye[1] = -(view._21 * view._41 + view._22 * view._42 + view._23 * view._43);
+        eye[2] = -(view._31 * view._41 + view._32 * view._42 + view._33 * view._43);
+    } else {
+        GetCameraEyeFromDevice(dev, eye);
     }
 
     float s  = g_winFx.cubeSize;
@@ -445,8 +455,6 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
     float cY = g_winFx.bottomY + 0.5f * s;
     float cZ = g_winFx.centerZ;
 
-    float eye[3]{};
-    GetCameraEyeFromDevice(dev, eye);
     float dist = (eye[0] - cX) * fx + (eye[1] - cY) * fy + (eye[2] - cZ) * fz;
     if (dist < 100.0f) dist = 500.0f;
 
@@ -481,8 +489,11 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
     constexpr int kBandSegs = 64;
     constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
 
-    std::vector<FinishVert> verts;
-    verts.reserve(static_cast<size_t>(kBandSegs) * 48u);
+    static std::vector<FinishVert> verts;
+    verts.clear();
+    if (verts.capacity() < static_cast<size_t>(kBandSegs) * 48u) {
+        verts.reserve(static_cast<size_t>(kBandSegs) * 48u);
+    }
 
     // Exact classic iOS Cube::Draw horizontal sway for 0.spr (66x79 px, 30 slices i=0..30):
     // angleDeg = 15 * (i + frame) = (1 - u) * 450 + t * 15
@@ -496,22 +507,22 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
         float amp = ((10.0f / 66.0f) * scaleY * swayEaseIn) * (u * w0);
         return std::cos(angRad) * amp;
     };
-    auto makePt = [&](float u, float xOff, float outP[3]) {
-        float h = wobbleAt(u) + xOff;
+    auto makePtW = [&](float u, float wob, float xOff, float outP[3]) {
+        float h = wob + xOff;
         float v = totalH * u;
         outP[0] = baseX + rx * h + ux * v;
         outP[1] = baseY + ry * h + uy * v;
         outP[2] = baseZ + rz * h + uz * v;
     };
-    auto emitBandQuad = [&](float u0, float u1, float sL0, float sR0, float sL1, float sR1, D3DCOLOR col) {
+    auto emitBandQuad = [&](float u0, float u1, float wob0, float wob1, float sL0, float sR0, float sL1, float sR1, D3DCOLOR col) {
         float span0 = std::fabs(sR0 - sL0);
         float span1 = std::fabs(sR1 - sL1);
         if (span0 < 1e-4f && span1 < 1e-4f) return;
         float pL0[3], pR0[3], pR1[3], pL1[3];
-        makePt(u0, sL0, pL0);
-        makePt(u0, sR0, pR0);
-        makePt(u1, sR1, pR1);
-        makePt(u1, sL1, pL1);
+        makePtW(u0, wob0, sL0, pL0);
+        makePtW(u0, wob0, sR0, pR0);
+        makePtW(u1, wob1, sR1, pR1);
+        makePtW(u1, wob1, sL1, pL1);
         if (span0 < 1e-4f) {
             verts.push_back({pL0[0], pL0[1], pL0[2], col});
             verts.push_back({pR1[0], pR1[1], pR1[2], col});
@@ -536,38 +547,42 @@ static void RenderJavaFinishEffect(IDirect3DDevice9* dev, uint32_t theme, float 
         float f1 = static_cast<float>(seg + 1) / static_cast<float>(kBandSegs);
         float u0 = uA * f0;
         float u1 = uA * f1;
+        float wob0 = wobbleAt(u0), wob1 = wobbleAt(u1);
         float hw0 = halfWFull * f0;
         float hw1 = halfWFull * f1;
-        emitBandQuad(u0, u1, -hw0, 0.0f, -hw1, 0.0f, colLeft);
-        emitBandQuad(u0, u1, 0.0f, hw0, 0.0f, hw1, colRight);
+        emitBandQuad(u0, u1, wob0, wob1, -hw0, 0.0f, -hw1, 0.0f, colLeft);
+        emitBandQuad(u0, u1, wob0, wob1, 0.0f, hw0, 0.0f, hw1, colRight);
     }
     for (int seg = 0; seg < kBandSegs; ++seg) {
         float f0 = static_cast<float>(seg) / static_cast<float>(kBandSegs);
         float f1 = static_cast<float>(seg + 1) / static_cast<float>(kBandSegs);
         float u0 = uA + (uB - uA) * f0;
         float u1 = uA + (uB - uA) * f1;
-        emitBandQuad(u0, u1, -halfWFull, 0.0f, -halfWFull, 0.0f, colLeft);
-        emitBandQuad(u0, u1, 0.0f, halfWFull, 0.0f, halfWFull, colRight);
+        float wob0 = wobbleAt(u0), wob1 = wobbleAt(u1);
+        emitBandQuad(u0, u1, wob0, wob1, -halfWFull, 0.0f, -halfWFull, 0.0f, colLeft);
+        emitBandQuad(u0, u1, wob0, wob1, 0.0f, halfWFull, 0.0f, halfWFull, colRight);
     }
     for (int seg = 0; seg < kBandSegs; ++seg) {
         float f0 = static_cast<float>(seg) / static_cast<float>(kBandSegs);
         float f1 = static_cast<float>(seg + 1) / static_cast<float>(kBandSegs);
         float u0 = uB + (uC - uB) * f0;
         float u1 = uB + (uC - uB) * f1;
+        float wob0 = wobbleAt(u0), wob1 = wobbleAt(u1);
         float tw0 = halfWFull * f0;
         float tw1 = halfWFull * f1;
-        emitBandQuad(u0, u1, -halfWFull, -tw0, -halfWFull, -tw1, colLeft);
-        emitBandQuad(u0, u1, -tw0, tw0, -tw1, tw1, colTop);
-        emitBandQuad(u0, u1, tw0, halfWFull, tw1, halfWFull, colRight);
+        emitBandQuad(u0, u1, wob0, wob1, -halfWFull, -tw0, -halfWFull, -tw1, colLeft);
+        emitBandQuad(u0, u1, wob0, wob1, -tw0, tw0, -tw1, tw1, colTop);
+        emitBandQuad(u0, u1, wob0, wob1, tw0, halfWFull, tw1, halfWFull, colRight);
     }
     for (int seg = 0; seg < kBandSegs; ++seg) {
         float f0 = static_cast<float>(seg) / static_cast<float>(kBandSegs);
         float f1 = static_cast<float>(seg + 1) / static_cast<float>(kBandSegs);
         float u0 = uC + (1.0f - uC) * f0;
         float u1 = uC + (1.0f - uC) * f1;
+        float wob0 = wobbleAt(u0), wob1 = wobbleAt(u1);
         float tw0 = halfWFull * (1.0f - f0);
         float tw1 = halfWFull * (1.0f - f1);
-        emitBandQuad(u0, u1, -tw0, tw0, -tw1, tw1, colTop);
+        emitBandQuad(u0, u1, wob0, wob1, -tw0, tw0, -tw1, tw1, colTop);
     }
 
     if (verts.empty()) return;
@@ -760,31 +775,49 @@ void __cdecl RenderCustomShatterEffect_Impl() {
     int cStep = static_cast<int>(std::floor(t));
     float cFrac = t - static_cast<float>(cStep);
 
-    std::vector<FinishVert> verts;
-    verts.reserve(kShatterShardCount * 3);
+    static std::vector<FinishVert> verts;
+    verts.clear();
+    if (verts.capacity() < kShatterShardCount * 3u) verts.reserve(kShatterShardCount * 3u);
+
+    uint32_t palRgb[13]{};
+    for (int ci = 0; ci < 13; ++ci) {
+        palRgb[ci] = LerpRgbU32(kCubePaletteNormal[ci], kCubePaletteNormal[(ci + 1) % 13], cFrac) & 0x00ffffffu;
+    }
+
+    float lastVelDamp = -1.0f, lastPosMul = 0.0f;
+    float lastScaleMul = -1.0f, lastSc = 0.0f;
+    float lastAlphaMul = -1.0f, lastAlphaPow = 0.0f;
 
     for (int i = 0; i < kShatterShardCount; ++i) {
         const ShatterShard& sh = g_shatterFx.shards[i];
 
-        float dampPow = std::pow(sh.velDamp, t);
-        float posMul = (1.0f - dampPow) / (1.0f - sh.velDamp);
-        float px = sh.x0 + sh.vx0 * posMul;
-        float py = sh.y0 + sh.vy0 * posMul;
-        float pz = sh.z0 + sh.vz0 * posMul;
+        if (sh.velDamp != lastVelDamp) {
+            lastVelDamp = sh.velDamp;
+            lastPosMul = (1.0f - std::pow(sh.velDamp, t)) / (1.0f - sh.velDamp);
+        }
+        float px = sh.x0 + sh.vx0 * lastPosMul;
+        float py = sh.y0 + sh.vy0 * lastPosMul;
+        float pz = sh.z0 + sh.vz0 * lastPosMul;
 
-        float sc = std::pow(sh.scaleMul, t);
+        if (sh.scaleMul != lastScaleMul) {
+            lastScaleMul = sh.scaleMul;
+            lastSc = std::pow(sh.scaleMul, t);
+        }
+        float sc = lastSc;
         float rot = sh.rotVel * t;
         float cr = std::cos(rot);
         float sr = std::sin(rot);
 
-        float aNorm = (std::min)(sh.alpha0 * std::pow(sh.alphaMul, t), 1.0f) * previewFade;
+        if (sh.alphaMul != lastAlphaMul) {
+            lastAlphaMul = sh.alphaMul;
+            lastAlphaPow = std::pow(sh.alphaMul, t);
+        }
+        float aNorm = (std::min)(sh.alpha0 * lastAlphaPow, 1.0f) * previewFade;
         int alphaByte = std::clamp(static_cast<int>(std::lround(aNorm * 255.0f)), 0, 255);
         if (alphaByte <= 0) continue;
 
         int i0 = (static_cast<int>(sh.colorIdx) + cStep) % 13;
-        int i1 = (i0 + 1) % 13;
-        uint32_t rgb = LerpRgbU32(kCubePaletteNormal[i0], kCubePaletteNormal[i1], cFrac);
-        D3DCOLOR col = (static_cast<D3DCOLOR>(alphaByte) << 24) | (rgb & 0x00ffffffu);
+        D3DCOLOR col = (static_cast<D3DCOLOR>(alphaByte) << 24) | palRgb[i0];
 
         for (int k = 0; k < 3; ++k) {
             float vx = sh.v[k][0];

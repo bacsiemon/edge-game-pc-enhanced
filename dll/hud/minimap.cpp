@@ -1,3 +1,4 @@
+#include "hud/hud_layout.h"
 #include "menus/smooth/smooth_shared.h"
 #include <d3d9.h>
 #include <algorithm>
@@ -792,11 +793,6 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
     GetEffectiveMinimapMetrics(&eff);
     if (eff.width <= 0.0f || eff.height <= 0.0f) return;
 
-    int basePt[2] = {0, 0};
-    reinterpret_cast<void(__cdecl*)(int*)>(0x496030)(basePt);
-    int menuW = *reinterpret_cast<const int*>(0x589ddc);
-    float menuRight = static_cast<float>(basePt[0] + menuW + 6);
-
     auto computeCornerXY = [&](int32_t boxW, int32_t boxH, int32_t* outX, int32_t* outY) {
         int32_t alignX = 0;
         int32_t alignY = 0;
@@ -839,10 +835,13 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
 
         int32_t mmX = 0, mmY = 0;
         if (dockBesideMenu) {
-            float maxX = (std::max)(0.0f, static_cast<float>(virtW - boxW));
-            float maxY = (std::max)(0.0f, static_cast<float>(virtH - boxH));
-            mmX = static_cast<int32_t>(std::lround(std::clamp(menuRight + 20.0f, 0.0f, maxX)));
-            mmY = static_cast<int32_t>(std::lround(std::clamp(static_cast<float>(4 + 0x75 + GetPauseContentShiftY()), 0.0f, maxY)));
+            float dockX = 0.0f, dockY = 0.0f;
+            ComputeMenuPreviewBesidePos(
+                expectedState, static_cast<float>(boxW), static_cast<float>(boxH),
+                virtW, virtH, &dockX, &dockY
+            );
+            mmX = static_cast<int32_t>(std::lround(dockX));
+            mmY = static_cast<int32_t>(std::lround(dockY));
         } else {
             computeCornerXY(boxW, boxH, &mmX, &mmY);
         }
@@ -866,10 +865,13 @@ void __cdecl RenderMinimapMenuPreview(uint8_t* renderer, uint8_t* ws, uint32_t e
         int32_t boxH = static_cast<int32_t>(std::lround(eff.height));
         int32_t mmX = 0, mmY = 0;
         if (dockBesideMenu) {
-            float maxX = (std::max)(0.0f, static_cast<float>(virtW - boxW));
-            float maxY = (std::max)(0.0f, static_cast<float>(virtH - boxH));
-            mmX = static_cast<int32_t>(std::lround(std::clamp(menuRight + 20.0f, 0.0f, maxX)));
-            mmY = static_cast<int32_t>(std::lround(std::clamp(90.0f, 0.0f, maxY)));
+            float dockX = 0.0f, dockY = 0.0f;
+            ComputeMenuPreviewBesidePos(
+                expectedState, static_cast<float>(boxW), static_cast<float>(boxH),
+                virtW, virtH, &dockX, &dockY
+            );
+            mmX = static_cast<int32_t>(std::lround(dockX));
+            mmY = static_cast<int32_t>(std::lround(dockY));
         } else {
             computeCornerXY(boxW, boxH, &mmX, &mmY);
         }

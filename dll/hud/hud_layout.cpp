@@ -124,6 +124,14 @@ void ComputeMenuPreviewBesidePos(
     float targetY = (expectedState == 0x12u)
         ? static_cast<float>(4 + 0x75 + GetPauseContentShiftY())
         : 90.0f;
+    float ttX = 0.0f, ttY = 0.0f, ttW = 0.0f, ttH = 0.0f;
+    if (GetActiveOptionsTooltipRect(expectedState, &ttX, &ttY, &ttW, &ttH)) {
+        const bool horizOverlap = (*outX < ttX + ttW + 8.0f) && ((*outX + panelW) > ttX - 8.0f);
+        const bool vertOverlap  = (targetY < ttY + ttH + 10.0f) && ((targetY + panelH) > ttY - 10.0f);
+        if (horizOverlap && vertOverlap) {
+            targetY = ttY + ttH + 12.0f;
+        }
+    }
     *outY = std::clamp(targetY, 0.0f, maxY);
 }
 
@@ -661,18 +669,23 @@ static void __declspec(naked) hk_worldEnd2DHudTimer() {
 
 static void __cdecl RenderHudTimerPause_Impl(uint8_t* renderer) {
     uint8_t* ws = GetWorldScreen();
+    UpdateOptionsTooltipForState(0x12u);
     RenderMinimapMenuPreview(renderer, ws, 0x12u);
     HudOverlayLayout layout12{};
     ComputeHudOverlayLayoutForState(ws, 0x12u, &layout12);
     RenderHudTimerOverlay(renderer, ws, 0x12u, &layout12);
     RenderHudPrismCounterOverlay(renderer, ws, 0x12u, &layout12);
     RenderHudSpeedometerOverlay(renderer, ws, 0x12u, &layout12);
+    RenderOptionsTooltipOverlay(renderer, 0x12u);
+
+    UpdateOptionsTooltipForState(9u);
     RenderMinimapMenuPreview(renderer, ws, 9u);
     HudOverlayLayout layout9{};
     ComputeHudOverlayLayoutForState(ws, 9u, &layout9);
     RenderHudTimerOverlay(renderer, ws, 9u, &layout9);
     RenderHudPrismCounterOverlay(renderer, ws, 9u, &layout9);
     RenderHudSpeedometerOverlay(renderer, ws, 9u, &layout9);
+    RenderOptionsTooltipOverlay(renderer, 9u);
 }
 
 static void __declspec(naked) hk_menuEnd2DHudTimer() {

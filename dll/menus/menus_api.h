@@ -166,6 +166,13 @@ bool     __cdecl IsOptionsMenuReadyForHover(const uint8_t* menuObj, bool inPause
 void     __cdecl OnOptionsMouseWheel(int32_t wheelDelta);
 uint32_t __cdecl GetOptionsScrollRevision(bool inPause);
 
+// Row-anchored Options tooltip overlay (menus/options/options_tooltips.cpp)
+void     __cdecl UpdateOptionsTooltipForState(uint32_t expectedState);
+bool     __cdecl GetActiveOptionsTooltipRect(
+    uint32_t expectedState, float* outX, float* outY, float* outW, float* outH
+);
+void     __cdecl RenderOptionsTooltipOverlay(uint8_t* renderer, uint32_t expectedState);
+
 // Android-style level category button cards (menus/category_buttons.cpp)
 struct MenuRowRect {
     int  x;

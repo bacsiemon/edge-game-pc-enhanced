@@ -15,7 +15,7 @@ A drop-in enhancement mod (`XINPUT1_3.dll`) for the Steam PC version of **EDGE**
 ### Display, Menus & HUD
 - **Display Modes & Free Resize**: Switch between **`fullscreen`**, **`windowed`** (freely resizable), and **`borderless`** (`Alt+Enter` supported), plus **`ui scale`** and **`auto scale`**.
 - **60 FPS+ Smooth UI**: High-refresh-rate animations across menus, fades, borders, minimap, pause slide-in, HUD toasts, and credits.
-- **Redesigned Menus & Mouse Support**: Categorized **Options**, Android-style category cards with progress bars, rank-time panels in Level Select, prism/score card flip, and full mouse hover highlights.
+- **Redesigned Menus & Mouse Support**: Categorized **Options** with row-anchored setting tooltips, Android-style category cards with progress bars, rank-time panels in Level Select, prism/score card flip, and full mouse hover highlights.
 - **Customizable HUD**: Independent **Timer** (with gold **`PB`** target), **Prism Counter**, **Speedometer** (with prism-boost meter), and **Minimap** — each with size, opacity, 3×3 anchor positioning, offsets, automatic overlap avoidance, and selectable time format (`0'00"00` / `0:00.00`).
 
 ### Gameplay & Camera

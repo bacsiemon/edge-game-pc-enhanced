@@ -83,6 +83,7 @@ set(EDGE_MOD_SOURCES
     dll/menus/options/options_catalog.cpp
     dll/menus/options/options_popups.cpp
     dll/menus/options/options_sliders.cpp
+    dll/menus/options/options_tooltips.cpp
     dll/menus/options/options_widgets.cpp
     dll/menus/options/options_main_hooks.cpp
     dll/menus/options/options_pause_hooks.cpp

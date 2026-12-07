@@ -57,7 +57,6 @@ EDGE_STATIC_WSTR(g_wstrMusicStart,   "music start");
 EDGE_STATIC_WSTR(g_wstrMusicPlaylist, "music playlist");
 EDGE_STATIC_WSTR(g_wstrMuteUnfocused, "mute when unfocused");
 EDGE_STATIC_WSTR(g_wstrTimer,        "timer");
-EDGE_STATIC_WSTR(g_wstrTimerType,    "type");
 EDGE_STATIC_WSTR(g_wstrTimerSizeLbl, "size");
 EDGE_STATIC_WSTR(g_wstrTimerPosLbl,  "position");
 EDGE_STATIC_WSTR(g_wstrHudOffXLbl,   "hor. offset");
@@ -551,7 +550,7 @@ const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* outFree
     case OPT_TIME_FMT:         return &g_wstrTimeFmt;
     case OPT_HUD_AUTO_STACK:   return &g_wstrHudAutoStack;
     case OPT_EDGE_TIMER:       return &g_wstrEdgeTimer;
-    case OPT_TIMER:            return &g_wstrTimerType;
+    case OPT_TIMER:            return &g_wstrMinimapEnable;
     case OPT_TIMER_SIZE:       return &g_wstrTimerSizeLbl;
     case OPT_TIMER_POS:        return &g_wstrTimerPosLbl;
     case OPT_TIMER_OFFSET_X:
@@ -562,7 +561,7 @@ const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* outFree
     case OPT_PRISM_COUNTER_OFFSET_Y:
     case OPT_MINIMAP_OFFSET_Y:
     case OPT_SPEEDOMETER_OFFSET_Y: return &g_wstrHudOffYLbl;
-    case OPT_PRISM_COUNTER_TYPE: return &g_wstrTimerType;
+    case OPT_PRISM_COUNTER_TYPE: return &g_wstrMinimapEnable;
     case OPT_PRISM_COUNTER_SIZE:
     case OPT_SPEEDOMETER_SIZE:   return &g_wstrTimerSizeLbl;
     case OPT_PRISM_COUNTER_POS:  return &g_wstrTimerPosLbl;

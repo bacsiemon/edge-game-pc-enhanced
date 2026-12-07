@@ -404,7 +404,7 @@ static void DrawPauseOptionsPane(int cat, int selRow, int xBase, int yBase, int 
     DrawTextAutoFit(hdrWs, labelX, yBase + slideY + 0x6b, 0x2000, 0x2000, 0, 0, 0x44, rightBound - labelX);
     if (hdrFree) hdrTmp.free_if_heap();
 
-    uint32_t rawRainbowRgb = GetSmoothMenuRainbow(frame + 3);
+    uint32_t rawRainbowRgb = GetSmoothSlowMenuRainbow(frame + 3);
     uint32_t rainbowRgb = isActivePane
         ? ApplyMenuSlotRainbowStyle(rawRainbowRgb)
         : Game_ColorLerp(0xffffffu, rawRainbowRgb, 25);
@@ -566,7 +566,7 @@ static void __cdecl RenderPauseOptionsBody_Impl(uint8_t* ebpFrame, int slideY) {
                 ? popM.backTop
                 : (popM.listTop + g_optUi.popupRow * popM.stride - static_cast<int>(std::lround(g_pauseOptScroll.renderY))))
             : (yBase + slideY + 0x75 + g_optUi.popupRow * popRowH);
-        uint32_t rainbowRgb = GetSmoothMenuRainbow(frame + 3);
+        uint32_t rainbowRgb = GetSmoothSlowMenuRainbow(frame + 3);
         DrawOptPopupOverlay(g_optUi.popupItem, popRightBound, popRowTopY, popRowH, true, scrollX, rainbowRgb);
     }
 }

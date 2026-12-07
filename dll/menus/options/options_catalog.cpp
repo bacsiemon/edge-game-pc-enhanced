@@ -45,6 +45,14 @@ EDGE_STATIC_WSTR(g_wstrTimeFmt,   "time format");
 EDGE_STATIC_WSTR(g_wstrHudAutoStack, "avoid overlap");
 EDGE_STATIC_WSTR(g_wstrSkipIntro, "skip intro");
 EDGE_STATIC_WSTR(g_wstrRollCancel, "roll cancel");
+EDGE_STATIC_WSTR(g_wstrGhost,         "ghost");
+EDGE_STATIC_WSTR(g_wstrGhostPb,       "personal best");
+EDGE_STATIC_WSTR(g_wstrGhostAnyPct,   "any% speedrun");
+EDGE_STATIC_WSTR(g_wstrGhost100Pct,   "100% speedrun");
+EDGE_STATIC_WSTR(g_wstrGhostSolid,    "solid");
+EDGE_STATIC_WSTR(g_wstrGhostMobile,   "mobile hint");
+EDGE_STATIC_WSTR(g_wstrGhostJava,     "java hint");
+EDGE_STATIC_WSTR(g_wstrGhostIndicator,"off-view arrows");
 EDGE_STATIC_WSTR(g_wstrMusicStart,   "music start");
 EDGE_STATIC_WSTR(g_wstrMusicPlaylist, "music playlist");
 EDGE_STATIC_WSTR(g_wstrMuteUnfocused, "mute when unfocused");
@@ -111,6 +119,7 @@ EDGE_STATIC_WSTR(g_wstrThemeSwitches,    "switches");
 EDGE_STATIC_WSTR(g_wstrThemeHintTile,    "hint tile");
 EDGE_STATIC_WSTR(g_wstrThemeHintGhost,   "hint ghost");
 EDGE_STATIC_WSTR(g_wstrCubeShatter,      "cube shatter");
+EDGE_STATIC_WSTR(g_wstrOverlapEffect,    "overlap effect");
 EDGE_STATIC_WSTR(g_wstrThemeShrinkers,   "shrinkers");
 EDGE_STATIC_WSTR(g_wstrDef,          "def");
 EDGE_STATIC_WSTR(g_wstrNew,          "new");
@@ -162,6 +171,7 @@ int GetOptTargetCategory(OptItem item) {
     case OPT_CAT_BTN_MINIMAP:         return OPT_CAT_MINIMAP;
     case OPT_CAT_BTN_SPEEDOMETER:     return OPT_CAT_SPEEDOMETER;
     case OPT_CAT_BTN_GAMEPLAY:        return OPT_CAT_GAMEPLAY;
+    case OPT_CAT_BTN_GHOST:           return OPT_CAT_GHOST;
     default:                          return -1;
     }
 }
@@ -179,6 +189,8 @@ int GetOptParentCategory(int cat) {
     case OPT_CAT_MINIMAP:
     case OPT_CAT_SPEEDOMETER:
         return OPT_CAT_UI;
+    case OPT_CAT_GHOST:
+        return OPT_CAT_GAMEPLAY;
     case OPT_CAT_DISPLAY:
     case OPT_CAT_GRAPHICS:
     case OPT_CAT_AUDIO:
@@ -194,7 +206,8 @@ int GetOptParentCategory(int cat) {
 int GetOptCategoryDepth(int cat) {
     if (cat == OPT_CAT_ROOT) return 0;
     if (cat == OPT_CAT_CUSTOMIZE_THEME || cat == OPT_CAT_TIMER ||
-        cat == OPT_CAT_PRISM_COUNTER || cat == OPT_CAT_MINIMAP || cat == OPT_CAT_SPEEDOMETER) {
+        cat == OPT_CAT_PRISM_COUNTER || cat == OPT_CAT_MINIMAP ||
+        cat == OPT_CAT_SPEEDOMETER || cat == OPT_CAT_GHOST) {
         return 2;
     }
     return 1;
@@ -212,6 +225,7 @@ int GetOptParentRowForCategory(int cat, bool inPause) {
     case OPT_CAT_PRISM_COUNTER:   return 3; // row 3 in OPT_CAT_UI (below timer)
     case OPT_CAT_MINIMAP:         return 4; // row 4 in OPT_CAT_UI (below prism counter)
     case OPT_CAT_SPEEDOMETER:     return 5; // row 5 in OPT_CAT_UI (below minimap)
+    case OPT_CAT_GHOST:           return 3; // row 3 in OPT_CAT_GAMEPLAY (below roll cancel)
     default:                      return 0;
     }
 }
@@ -254,18 +268,19 @@ int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         outItems[6]  = OPT_THEME_HINT_GHOST;
         outItems[7]  = OPT_CUBE_DISTORTION;
         outItems[8]  = OPT_CUBE_SHATTER;
-        outItems[9]  = OPT_THEME_PRISMS;
-        outItems[10] = OPT_THEME_MOVING_PLATFORMS;
-        outItems[11] = OPT_THEME_PLATFORM_BORDERS;
-        outItems[12] = OPT_THEME_FALLING_PLATFORMS;
-        outItems[13] = OPT_THEME_BUMPERS;
-        outItems[14] = OPT_THEME_SWITCHES;
-        outItems[15] = OPT_THEME_HINT_TILE;
-        outItems[16] = OPT_THEME_SHRINKERS;
-        outItems[17] = OPT_FINISH_PLATFORM;
-        outItems[18] = OPT_FINISH_EFFECT;
-        outItems[19] = OPT_BACK;
-        return 20;
+        outItems[9]  = OPT_OVERLAP_EFFECT;
+        outItems[10] = OPT_THEME_PRISMS;
+        outItems[11] = OPT_THEME_MOVING_PLATFORMS;
+        outItems[12] = OPT_THEME_PLATFORM_BORDERS;
+        outItems[13] = OPT_THEME_FALLING_PLATFORMS;
+        outItems[14] = OPT_THEME_BUMPERS;
+        outItems[15] = OPT_THEME_SWITCHES;
+        outItems[16] = OPT_THEME_HINT_TILE;
+        outItems[17] = OPT_THEME_SHRINKERS;
+        outItems[18] = OPT_FINISH_PLATFORM;
+        outItems[19] = OPT_FINISH_EFFECT;
+        outItems[20] = OPT_BACK;
+        return 21;
     case OPT_CAT_AUDIO:
         outItems[0] = OPT_SOUNDS;
         outItems[1] = OPT_MUSIC;
@@ -329,6 +344,7 @@ int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         outItems[n++] = OPT_UP_KEY;
         outItems[n++] = OPT_SKIP_INTRO;
         outItems[n++] = OPT_ROLL_CANCEL;
+        outItems[n++] = OPT_CAT_BTN_GHOST;
         outItems[n++] = OPT_CAM_DIST;
         outItems[n++] = OPT_DOLLY_ZOOM;
         outItems[n++] = OPT_CAM_FOLLOW;
@@ -339,6 +355,14 @@ int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         outItems[n++] = OPT_BACK;
         return n;
     }
+    case OPT_CAT_GHOST:
+        outItems[0] = OPT_GHOST_PB;
+        outItems[1] = OPT_GHOST_ANY_PCT;
+        outItems[2] = OPT_GHOST_100_PCT;
+        outItems[3] = OPT_GHOST_EDGE_TIMER;
+        outItems[4] = OPT_GHOST_INDICATOR;
+        outItems[5] = OPT_BACK;
+        return 6;
     case OPT_CAT_ROOT:
     default:
         outItems[0] = OPT_CAT_BTN_DISPLAY;
@@ -393,6 +417,7 @@ bool IsOptItemAdjustable(OptItem item) {
     case OPT_THEME_HINT_TILE:
     case OPT_THEME_HINT_GHOST:
     case OPT_CUBE_SHATTER:
+    case OPT_OVERLAP_EFFECT:
     case OPT_THEME_SHRINKERS:
     case OPT_SOUNDS:
     case OPT_MUSIC:
@@ -402,6 +427,11 @@ bool IsOptItemAdjustable(OptItem item) {
     case OPT_UP_KEY:
     case OPT_SKIP_INTRO:
     case OPT_ROLL_CANCEL:
+    case OPT_GHOST_PB:
+    case OPT_GHOST_ANY_PCT:
+    case OPT_GHOST_100_PCT:
+    case OPT_GHOST_EDGE_TIMER:
+    case OPT_GHOST_INDICATOR:
     case OPT_TIME_FMT:
     case OPT_HUD_AUTO_STACK:
     case OPT_EDGE_TIMER:
@@ -453,6 +483,7 @@ const EdgeWString* GetOptHeaderWstr(int cat, EdgeWString* tmp, bool* outFreeHeap
     case OPT_CAT_MINIMAP:       return &g_wstrMinimap;
     case OPT_CAT_SPEEDOMETER:   return &g_wstrSpeedometer;
     case OPT_CAT_GAMEPLAY:      return &g_wstrCatGameplay;
+    case OPT_CAT_GHOST:         return &g_wstrGhost;
     case OPT_CAT_ROOT:
     default:
         Game_GetLocalizedWString(tmp, 8);
@@ -474,6 +505,7 @@ const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* outFree
     case OPT_CAT_BTN_MINIMAP:       return &g_wstrMinimap;
     case OPT_CAT_BTN_SPEEDOMETER:   return &g_wstrSpeedometer;
     case OPT_CAT_BTN_GAMEPLAY:      return &g_wstrCatGameplay;
+    case OPT_CAT_BTN_GHOST:         return &g_wstrGhost;
     case OPT_PREVIEW_LEVEL:    return &g_wstrPreviewLevel;
     case OPT_PRISM_VFX:        return &g_wstrPrismVfx;
     case OPT_CHROMA_AB:        return &g_wstrChromaAb;
@@ -504,12 +536,18 @@ const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* outFree
     case OPT_THEME_HINT_TILE:         return &g_wstrThemeHintTile;
     case OPT_THEME_HINT_GHOST:        return &g_wstrThemeHintGhost;
     case OPT_CUBE_SHATTER:            return &g_wstrCubeShatter;
+    case OPT_OVERLAP_EFFECT:          return &g_wstrOverlapEffect;
     case OPT_THEME_SHRINKERS:         return &g_wstrThemeShrinkers;
     case OPT_MUSIC_START:      return &g_wstrMusicStart;
     case OPT_MUSIC_PLAYLIST:   return &g_wstrMusicPlaylist;
     case OPT_MUTE_UNFOCUSED:   return &g_wstrMuteUnfocused;
     case OPT_SKIP_INTRO:       return &g_wstrSkipIntro;
     case OPT_ROLL_CANCEL:      return &g_wstrRollCancel;
+    case OPT_GHOST_PB:         return &g_wstrGhostPb;
+    case OPT_GHOST_ANY_PCT:    return &g_wstrGhostAnyPct;
+    case OPT_GHOST_100_PCT:    return &g_wstrGhost100Pct;
+    case OPT_GHOST_EDGE_TIMER: return &g_wstrEdgeTimer;
+    case OPT_GHOST_INDICATOR:  return &g_wstrGhostIndicator;
     case OPT_TIME_FMT:         return &g_wstrTimeFmt;
     case OPT_HUD_AUTO_STACK:   return &g_wstrHudAutoStack;
     case OPT_EDGE_TIMER:       return &g_wstrEdgeTimer;
@@ -578,6 +616,8 @@ OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_UP_KEY:
     case OPT_SKIP_INTRO:
     case OPT_ROLL_CANCEL:
+    case OPT_GHOST_EDGE_TIMER:
+    case OPT_GHOST_INDICATOR:
     case OPT_TIME_FMT:
     case OPT_HUD_AUTO_STACK:
     case OPT_MINIMAP_ENABLE:
@@ -607,8 +647,12 @@ OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_THEME_HINT_TILE:
     case OPT_THEME_HINT_GHOST:
     case OPT_CUBE_SHATTER:
+    case OPT_OVERLAP_EFFECT:
     case OPT_THEME_SHRINKERS:
     case OPT_EDGE_TIMER:
+    case OPT_GHOST_PB:
+    case OPT_GHOST_ANY_PCT:
+    case OPT_GHOST_100_PCT:
     case OPT_TIMER:
     case OPT_TIMER_POS:
     case OPT_PRISM_COUNTER_TYPE:
@@ -685,6 +729,7 @@ uint8_t* GetCustomThemeFieldPtr(OptItem item) {
     case OPT_THEME_HINT_TILE:         return &g_customTheme.hintTile;
     case OPT_THEME_HINT_GHOST:        return &g_customTheme.hintGhost;
     case OPT_CUBE_SHATTER:            return &g_customTheme.cubeShatter;
+    case OPT_OVERLAP_EFFECT:          return &g_customTheme.overlapEffect;
     case OPT_THEME_SHRINKERS:         return &g_customTheme.shrinkers;
     case OPT_FINISH_PLATFORM:         return &g_customTheme.finishPlatform;
     case OPT_FINISH_EFFECT:           return &g_customTheme.finishEffect;
@@ -761,6 +806,7 @@ const EdgeWString* GetPopupChoiceWstr(OptItem item, int idx, EdgeWString* tmp, b
     case OPT_THEME_HINT_TILE:
     case OPT_THEME_HINT_GHOST:
     case OPT_CUBE_SHATTER:
+    case OPT_OVERLAP_EFFECT:
     case OPT_THEME_SHRINKERS:
         idx = std::clamp(idx, 0, 2);
         if (idx == 1) return &g_wstrMobile;
@@ -796,6 +842,19 @@ const EdgeWString* GetPopupChoiceWstr(OptItem item, int idx, EdgeWString* tmp, b
         if (idx == 1) return &g_wstrTimerLevel;
         if (idx == 2) return &g_wstrTimerRank;
         return &g_wstrTimerBoth;
+    case OPT_GHOST_PB:
+    case OPT_GHOST_ANY_PCT:
+    case OPT_GHOST_100_PCT:
+        idx = std::clamp(idx, 0, 4);
+        if (idx == 0) {
+            Game_GetLocalizedWString(tmp, 0xc);
+            *outFreeHeap = true;
+            return tmp;
+        }
+        if (idx == 1) return &g_wstrDefault;
+        if (idx == 2) return &g_wstrGhostSolid;
+        if (idx == 3) return &g_wstrGhostMobile;
+        return &g_wstrGhostJava;
     case OPT_PRISM_COUNTER_TYPE:
         idx = std::clamp(idx, 0, 2);
         if (idx == 0) {
@@ -970,6 +1029,7 @@ const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* outFree
     case OPT_THEME_HINT_TILE:
     case OPT_THEME_HINT_GHOST:
     case OPT_CUBE_SHATTER:
+    case OPT_OVERLAP_EFFECT:
     case OPT_THEME_SHRINKERS:
         if (const uint8_t* field = GetCustomThemeFieldPtr(item)) {
             if (*field == 1) return &g_wstrMobile;
@@ -1002,6 +1062,28 @@ const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* outFree
         return tmp;
     case OPT_ROLL_CANCEL:
         Game_GetLocalizedWString(tmp, g_rollCancel ? 0xb : 0xc);
+        *outFreeHeap = true;
+        return tmp;
+    case OPT_GHOST_PB:
+    case OPT_GHOST_ANY_PCT:
+    case OPT_GHOST_100_PCT: {
+        uint8_t st = (item == OPT_GHOST_PB) ? g_ghostPb : ((item == OPT_GHOST_ANY_PCT) ? g_ghostAnyPct : g_ghost100Pct);
+        if (st == 0u) {
+            Game_GetLocalizedWString(tmp, 0xc);
+            *outFreeHeap = true;
+            return tmp;
+        }
+        if (st == 1u) return &g_wstrDefault;
+        if (st == 2u) return &g_wstrGhostSolid;
+        if (st == 3u) return &g_wstrGhostMobile;
+        return &g_wstrGhostJava;
+    }
+    case OPT_GHOST_EDGE_TIMER:
+        Game_GetLocalizedWString(tmp, g_ghostEdgeTimer ? 0xb : 0xc);
+        *outFreeHeap = true;
+        return tmp;
+    case OPT_GHOST_INDICATOR:
+        Game_GetLocalizedWString(tmp, g_ghostIndicator ? 0xb : 0xc);
         *outFreeHeap = true;
         return tmp;
     case OPT_TIME_FMT:

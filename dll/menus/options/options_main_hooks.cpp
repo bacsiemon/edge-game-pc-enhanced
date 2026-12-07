@@ -22,6 +22,7 @@ static PreviewHoverKind OptItemToPreviewHoverKind(OptItem item) {
     case OPT_THEME_HINT_GHOST:        return PREVIEW_HOVER_HINT_GHOST;
     case OPT_CUBE_DISTORTION:         return PREVIEW_HOVER_CUBE_DISTORTION;
     case OPT_CUBE_SHATTER:            return PREVIEW_HOVER_CUBE_SHATTER;
+    case OPT_OVERLAP_EFFECT:          return PREVIEW_HOVER_OVERLAP_EFFECT;
     case OPT_THEME_PRISMS:            return PREVIEW_HOVER_PRISMS;
     case OPT_THEME_MOVING_PLATFORMS:  return PREVIEW_HOVER_MOVING_PLATFORMS;
     case OPT_THEME_PLATFORM_BORDERS:  return PREVIEW_HOVER_PLATFORM_BORDERS;
@@ -32,14 +33,19 @@ static PreviewHoverKind OptItemToPreviewHoverKind(OptItem item) {
     case OPT_THEME_SHRINKERS:         return PREVIEW_HOVER_SHRINKERS;
     case OPT_FINISH_PLATFORM:         return PREVIEW_HOVER_FINISH_PLATFORM;
     case OPT_FINISH_EFFECT:           return PREVIEW_HOVER_FINISH_EFFECT;
+    case OPT_GHOST_PB:                return PREVIEW_HOVER_GHOST_PB;
+    case OPT_GHOST_ANY_PCT:           return PREVIEW_HOVER_GHOST_ANY_PCT;
+    case OPT_GHOST_100_PCT:           return PREVIEW_HOVER_GHOST_100_PCT;
+    case OPT_GHOST_EDGE_TIMER:        return PREVIEW_HOVER_GHOST_EDGE_TIMER;
     default:                          return PREVIEW_HOVER_NONE;
     }
 }
 
 static void SyncMainOptionsGraphicsPreview(const uint8_t* optionsMenu) {
-    bool inMainGraphics = (g_mainOptCat == OPT_CAT_GRAPHICS || g_mainOptCat == OPT_CAT_CUSTOMIZE_THEME);
+    bool inMainGhost = (g_mainOptCat == OPT_CAT_GHOST);
+    bool inMainGraphics = (g_mainOptCat == OPT_CAT_GRAPHICS || g_mainOptCat == OPT_CAT_CUSTOMIZE_THEME || inMainGhost);
     if (!inMainGraphics || optionsMenu == nullptr) {
-        SetGraphicsPreviewHoverState(false, PREVIEW_HOVER_NONE, false, PREVIEW_HOVER_NONE, false, -1);
+        SetGraphicsPreviewHoverState(false, PREVIEW_HOVER_NONE, false, PREVIEW_HOVER_NONE, false, -1, false);
         return;
     }
     int enterFrames = *reinterpret_cast<const int*>(optionsMenu + 4);
@@ -58,7 +64,7 @@ static void SyncMainOptionsGraphicsPreview(const uint8_t* optionsMenu) {
         }
     }
     SetGraphicsPreviewHoverState(
-        true, hoveredKind, popupOpen, popupKind, g_optUi.popupSlotVisible, g_optUi.popupHighlight
+        true, hoveredKind, popupOpen, popupKind, g_optUi.popupSlotVisible, g_optUi.popupHighlight, inMainGhost
     );
 }
 

@@ -29,6 +29,11 @@ extern bool    g_inRenderCamInterp;
 extern uint8_t g_timeFmt;
 extern uint8_t g_skipIntro;
 extern uint8_t g_rollCancel;     // 0=off, 1=on
+extern uint8_t g_ghostPb;        // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
+extern uint8_t g_ghostAnyPct;    // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
+extern uint8_t g_ghost100Pct;    // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
+extern uint8_t g_ghostEdgeTimer; // 0=off, 1=on
+extern uint8_t g_ghostIndicator; // 0=off, 1=on (off-screen directional arrow)
 extern uint8_t g_turboMode;      // 0=off, 1=on
 extern uint8_t g_musicStart;
 extern uint8_t g_musicPlaylist;  // 0=pc, 1=java
@@ -61,6 +66,7 @@ struct CustomThemeSettings {
     uint8_t hintTile;         // 0=pc, 1=mobile, 2=java
     uint8_t hintGhost;        // 0=pc, 1=mobile, 2=java
     uint8_t cubeShatter;      // 0=pc, 1=mobile, 2=java
+    uint8_t overlapEffect;    // 0=pc, 1=mobile, 2=java
     uint8_t shrinkers;        // 0=pc, 1=mobile, 2=java
     uint8_t finishPlatform;   // 0=pc, 1=mobile, 2=java
     uint8_t finishEffect;     // 0=pc, 1=mobile, 2=java

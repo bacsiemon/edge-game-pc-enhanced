@@ -40,6 +40,22 @@ static void RollCancelAction_Impl(int sfxId) {
     SaveModSettings();
 }
 
+static void GhostEdgeTimerAction_Impl(int sfxId) {
+    g_ghostEdgeTimer ^= 1u;
+    if (uint8_t* sm = GetScreenMgr()) {
+        if (sfxId > 0) Game_PlaySfx(sm, sfxId);
+    }
+    SaveModSettings();
+}
+
+static void GhostIndicatorAction_Impl(int sfxId) {
+    g_ghostIndicator ^= 1u;
+    if (uint8_t* sm = GetScreenMgr()) {
+        if (sfxId > 0) Game_PlaySfx(sm, sfxId);
+    }
+    SaveModSettings();
+}
+
 
 static void ChromaAbAction_Impl(int sfxId) {
     uint8_t* sm = GetScreenMgr();
@@ -179,8 +195,10 @@ int GetToggleState(OptItem item) {
     case OPT_MUTE_UNFOCUSED:  return g_muteUnfocused ? 1 : 0;
     case OPT_UP_KEY:      return (sm != nullptr && sm[0x2b4] != 0) ? 1 : 0;
     case OPT_SKIP_INTRO:  return g_skipIntro ? 1 : 0;
-    case OPT_ROLL_CANCEL: return g_rollCancel ? 1 : 0;
-    case OPT_TIME_FMT:    return g_timeFmt ? 1 : 0;
+    case OPT_ROLL_CANCEL:      return g_rollCancel ? 1 : 0;
+    case OPT_GHOST_EDGE_TIMER: return g_ghostEdgeTimer ? 1 : 0;
+    case OPT_GHOST_INDICATOR:  return g_ghostIndicator ? 1 : 0;
+    case OPT_TIME_FMT:         return g_timeFmt ? 1 : 0;
     case OPT_HUD_AUTO_STACK: return g_hudAutoStack ? 1 : 0;
     case OPT_MINIMAP_ENABLE: return GetMinimapDisplayEnabled() ? 1 : 0;
     case OPT_SPEEDOMETER_ENABLE: return g_speedometerEnable ? 1 : 0;
@@ -216,8 +234,12 @@ int GetPopupChoiceCount(OptItem item) {
     case OPT_THEME_HINT_TILE:
     case OPT_THEME_HINT_GHOST:
     case OPT_CUBE_SHATTER:
+    case OPT_OVERLAP_EFFECT:
     case OPT_THEME_SHRINKERS:         return 3;
     case OPT_EDGE_TIMER:              return 3;
+    case OPT_GHOST_PB:
+    case OPT_GHOST_ANY_PCT:
+    case OPT_GHOST_100_PCT:           return 5;
     case OPT_TIMER:                   return 4;
     case OPT_TIMER_POS:               return static_cast<int>(HUD_POS_COUNT);
     case OPT_PRISM_COUNTER_TYPE:      return 3;
@@ -272,6 +294,9 @@ int GetPopupCurrentChoice(OptItem item) {
     case OPT_MOTION_BLUR:        return (g_motionBlur <= 3u) ? static_cast<int>(g_motionBlur) : 0;
     case OPT_BLUR_MODE:          return (g_blurMode <= 2u) ? static_cast<int>(g_blurMode) : 2;
     case OPT_EDGE_TIMER:         return (g_edgeTimerMode <= 2u) ? static_cast<int>(g_edgeTimerMode) : 0;
+    case OPT_GHOST_PB:           return (g_ghostPb <= 4u) ? static_cast<int>(g_ghostPb) : 0;
+    case OPT_GHOST_ANY_PCT:      return (g_ghostAnyPct <= 4u) ? static_cast<int>(g_ghostAnyPct) : 0;
+    case OPT_GHOST_100_PCT:      return (g_ghost100Pct <= 4u) ? static_cast<int>(g_ghost100Pct) : 0;
     case OPT_TIMER:              return std::clamp<int>(g_timerMode, 0, 3);
     case OPT_TIMER_POS:          return HudPosToUiIdx(g_timerPos);
     case OPT_PRISM_COUNTER_TYPE: return std::clamp<int>(g_prismCounterType, 0, 2);
@@ -307,6 +332,9 @@ int GetPopupDefaultChoice(OptItem item) {
     case OPT_MOTION_BLUR:        return 0; // off
     case OPT_BLUR_MODE:          return 2; // both
     case OPT_EDGE_TIMER:         return 0; // 2D
+    case OPT_GHOST_PB:
+    case OPT_GHOST_ANY_PCT:
+    case OPT_GHOST_100_PCT:      return 0; // off
     case OPT_TIMER:              return 3; // both
     case OPT_TIMER_POS:          return HudPosToUiIdx(HUD_POS_TR); // TR
     case OPT_PRISM_COUNTER_TYPE: return 2; // full
@@ -429,6 +457,7 @@ void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
     case OPT_THEME_HINT_TILE:
     case OPT_THEME_HINT_GHOST:
     case OPT_CUBE_SHATTER:
+    case OPT_OVERLAP_EFFECT:
     case OPT_THEME_SHRINKERS:
         if (uint8_t* field = GetCustomThemeFieldPtr(item)) {
             *field = static_cast<uint8_t>(std::clamp(idx, 0, 2));
@@ -448,6 +477,18 @@ void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;
+    case OPT_GHOST_PB:
+    case OPT_GHOST_ANY_PCT:
+    case OPT_GHOST_100_PCT: {
+        uint8_t val = static_cast<uint8_t>(std::clamp(idx, 0, 4));
+        if (item == OPT_GHOST_PB) g_ghostPb = val;
+        else if (item == OPT_GHOST_ANY_PCT) g_ghostAnyPct = val;
+        else g_ghost100Pct = val;
+        OnPbGhostModeChanged();
+        if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
+        SaveModSettings();
+        break;
+    }
     case OPT_MOTION_BLUR:
         g_motionBlur = static_cast<uint8_t>(std::clamp(idx, 0, 3));
         ResetMotionBlurHistory();
@@ -595,8 +636,10 @@ void ExecuteOptToggle(OptItem item, int sfxId) {
     case OPT_MUTE_UNFOCUSED:  MuteUnfocusedAction_Impl(sfxId); break;
     case OPT_UP_KEY:          ToggleUpKeyWithSfx(sfxId); break;
     case OPT_SKIP_INTRO:      SkipIntroAction_Impl(sfxId); break;
-    case OPT_ROLL_CANCEL:     RollCancelAction_Impl(sfxId); break;
-    case OPT_TIME_FMT:        TimeFmtAction_Impl(sfxId); break;
+    case OPT_ROLL_CANCEL:      RollCancelAction_Impl(sfxId); break;
+    case OPT_GHOST_EDGE_TIMER: GhostEdgeTimerAction_Impl(sfxId); break;
+    case OPT_GHOST_INDICATOR:  GhostIndicatorAction_Impl(sfxId); break;
+    case OPT_TIME_FMT:         TimeFmtAction_Impl(sfxId); break;
     case OPT_HUD_AUTO_STACK:
         g_hudAutoStack = g_hudAutoStack ? 0u : 1u;
         if (uint8_t* sm = GetScreenMgr()) {

@@ -1,79 +1,78 @@
 # EDGE PC Enhanced
 
-A drop-in enhancement mod (`XINPUT1_3.dll`) for the Steam PC version of **EDGE**. It applies all fixes and new options at runtime without permanently modifying `edge.exe`.
-
-Mod settings are stored separately in `%LocalAppData%\Two Tribes\EDGE\edgemod_settings.ini` (automatically migrated from `local_savedata.ttsav` on first launch), keeping your vanilla save files untouched.
+A drop-in enhancement mod (`XINPUT1_3.dll`) for the Steam PC version of **EDGE**. All fixes and features run at load time without modifying `edge.exe`.
 
 ## Features
 
 ### Graphics & Visuals
-- **Rainbow & Prism Color Fix**: Restores animated rainbow colors on prisms, moving platforms, and goal tiles, even when using overlays like RTSS.
-- **Live Pause Color Cycling & Animations**: Pausing the game keeps color cycling (and select decorative animations) running smoothly across the Edge Timer (and `"EDGE TIME"` toast), moving platform borders, hint tiles, player cube, hint ghost (including hologram VFX, while preserving active hint replay progress across Pause instead of resetting it), cube idle distortion, prisms (including spinning), shrinkers (including animations), finish platform (including animations), and finish effect colors (Mobile/Java) while keeping gameplay and timers paused.
-- **Themes & Theme Customization (`theme`, `customize theme`)**: Switch live in-game between **`pc`**, **`mobile`** (Android), **`java`** (J2ME/Extended), and **`custom`** under **Options → Graphics → `theme`**. Presets apply platform-authentic terrain palettes, wall gradients, planets, stars, cubes, hint ghosts, cube shatter effects, prisms, platforms, bumpers, switches, hint tiles, shrinkers, finish platforms, finish effects, and cube idle distortion all at once; selecting **`custom`** reveals the scrollable **`customize theme >`** submenu to mix and match all 19 individual visual options.
-- **Main Menu Graphics Live Preview (`preview level`)**: Opening **Options → Graphics** from the Main Menu replaces the EDGE logo background with a live 3D showcase level (`levels/graphics_preview.bin`) featuring every game entity (including a hint ghost northwest of the `?` hint tile), with a **`preview level`** selector (**`light 1`**, **`light 2`**, **`dark 1`**, **`dark 2`**) at the top of the menu, live hover-to-preview on popup choices, and interactive triggers for **`prism vfx`**, **`edge timer`** (shown on hover), **`cube idle distortion`** (fast-forwarded on hover), **`cube shatter`** (plays on change or popup hover), and **`finish effect`** (plays on change or popup hover).
-- **Edge Timer Modes (`edge timer`)**: Under **Options → Graphics → `edge timer`**, choose **`2D`** (default), **`2D scaled`** (scales proportionally with camera zoom/dolly level), or **`3D`** (Android-style 3D floating edge timer anchored in world space next to the cube).
-- **Post-Processing & Anti-Aliasing**: Customize **`prism vfx`** (`off` / `short` / `medium` / `long`), toggle **`chromatic aberration`** (`off` / `on`), enable **`motion blur`** (`off` / `low` / `medium` / `high`) with selectable **`blur mode`** (`camera` / `object` / `both`, combining camera velocity and per-object velocity for rolling cubes, moving platforms, bumpers, and prisms), select **`anti-aliasing`** (`off` or `2x`–`16x` MSAA), and remove background blur on Pause and Level Complete screens.
-- **Sharp UI Fonts**: Keeps 2D menu and HUD text crisp when using fractional UI scales (such as `1.25` or `1.5`) without changing native 3D game resolution.
+- **Rainbow & Prism Color Fix**: Restores animated rainbow colors on prisms, platforms, and goal tiles, even with overlays like RTSS.
+- **Platform Themes (`pc`, `mobile`, `java`, `custom`)**: Switch live between PC, Android, and Java visual presets under **Options → Graphics → `theme`**, or pick **`custom`** to mix and match 20 individual elements (including Dark Cube / solid ghost **`overlap effect`**).
+- **Live Graphics Preview**: Opening **Options → Graphics** from the Main Menu shows an interactive 3D showcase level with live hover previews.
+- **Post-Processing & AA**: Configurable **`prism vfx`**, **`chromatic aberration`**, **`motion blur`** (camera, per-object, or both), **`anti-aliasing`** (`2x`–`16x` MSAA), and crisp pause/debrief backgrounds.
+- **Edge Timer Styles**: Choose **`2D`**, **`2D scaled`**, or Android-style **`3D`** floating edge timers.
+- **Live Pause Visuals & Crisp Fonts**: Keeps decorative colors/animations alive while paused, and keeps 2D text sharp at fractional UI scales.
 
 ### Display, Menus & HUD
-- **Display Mode & Resizable Window (`display mode`)**: Under **Options → Display → `display mode`**, switch between **`fullscreen`**, **`windowed`**, and **`borderless`** (or press `Alt+Enter` to toggle between `windowed` and your last fullscreen/borderless mode). In **`windowed`** mode, drag any window edge or corner to resize freely; your window size is saved in `edgemod_settings.ini`, while `%LocalAppData%\Two Tribes\EDGE\settings.ini` (`screensize_windowed_width` / `screensize_windowed_height`) remains untouched and resumes taking effect if edited.
-- **UI Scale & Auto-Scale**: Under **Options → Display**, adjust **`ui scale`** (`0.5`–`2.5` in `0.25` steps) and toggle **`auto scale`** (`on` adapts to your display height using a 720p baseline; `off` uses your exact screen height). Custom values can also be set via `ui_scale` (`0.1`–`2.5`) and `ui_auto_scale` under `[graphics]` in `%LocalAppData%\Two Tribes\EDGE\settings.ini`.
-- **60 FPS+ Smooth Menus & HUD**: Smoothly animates menus, fades, rainbow borders, 3D logo motion, minimap rendering (including smooth moving platforms and sub-tile cube tracking), HUD toasts, scrolling text marquees, credits scrolling, loading/confirm screens, the `"EDGE TIME"` counter, and a smooth two-layer slide-down/slide-up pause menu (including its background) on high-refresh-rate displays.
-- **Reorganized & Widened Menus**: Categorizes **Options** into **Display**, **Graphics** (with conditional scrollable **`customize theme`** submenu), **Audio**, **UI** (with nested **Timer**, **Prism Counter**, **Minimap**, and **Speedometer** submenus), and **Gameplay** with sliders, popups, and `>` submenu arrows; moves **`instructions`** directly onto the Main Menu below **`options`**; replaces the category rows in **`edge challenge`** and **`scores`** with Android-style category cards (featuring a 3-layer progress bar for completed, `S`-rank rainbow, and `S+`-rank main-menu-border colors, a next-level subtitle under **`continue`**, and a **`turbo mode`** toggle right above **`back`**); widens menus to `368px` with clean borderless white front-end panels; auto-scrolls overflowing labels; and refines Level Select (showing `1` rainbow dot for all prisms collected, `2` for `S` rank, and `3` for `S+` rank on level tiles), Scores (with a top-left prism total, rank-tiered `S`/`S+` card borders, and a **`prisms`** / **`scores`** card-flip button), and Pause layouts.
-- **Minimap Customization**: Under **Options → UI → Minimap**, toggle **`enable`** (`off` / `on`), adjust **`width`** (`0.5`–`2.5`), **`height`** (`0.5`–`2.5`), **`range`** (`0.5`–`2.5`, zooming coverage relative to the default `settings.ini` scale), and **`background`** (`0`–`100` opacity), and pick **`position`** (`TL` / `TC` / `TR` / `CL` / `CR` / `BL` / `BC` / `BR` via a 3×3 spatial grid picker) plus **`hor. offset`** / **`vert. offset`** with a live/sample preview. Values in `%LocalAppData%\Two Tribes\EDGE\settings.ini` stay untouched and are only overridden when changed in the menu (and editing `settings.ini` later resumes taking effect).
-- **Mouse Hover & Subtle Rainbow Highlights**: Menu slots, popup choices, `back`/`go`/`skip`/`next` buttons, and Level Select tiles detect mouse hover with a subtle rainbow tint, a 2px animated rainbow border, and hover sound (leaving no slot hovered or neutral-outlined when the cursor moves off-slot, restoring the last slot on keyboard input, previewing hovered Level Select level info without sliding and launching on click while keeping the previously played level highlighted as pressed down, and switching hovered elements to strong rainbow while pressed).
-- **Level Select Rank Times**: A white panel to the right of the Level Select menu border—matching the score card's rank-tiered border (`S+` pixel-rainbow, `S` cycling color, `A`–`D` dark), aligned vertically with the score card, and rolling out right after the score card finishes sliding in—lists the time required for each rank (**S+**, **S**, **A**, **B**, **C**) of the highlighted level with a highlight border around your achieved rank row, honoring the `time format` option. It is hidden if the screen is too narrow.
-- **Live HUD Timer**: Under **Options → UI → Timer**, configure **`type`** (`off` / `level` / `rank` / `both`), **`size`** (`0.25`–`2`), **`background`** (`0`–`100`), **`drop shadow`** (`0`–`100`), **`position`** (`TL` / `TC` / `TR` / `CL` / `CR` / `BL` / `BC` / `BR` via a 3×3 spatial grid picker), and **`hor. offset`** / **`vert. offset`** with a live preview (docked flush to the display edge during gameplay; hidden while paused unless previewing in **Timer** options, with the full timer embedded directly in the Pause menu header). For completed levels, a gold-shimmer **`PB`** (Personal Best) rank automatically appears on the rank timer at your saved best time.
-- **HUD Prism Counter**: Under **Options → UI → Prism Counter**, configure **`type`** (`off` / `short` `count/total` / `full`), **`size`** (`0.25`–`2`), **`background`** (`0`–`100`), **`drop shadow`** (`0`–`100`), **`position`** (`TL` / `TC` / `TR` / `CL` / `CR` / `BL` / `BC` / `BR` via a 3×3 spatial grid picker), and **`hor. offset`** / **`vert. offset`** with a live preview (docked flush to the display edge during gameplay, automatically stacking cleanly with companion HUD panels and dodging the minimap when **`avoid overlap`** is enabled; hidden while paused unless previewing in **Prism Counter** options). In **`full`** mode (and across Level Select, Pause Menu, and Scores cards), levels with more than 20 prisms automatically display `count/total` instead of individual prism squares.
-- **HUD Speedometer**: Under **Options → UI → Speedometer**, toggle **`enable`** (`off` / `on`) and customize **`size`** (`0.25`–`2`), **`background`** (`0`–`100`), **`drop shadow`** (`0`–`100`), **`position`** (`TL` / `TC` / `TR` / `CL` / `CR` / `BL` / `BC` / `BR` via a 3×3 spatial grid picker, defaulting to `BR`), and **`hor. offset`** / **`vert. offset`** with a live/sample preview. Displays horizontal world-space cube speed (calibrated so `100` is max normal directional rolling speed, exceeding `100` on bumpers or moving platforms) alongside prism buff indicators (`>>` + fast rainbow during the active buff, `>` + slow rainbow during the trailing boost) and a 2-layer prism buff duration bar underneath.
-- **HUD Overlap Avoidance & Relative Offsets**: Toggle **Options → UI → `avoid overlap`** (`on` / `off`, defaulting to `on`) to choose between automatic 2D overlap avoidance (in priority order **Minimap → Speedometer → Timer → Prism Counter**, detecting both vertical and horizontal collisions across anchors and offsets with smooth minimap fade easing) or direct manual placement, and fine-tune any HUD element with aspect-ratio-aware **`hor. offset`** and **`vert. offset`** sliders (using height-normalized square units where `100` spans screen height, dynamically bounded to the window aspect ratio minus widget size and clamped at render time).
-- **Customizable Time Format**: Switch between **`def`** (`0'00"00`) and **`new`** (`0:00.00`) under **Options → UI → `time format`**.
+- **Display Modes & Free Resize**: Switch between **`fullscreen`**, **`windowed`** (freely resizable), and **`borderless`** (`Alt+Enter` supported), plus **`ui scale`** and **`auto scale`**.
+- **60 FPS+ Smooth UI**: High-refresh-rate animations across menus, fades, borders, minimap, pause slide-in, HUD toasts, and credits.
+- **Redesigned Menus & Mouse Support**: Categorized **Options**, Android-style category cards with progress bars, rank-time panels in Level Select, prism/score card flip, and full mouse hover highlights.
+- **Customizable HUD**: Independent **Timer** (with gold **`PB`** target), **Prism Counter**, **Speedometer** (with prism-boost meter), and **Minimap** — each with size, opacity, 3×3 anchor positioning, offsets, automatic overlap avoidance, and selectable time format (`0'00"00` / `0:00.00`).
 
-### Camera & Gameplay
-- **Camera Distance, Dolly Zoom & Follow Presets**: Under **Options → Gameplay**, adjust **`cam distance`** (`mobile`, `0.5`–`2`), **`dolly zoom`** (`pc`, `mobile`, `0`–`50`—including true orthographic framing on `mobile` / `0` without skybox or shadow artifacts; `pc` and `mobile` follow level camera configurations such as *Curious Land*, while numeric values lock the chosen framing and ignore level FOV configurations), and **`cam follow`** (`default`, `clamped`, `tight`). **`clamped`** keeps vanilla damping while smoothly capping the maximum distance the cube can drift from screen center, **`tight`** progressively increases tracking tightness during high-velocity falls, moving platforms, and Turbo Mode while keeping fast rolling smooth, and both non-default modes snap the camera immediately back to the cube on checkpoint reset/respawn.
-- **All Levels & Bonus Modes Unlocked**: Unlocks Normal, Extended, and Bonus levels without requiring the broken Steam Community group check and without triggering Steam achievements. Unplayed levels show a light gray corner indicator and keep `"new game"` vs `"continue"` intact.
-- **Custom Level Categories**: Define additional level packs below Bonus in **`edge challenge`** and **`scores`** using `<custom name="..." shortname="...">` blocks—or add and reorder levels inside `<standard>`, `<extended>`, or `<bonus>`—across `levels/mapping.xml` (loaded first) and any other `<levels>`-rooted `.xml` files in `levels/*.xml` (such as `levels/mapping_customlevels.xml`) or `levels/custom/*.xml` (sorted alphabetically, UTF-8 or UTF-16LE, merging categories with matching names and automatically hiding empty categories). Each `<level filename="..." />` uses the same format as `mapping.xml`, plus optional `id="..."` for explicit save IDs, `levelno="..."` to override the displayed level number across menus, `levelcomplete="..."` on categories or levels to choose which ending/credits roll on completion (`"category"`/`"custom"`, `"standard"`, `"extended"`, `"bonus"`, `"none"`, or a custom `levels/<name>.bin`), and placement attributes to insert or reorder levels inside any category: `pos="..."` (1-based slot index where `1` is first, or negative values counting from the end such as `-1` for last and `-2` for before last) and `before="<filename>"` / `after="<filename>"` (case-insensitive relative placement against another level in the category, optionally paired with `pos="..."` as a fallback if that target level is missing). Levels use automatic stable random ID assignment saved to `%LocalAppData%\Two Tribes\EDGE\edgemod_custom_ids.ini` on collisions, and the same level filename can appear in multiple different categories (sharing its saved score by default, or keeping an independent score when given a distinct `id="..."`). `shortname` (defaulting to `name`) appears in the **`continue`** subtitle, loose custom level voice clips (`sfx/levelsfx_<name_sfx>.wav`, `.mp3`, or `.flac`) play automatically on the loading screen without needing to rebuild `audio/sfx.xsb`, both **`edge challenge`** and **`scores`** scroll smoothly when categories exceed the panel height, and beating the last level of a custom category rolls a built-in **"category complete"** credits screen by default (displaying the category's `name` field with two versions — prompting to collect remaining prisms when incomplete, or celebrating all prisms collected and continuing into full credits — or another configured `levelcomplete` ending, or returning directly to Level Select with `levelcomplete="none"`).
-- **Steam Leaderboard Fix for Modded Level Lists**: Maps official levels by level identity rather than `mapping.xml` list index so Steam leaderboard score submissions and links stay accurate even with EDGE Epic or custom level mods installed, and hides the Debrief **`leaderboard`** button on levels that do not have a Steam leaderboard.
-- **Skip Startup Intro**: Toggle **Options → Gameplay → `skip intro`** (`off` / `on`) to jump straight to the Main Menu.
-- **Roll Cancel (`roll cancel`)**: Toggle **Options → Gameplay → `roll cancel`** (`off` / `on`) to stop cleanly on the landed tile when releasing or changing movement direction right as a flat roll finishes, and instantly cancel early flat rolls or floor-level wall grabs (before 45°) when pressing a perpendicular direction—eliminating 90° turn lockouts while preserving vanilla tap-to-roll feel, wall climbing, minicube climbing, Edge Time, and bumper pushes.
-- **Instant Debrief Restart**: Selecting **Restart Level** (or pressing the restart key) on the Level Complete screen reloads the level immediately without showing a loading screen and resets the level music back to the beginning.
-- **Turbo Mode (`turbo mode`)**: Toggle **`turbo mode`** (`off` / `on`) directly at the bottom of **`edge challenge`** or **`scores`** (available from the Main Menu only—cannot be toggled during gameplay), for Android's higher-speed Turbo physics (`2x` angular speed cap, faster acceleration, and bumper fall protection). While active, `"level"` labels in Level Select, Scores cards, Pause, and Debrief display as **`turbo`**, and the level loading screen displays a centered rainbow **`turbo`** label below the level name. Turbo Mode uses a separate score, rank, and prism history (`%LocalAppData%\Two Tribes\EDGE\edgemod_turbo_scores.ini`, cleared separately via **Options → Gameplay → `reset turbo score`**, while Normal progress is cleared via **`reset normal score`**), does not upload results to Steam leaderboards, and hides the **`leaderboards`** button in both **`scores`** and Debrief.
+### Gameplay & Camera
+- **Turbo Mode**: Android's high-speed Turbo physics with its own separate scores, ranks, and PB ghosts (toggleable from **Edge Challenge** or **Scores**).
+- **Ghosts (`ghost >`)**: Independently configure **`personal best`** (gold), **`any% speedrun`** (cyan, fastest level time), and **`100% speedrun`** (magenta, fastest all-prisms time) ghosts—each selectable as **`off`**, **`default`** (translucent glow), **`solid`** (opaque cube with player-style shadow and overlap effects), **`mobile hint`** (20-slice hologram), or **`java hint`** (interlaced scanline wave), plus optional floating **`edge timer`** and **`off-view arrows`** toggles. All three tracks record automatically, stay separated by Normal/Turbo mode, and switch live in Pause Options.
+- **Camera Controls**: Adjustable **`cam distance`**, **`dolly zoom`** (including true orthographic `mobile`/`0` framing), and **`cam follow`** presets (`default`, `clamped`, `tight`).
+- **Roll Cancel (`roll cancel`)**: Eliminates 90° turn lockouts on early rolls and floor-level wall grabs while preserving vanilla feel.
+- **Quality of Life**: All official levels & bonus modes unlocked without the broken Steam group check, **`skip intro`**, instant restart from Debrief, and fixed Steam leaderboards for modded level lists.
+- **Custom Level Categories**: Drop-in XML level packs in `levels/` with scrollable category cards, custom endings/credits, and loose `sfx/` level-name voice support.
 
 ### Audio
-- **0–100 Volume Sliders**: Adjust **`sounds`** and **`music`** smoothly from `0` to `100` under **Options → Audio** (instead of just `off` / `on`), with working sound effects attenuation.
-- **Music Start Timing**: Choose **`land`** or **`fall`** under **Options → Audio → `music start`**.
-- **Java / PC OST Toggle (`music playlist`) & Multi-Format Music**: Switch live between **`pc`** and **`java`** soundtracks under **Options → Audio → `music playlist`**, driven by an editable `music/playlist.xml` file (auto-generated on first launch if missing, with per-level auto-generation for newly added levels not yet listed in the XML) alongside extended custom music ID lookup (`music/<id>_*.*`). Supports **`.ogg`**, **`.mp3`**, **`.wav`**, **`.flac`**, **`.mid`/`.midi`** (synthesized via SF2 SoundFonts), and additional Windows Media Foundation formats (**`.m4a`**, **`.aac`**, **`.wma`**, **`.aif`/`.aiff`**, **`.opus`**). Configure a custom SoundFont via `<soundfont path="..." />` in `music/playlist.xml` (or `[soundfont] path=` in `music/midi.ini`, defaulting to `Bada_Mobile_0300_base.sf2`), and tune MIDI synthesis quality, interpolation, ModWheel vibrato, stereo reverb/chorus, auto-leveling/gain, and seamless/`CC 111` looping in the auto-generated, hot-reloaded `music/midi.ini`. Leaving a `<level>`, `<menu name="title">`, or `<menu name="debrief">` entry's track empty/omitted keeps that level or menu silent (and when debrief has no music track, the level's music continues playing uninterrupted without ducking).
-- **Instant Debrief Music & Refined Hint Ghost SFX**: Debrief music starts immediately at 100% volume instead of fading in, and the hint ghost sound effects are attenuated and looped seamlessly.
-- **Mute When Unfocused (`mute when unfocused`)**: Toggle **`off`** or **`on`** under **Options → Audio → `mute when unfocused`** to automatically mute game sounds and music whenever the window loses focus or is minimized.
+- **0–100 Volume Sliders**: Smooth **`sounds`** and **`music`** sliders instead of on/off toggles.
+- **PC / Java Soundtrack & Multi-Format Music**: Switch live between **`pc`** and **`java`** playlists via `music/playlist.xml`, with support for `.ogg`, `.mp3`, `.wav`, `.flac`, `.mid`/`.midi` (SF2 SoundFonts), `.m4a`, `.aac`, `.opus`, and more.
+- **Audio QoL**: Selectable **`music start`** (`land` / `fall`), **`mute when unfocused`**, instant debrief music, and refined hint ghost SFX.
 
 ---
 
 ## Installation
 
-1. Make sure your game's `edge.exe` is unmodified.
-2. Download the latest release `.zip` from the [Releases](https://github.com/bacsiemon/edge-game-pc-enhanced/releases) page and extract its contents (`XINPUT1_3.dll` and the `music/` folder containing `100_menus.ogg`..`111_planant.ogg`) into your EDGE installation folder (for example, `C:\Program Files (x86)\Steam\steamapps\common\EDGE`), merging folders when prompted.
-3. Launch EDGE normally through Steam (`music/playlist.xml` is auto-generated automatically on launch).
+1. Ensure your Steam PC `edge.exe` is unmodified.
+2. Download the latest release `.zip` from [Releases](https://github.com/bacsiemon/edge-game-pc-enhanced/releases) and extract its contents into your EDGE folder (e.g. `C:\Program Files (x86)\Steam\steamapps\common\EDGE`), merging folders when prompted.
+3. Launch EDGE normally through Steam.
 
-To uninstall, delete `XINPUT1_3.dll` (and optionally `music/100_menus.ogg`..`music/111_planant.ogg` and `music/playlist.xml`) from the game folder.
+To uninstall, delete `XINPUT1_3.dll` (and any optional added `music/` or custom level files) from your EDGE folder.
+
+## Settings & Portable Folder
+
+- Mod settings (`edgemod_settings.ini`), Turbo scores (`edgemod_turbo_scores.ini`), and PB ghosts (`ghosts/`) are stored in `%LocalAppData%\Two Tribes\EDGE\`, leaving vanilla saves untouched.
+- **Move settings into the game folder**: Run `link_settings_to_game_folder.bat` (included in releases) while EDGE is closed to safely move `%LocalAppData%\Two Tribes\EDGE\` into `<EDGE>\settings\` and link it via a symbolic link / NTFS junction. Re-run the script anytime to restore files back to `%LocalAppData%`.
+
+## Adding Custom Levels
+
+1. Copy your `.bin` level file into `levels/` (and matching `.eso` terrain model into `models/`, if any).
+2. Create a new `.xml` file in `levels/` or `levels/custom/` (for example `levels/my_pack.xml`)—no need to edit `levels/mapping.xml`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<levels>
+  <custom name="my pack" shortname="my pack">
+    <level filename="my_level_1" />
+    <level filename="my_level_2" name_sfx="my_voice" />
+  </custom>
+</levels>
+```
+
+- **Insert into existing categories**: Use `<standard>`, `<extended>`, or `<bonus>` instead of `<custom>`, with optional `pos="1"` / `pos="-1"` or `before="..."` / `after="..."` on `<level>`.
+- **Optional extras**: `id="..."` (custom save ID), `levelno="..."` (custom displayed number), `levelcomplete="category|standard|extended|bonus|none|<bin>"` (ending/credits), loose voice clips at `sfx/levelsfx_<name_sfx>.wav|.mp3|.flac`, and music assignments in `music/playlist.xml`.
 
 ---
 
 ## Building from Source
 
-**Requirements:** Windows, Python 3, Visual Studio 2022 (with C++ Desktop / x86 build tools), and an unmodified `edge.exe` in your EDGE folder.
-
-If EDGE is installed outside standard Steam library folders, set the `EDGE_GAME_DIR` environment variable or pass `--game-dir <path>`:
+**Requirements:** Windows, Python 3, Visual Studio 2022 (C++ Desktop / x86 build tools), and an unmodified `edge.exe`. Set `EDGE_GAME_DIR` or pass `--game-dir <path>` if EDGE is outside standard Steam libraries.
 
 ```powershell
-# Build XINPUT1_3.dll and verify against unmodified edge.exe (updates releases\XINPUT1_3.dll)
-py build_dll.py --stage
-
-# Verify file hashes of edge.exe and XINPUT1_3.dll
-py build_dll.py --verify
-
-# Close EDGE first, verify edge.exe is unmodified, and install XINPUT1_3.dll
-py build_dll.py --apply
-
-# Remove XINPUT1_3.dll
-py build_dll.py --restore
+py build_dll.py --stage    # Build XINPUT1_3.dll and verify patches offline
+py build_dll.py --verify   # Verify hashes of edge.exe and XINPUT1_3.dll
+py build_dll.py --apply    # Verify edge.exe and install XINPUT1_3.dll
+py build_dll.py --restore  # Remove XINPUT1_3.dll
 ```

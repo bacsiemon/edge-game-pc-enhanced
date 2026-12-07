@@ -47,6 +47,7 @@ set(EDGE_MOD_SOURCES
     dll/gameplay/misc_gameplay.cpp
     dll/gameplay/leaderboards.cpp
     dll/gameplay/turbo_mode.cpp
+    dll/gameplay/pb_ghost.cpp
     dll/gameplay/custom_categories/categories_loader.cpp
     dll/gameplay/custom_categories/categories_hooks.cpp
 

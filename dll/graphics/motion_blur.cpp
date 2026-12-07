@@ -1088,11 +1088,22 @@ static void __declspec(naked) hk_onDestroyDevice() {
     }
 }
 
+static void __cdecl OnCubeResetToGrid_Impl(const void* cube) {
+    ResetMotionBlurEntity(cube);
+    uint8_t* ws = GetWorldScreen();
+    if (ws != nullptr && cube != nullptr) {
+        const void* playerCube = *reinterpret_cast<const void* const*>(ws + 0x34);
+        if (cube == playerCube) {
+            ResetDarkCubeOverlapState();
+        }
+    }
+}
+
 static void __declspec(naked) hk_cubeResetToGrid() {
     // At 0x48dc3c: replaces `call 0x48c680` (inside Cube::resetToGrid; ecx = Cube*)
     __asm {
         push ecx
-        call ResetMotionBlurEntity
+        call OnCubeResetToGrid_Impl
         pop ecx
         mov eax, 0x48c680
         jmp eax
@@ -1218,6 +1229,117 @@ void __cdecl MotionBlur_RecordSubMeshDraw(
     rec.localCenter[2] = localCenter[2];
     rec.isDynamic      = isDynamic;
     rec.isCube         = isCube;
+    s_frameDraws.push_back(rec);
+}
+
+static const uint8_t* TryFindFirstCubeSubMesh(const uint8_t* node, int depth, int* budget) {
+    if (node == nullptr || depth > 12 || *budget <= 0) return nullptr;
+    --(*budget);
+    const uint8_t* smBegin = *reinterpret_cast<const uint8_t* const*>(node + 0x1d0);
+    const uint8_t* smEnd   = *reinterpret_cast<const uint8_t* const*>(node + 0x1d4);
+    if (smBegin != nullptr && smEnd > smBegin) {
+        size_t bytes = static_cast<size_t>(smEnd - smBegin);
+        if ((bytes % 0xa8u) == 0u && bytes >= 0xa8u && bytes <= 16u * 0xa8u) {
+            return smBegin;
+        }
+    }
+    const uint8_t* child = *reinterpret_cast<const uint8_t* const*>(node + 0xec);
+    if (const uint8_t* r = TryFindFirstCubeSubMesh(child, depth + 1, budget)) return r;
+    const uint8_t* sib = *reinterpret_cast<const uint8_t* const*>(node + 0xf4);
+    return TryFindFirstCubeSubMesh(sib, depth + 1, budget);
+}
+
+void __cdecl MotionBlur_RecordCubeProxyDraw(void* d3dDevPtr, const uint8_t* cube, bool emitVelocity) {
+    if (g_motionBlurCaptureActive == 0u || d3dDevPtr == nullptr || cube == nullptr) return;
+    IDirect3DDevice9* dev = static_cast<IDirect3DDevice9*>(d3dDevPtr);
+
+    const uint8_t* model = *reinterpret_cast<const uint8_t* const*>(cube + 0x1fc);
+    if (model == nullptr) model = *reinterpret_cast<const uint8_t* const*>(cube + 0x1f4);
+    if (model == nullptr) return;
+
+    const uint8_t* root = *reinterpret_cast<const uint8_t* const*>(model + 0x00);
+    if (root == nullptr) return;
+
+    int budget = 32;
+    const uint8_t* subMesh = TryFindFirstCubeSubMesh(root, 0, &budget);
+    if (subMesh == nullptr) return;
+
+    IDirect3DVertexBuffer9* vb = *reinterpret_cast<IDirect3DVertexBuffer9* const*>(subMesh + 0xa0);
+    IDirect3DIndexBuffer9*  ib = *reinterpret_cast<IDirect3DIndexBuffer9* const*>(subMesh + 0xa4);
+    UINT stride    = *reinterpret_cast<const UINT*>(subMesh + 0x84);
+    UINT primCount = *reinterpret_cast<const UINT*>(subMesh + 0x9c);
+    const uint8_t* posBegin = *reinterpret_cast<const uint8_t* const*>(subMesh + 0x10);
+    const uint8_t* posEnd   = *reinterpret_cast<const uint8_t* const*>(subMesh + 0x14);
+    UINT numVerts  = (posEnd > posBegin) ? static_cast<UINT>((posEnd - posBegin) / 12u) : 0u;
+    if (vb == nullptr || ib == nullptr || stride < 12u || numVerts == 0u || primCount == 0u) return;
+
+    if (!s_hasCurrViewProj) {
+        if (SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &s_currView)) &&
+            SUCCEEDED(dev->GetTransform(D3DTS_PROJECTION, &s_currProj))) {
+            s_currVP = MulMat4(s_currView, s_currProj);
+            s_hasCurrViewProj = true;
+        }
+    }
+
+    D3DMATRIX currWorld{};
+    uint32_t nodeIdx = *reinterpret_cast<const uint32_t*>(root + 0x19c);
+    const uint8_t* mBeg = *reinterpret_cast<const uint8_t* const*>(model + 0x94);
+    const uint8_t* mEnd = *reinterpret_cast<const uint8_t* const*>(model + 0x98);
+    if (mBeg != nullptr && mEnd > mBeg && nodeIdx < static_cast<uint32_t>((mEnd - mBeg) / 64u)) {
+        std::memcpy(&currWorld, mBeg + static_cast<size_t>(nodeIdx) * 64u, sizeof(D3DMATRIX));
+    } else {
+        std::memcpy(&currWorld, model, sizeof(D3DMATRIX));
+    }
+
+    float localCenter[3] = {0.0f, 0.0f, 0.0f};
+    if (posBegin != nullptr && numVerts >= 3u && numVerts <= 4096u) {
+        uintptr_t smKey = reinterpret_cast<uintptr_t>(subMesh);
+        auto bIt = s_subMeshCenterMap.find(smKey);
+        if (bIt != s_subMeshCenterMap.end()) {
+            for (int i = 0; i < 3; ++i) localCenter[i] = bIt->second.center[i];
+        } else {
+            const float* fp = reinterpret_cast<const float*>(posBegin);
+            float minX = fp[0], maxX = fp[0];
+            float minY = fp[1], maxY = fp[1];
+            float minZ = fp[2], maxZ = fp[2];
+            for (UINT i = 1; i < numVerts; ++i) {
+                float vx = fp[i * 3u + 0u], vy = fp[i * 3u + 1u], vz = fp[i * 3u + 2u];
+                if (vx < minX) minX = vx; else if (vx > maxX) maxX = vx;
+                if (vy < minY) minY = vy; else if (vy > maxY) maxY = vy;
+                if (vz < minZ) minZ = vz; else if (vz > maxZ) maxZ = vz;
+            }
+            SubMeshCenter b{};
+            b.center[0] = 0.5f * (minX + maxX);
+            b.center[1] = 0.5f * (minY + maxY);
+            b.center[2] = 0.5f * (minZ + maxZ);
+            s_subMeshCenterMap[smKey] = b;
+            for (int i = 0; i < 3; ++i) localCenter[i] = b.center[i];
+        }
+    }
+
+    ObjKey key{reinterpret_cast<uintptr_t>(cube), reinterpret_cast<uintptr_t>(subMesh), 0u};
+    EntitySubPair pair{key.entity, key.subMesh};
+    uint32_t& occ = s_frameOccurMap[pair];
+    key.occ = occ++;
+    s_currWorldMap[key] = currWorld;
+
+    if (!emitVelocity) return;
+
+    RecordedDraw rec{};
+    rec.vb             = vb;
+    rec.ib             = ib;
+    rec.stride         = stride;
+    rec.numVerts       = numVerts;
+    rec.primCount      = primCount;
+    rec.cullMode       = D3DCULL_CCW;
+    rec.depthBias      = 0;
+    rec.currWorld      = currWorld;
+    rec.key            = key;
+    rec.localCenter[0] = localCenter[0];
+    rec.localCenter[1] = localCenter[1];
+    rec.localCenter[2] = localCenter[2];
+    rec.isDynamic      = true;
+    rec.isCube         = true;
     s_frameDraws.push_back(rec);
 }
 

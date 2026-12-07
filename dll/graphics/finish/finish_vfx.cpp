@@ -135,6 +135,7 @@ static void __declspec(naked) hk_unloadLevelClear() {
         push edx
         call ResetCustomShatterEffectState
         call ResetHintGhostState
+        call ResetPbGhostState
         call ResetCubeDistortionState
         call ResetMinimapCache
         call ResetSpeedometerState
@@ -614,6 +615,7 @@ static void __declspec(naked) hk_renderBeforeSpark() {
     __asm {
         pushad
         call RenderPreviewHintGhostIfActive
+        call RenderPbGhostIfActive
         call RenderCustomFinishEffect_Impl
         call RenderCustomShatterEffect_Impl
         cmp BYTE PTR g_motionBlur, 0

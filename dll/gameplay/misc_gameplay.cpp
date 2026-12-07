@@ -251,6 +251,7 @@ void ResetNormalScores_Impl() {
     *reinterpret_cast<int32_t*>(saveData + 0x38) = 0; // lastPlayedLevelIndex[bonus]
     Game_SaveUserSettings(saveData);
     ResetNormalCustomLastPlayed(true);
+    DeleteAllPbGhosts(false);
 }
 
 

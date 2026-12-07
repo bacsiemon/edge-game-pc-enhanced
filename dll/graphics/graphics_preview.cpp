@@ -30,6 +30,7 @@ constexpr int32_t kPreviewShatterDurationTicks = 55;
 
 struct PreviewState {
     bool             inMainGraphics     = false;
+    bool             inMainGhost        = false;
     bool             previewLoaded      = false;
     bool             previewLoading     = false;
     bool             inWorldUpdate      = false;
@@ -47,8 +48,17 @@ struct PreviewState {
     FILETIME         lastWriteTime{};
     DWORD            lastFileSize       = 0;
 
-    bool             edgeTimerActive    = false;
-    int32_t          edgeTimerTicks     = 1;
+    bool             edgeTimerActive      = false;
+    int32_t          edgeTimerTicks       = 1;
+    bool             ghostEdgeTimerActive = false;
+    int32_t          ghostEdgeTimerTicks  = 1;
+
+    bool             overlapActive        = false;
+    bool             overlapReturning     = false;
+    double           overlapPhaseSec      = 0.0;
+    float            overlapProgress      = 0.0f;
+    uint8_t          overlapLastEffect    = 0u;
+    OverlapQpcClock  overlapClock{};
 
     bool             finishActive       = false;
     int32_t          finishTicks        = 0;
@@ -471,6 +481,89 @@ static void ApplyPreviewEdgeTimerState(uint8_t* ws) {
     }
 }
 
+static void WriteCubeModelMatrix(uint8_t* model, const float m16[16]) {
+    if (model == nullptr) return;
+    const uint8_t* root = *reinterpret_cast<const uint8_t* const*>(model + 0x00);
+    if (root != nullptr) {
+        uint32_t nodeIdx = *reinterpret_cast<const uint32_t*>(root + 0x19c);
+        uint8_t* begin = *reinterpret_cast<uint8_t**>(model + 0x94);
+        uint8_t* end   = *reinterpret_cast<uint8_t**>(model + 0x98);
+        if (begin != nullptr && end > begin) {
+            size_t count = static_cast<size_t>(end - begin) / 64u;
+            if (nodeIdx < count) {
+                std::memcpy(begin + static_cast<size_t>(nodeIdx) * 64u, m16, 16u * sizeof(float));
+                return;
+            }
+        }
+    }
+    std::memcpy(model, m16, 16u * sizeof(float));
+}
+
+static void ApplyPreviewOverlapDarkCubePose(uint8_t* ws) {
+    if (!g_pv.overlapActive || ws == nullptr || ws[0x2120] == 0) return;
+    uint8_t* darkCube = *reinterpret_cast<uint8_t**>(ws + 0x38);
+    if (darkCube == nullptr) return;
+
+    float progress = std::clamp(g_pv.overlapProgress, 0.0f, 3.0f);
+
+    // 3-tile flat-floor path from Dark Cube's exact idle tile (5,11,1) to Player Cube (7,10,1):
+    //   step 0 [0..1]: (5,11,1) -> (6,11,1) (+X)
+    //   step 1 [1..2]: (6,11,1) -> (7,11,1) (+X)
+    //   step 2 [2..3]: (7,11,1) -> (7,10,1) (-Z)
+    // Starting and ending at (5,11,1) eliminates hover/unhover teleports and keeps dist = 67.1 > 60 at rest.
+    constexpr float kHalfDiag  = 15.0f * 1.41421356237f;
+    constexpr float kPiOver4   = 0.78539816339f;
+    constexpr float kPiOver2   = 1.57079632679f;
+    constexpr float k3PiOver4  = 2.35619449019f;
+
+    float m[16]{};
+    if (progress < 2.0f) {
+        int stepIdx = (progress < 1.0f) ? 0 : 1;
+        float u = progress - static_cast<float>(stepIdx);
+        float xPivot = static_cast<float>(6 + stepIdx) * 30.0f;
+        float pivAng = k3PiOver4 - u * kPiOver2;
+
+        float wx = xPivot + kHalfDiag * std::cos(pivAng);
+        float wy = 30.0f + kHalfDiag * std::sin(pivAng);
+        float wz = 11.0f * 30.0f + 15.0f;
+
+        float theta = u * kPiOver2;
+        float c = std::cos(theta);
+        float s = std::sin(theta);
+
+        float mRollX[16] = {
+             30.0f * c, -30.0f * s,  0.0f, 0.0f,
+             30.0f * s,  30.0f * c,  0.0f, 0.0f,
+                  0.0f,       0.0f, 30.0f, 0.0f,
+                    wx,         wy,    wz, 1.0f
+        };
+        std::memcpy(m, mRollX, sizeof(m));
+    } else {
+        float u = progress - 2.0f;
+        float zPivot = 11.0f * 30.0f;
+        float pivAng = kPiOver4 + u * kPiOver2;
+
+        float wx = 7.0f * 30.0f + 15.0f;
+        float wy = 30.0f + kHalfDiag * std::sin(pivAng);
+        float wz = zPivot + kHalfDiag * std::cos(pivAng);
+
+        float theta = u * kPiOver2;
+        float c = std::cos(theta);
+        float s = std::sin(theta);
+
+        float mRollZ[16] = {
+            30.0f,       0.0f,       0.0f, 0.0f,
+             0.0f,  30.0f * c, -30.0f * s, 0.0f,
+             0.0f,  30.0f * s,  30.0f * c, 0.0f,
+               wx,         wy,         wz, 1.0f
+        };
+        std::memcpy(m, mRollZ, sizeof(m));
+    }
+
+    WriteCubeModelMatrix(*reinterpret_cast<uint8_t**>(darkCube + 0x1fc), m);
+    WriteCubeModelMatrix(*reinterpret_cast<uint8_t**>(darkCube + 0x1f4), m);
+}
+
 static void SpawnPreviewDarkCube(uint8_t* ws) {
     if (ws == nullptr || ws[0x2120] == 0) return;
     uint8_t* darkCube = *reinterpret_cast<uint8_t**>(ws + 0x38);
@@ -815,6 +908,15 @@ static bool LoadPreviewLevelInternal(uint8_t* ws, uint8_t theme) {
     g_pv.shatterTicks = 0;
     g_pv.edgeTimerActive = false;
     g_pv.edgeTimerTicks = 1;
+    g_pv.ghostEdgeTimerActive = false;
+    g_pv.ghostEdgeTimerTicks = 1;
+    g_pv.overlapActive = false;
+    g_pv.overlapReturning = false;
+    g_pv.overlapPhaseSec = 0.0;
+    g_pv.overlapProgress = 0.0f;
+    g_pv.overlapLastEffect = GetEffectiveTheme().overlapEffect;
+    g_pv.overlapClock.init = false;
+    ResetDarkCubeOverlapState();
     SyncEffectiveThemeGlobals();
 
     // Prime camera and entity interpolation immediately so frame 0 has no menu-camera flash
@@ -900,6 +1002,87 @@ static void PreUpdatePreviewEntities(uint8_t* ws) {
     }
 }
 
+static float EvalPreviewOverlapProgress(double phaseSec) {
+    constexpr double kCycle = 5.0;
+    double ph = std::fmod(phaseSec, kCycle);
+    if (ph < 0.0) ph += kCycle;
+
+    auto easeCosine = [](double t) -> float {
+        constexpr double kPi = 3.14159265358979323846;
+        double c = std::clamp(t, 0.0, 1.0);
+        return static_cast<float>(0.5 - 0.5 * std::cos(kPi * c));
+    };
+
+    if (ph < 0.85) return 0.0f;
+    if (ph < 2.35) return 3.0f * easeCosine((ph - 0.85) / 1.50);
+    if (ph < 3.05) return 3.0f;
+    if (ph < 4.55) return 3.0f * (1.0f - easeCosine((ph - 3.05) / 1.50));
+    return 0.0f;
+}
+
+static bool IsDirectHoverOverlapEffect() {
+    if (!IsGraphicsPreviewActive()) return false;
+    if (g_pv.popupOpen) return g_pv.popupKind == PREVIEW_HOVER_OVERLAP_EFFECT;
+    return g_pv.hoveredKind == PREVIEW_HOVER_OVERLAP_EFFECT;
+}
+
+static void StepPreviewOverlapPhase(uint8_t* ws) {
+    bool wantOverlap = IsDirectHoverOverlapEffect();
+    uint8_t curEff = GetEffectiveTheme().overlapEffect;
+
+    if (wantOverlap) {
+        if (!g_pv.overlapActive) {
+            g_pv.overlapActive = true;
+            g_pv.overlapReturning = false;
+            g_pv.overlapPhaseSec = 0.65; // brief 0.20s solid rest at (5,11,1) before rolling in
+            g_pv.overlapProgress = 0.0f;
+            g_pv.overlapLastEffect = curEff;
+            g_pv.overlapClock.init = false;
+            StepOverlapQpcDt(&g_pv.overlapClock, true);
+            ResetDarkCubeOverlapState();
+            ResetMotionBlurEntity(*reinterpret_cast<void**>(ws + 0x38));
+        } else if (g_pv.overlapReturning) {
+            // Seamlessly resume roll-in from current return progress
+            g_pv.overlapReturning = false;
+            g_pv.overlapLastEffect = curEff;
+            constexpr double kPi = 3.14159265358979323846;
+            double frac = std::clamp(static_cast<double>(g_pv.overlapProgress) / 3.0, 0.0, 1.0);
+            double t = std::acos(std::clamp(1.0 - 2.0 * frac, -1.0, 1.0)) / kPi;
+            g_pv.overlapPhaseSec = 0.85 + 1.50 * t;
+            StepOverlapQpcDt(&g_pv.overlapClock, true);
+        } else {
+            float dtSec = StepOverlapQpcDt(&g_pv.overlapClock, true);
+            g_pv.overlapPhaseSec += static_cast<double>(dtSec);
+            if (curEff != g_pv.overlapLastEffect) {
+                g_pv.overlapLastEffect = curEff;
+                double ph = std::fmod(g_pv.overlapPhaseSec, 5.0);
+                if (ph < 0.0) ph += 5.0;
+                if (ph < 0.85 || ph > 4.55) {
+                    // Jump straight to roll-in start so cycling pc/mobile/java shows immediately
+                    g_pv.overlapPhaseSec = 0.85;
+                }
+            }
+            g_pv.overlapProgress = EvalPreviewOverlapProgress(g_pv.overlapPhaseSec);
+        }
+    } else if (g_pv.overlapActive) {
+        float dtSec = StepOverlapQpcDt(&g_pv.overlapClock, true);
+        g_pv.overlapReturning = true;
+        if (g_pv.overlapProgress > 0.001f) {
+            float speed = (std::max)(1.0f, g_pv.overlapProgress * 2.4f);
+            g_pv.overlapProgress = (std::max)(0.0f, g_pv.overlapProgress - speed * dtSec);
+        } else {
+            g_pv.overlapProgress = 0.0f;
+            ApplyPreviewOverlapDarkCubePose(ws);
+            g_pv.overlapActive = false;
+            g_pv.overlapReturning = false;
+            g_pv.overlapPhaseSec = 0.0;
+            g_pv.overlapClock.init = false;
+            ResetDarkCubeOverlapState();
+            ResetMotionBlurEntity(*reinterpret_cast<void**>(ws + 0x38));
+        }
+    }
+}
+
 static void __cdecl OnScreenMgrUpdate_Impl(uint8_t* sm, float dt) {
     SyncGraphicsPreviewLifecycle(sm);
     if (!IsGraphicsPreviewActive()) return;
@@ -921,6 +1104,10 @@ static void __cdecl OnScreenMgrRender_Impl(uint8_t* sm) {
 
     if (g_pv.edgeTimerActive && IsGraphicsPreviewHoveringEdgeTimer()) {
         ApplyPreviewEdgeTimerState(ws);
+    }
+    StepPreviewOverlapPhase(ws);
+    if (g_pv.overlapActive) {
+        ApplyPreviewOverlapDarkCubePose(ws);
     }
     auto** vt = *reinterpret_cast<void***>(ws);
     reinterpret_cast<void(__thiscall*)(void*)>(vt[0])(ws);
@@ -958,6 +1145,20 @@ static void __cdecl OnScreenMgrStepFixed_Impl(uint8_t* sm) {
     } else if (g_pv.edgeTimerActive) {
         ResetPreviewEdgeTimerState(ws);
     }
+    if (IsGraphicsPreviewHoveringGhostEdgeTimer() && g_ghostEdgeTimer != 0u) {
+        if (!g_pv.ghostEdgeTimerActive) {
+            g_pv.ghostEdgeTimerActive = true;
+            g_pv.ghostEdgeTimerTicks = 1;
+        } else {
+            ++g_pv.ghostEdgeTimerTicks;
+            if (g_pv.ghostEdgeTimerTicks > 132) {
+                g_pv.ghostEdgeTimerTicks = 1;
+            }
+        }
+    } else if (g_pv.ghostEdgeTimerActive) {
+        g_pv.ghostEdgeTimerActive = false;
+        g_pv.ghostEdgeTimerTicks = 1;
+    }
     g_pv.inWorldUpdate = false;
 }
 
@@ -969,6 +1170,9 @@ static void __cdecl OnScreenMgrInterp_Impl(uint8_t* sm, float alpha) {
 
     auto** vt = *reinterpret_cast<void***>(ws);
     reinterpret_cast<void(__thiscall*)(void*, float)>(vt[4])(ws, alpha);
+    if (g_pv.overlapActive) {
+        ApplyPreviewOverlapDarkCubePose(ws);
+    }
 }
 
 static void UnloadGraphicsPreviewInternal(bool restoreMenuScene) {
@@ -986,6 +1190,15 @@ static void UnloadGraphicsPreviewInternal(bool restoreMenuScene) {
     ResetHintGhostState();
     g_pv.edgeTimerActive = false;
     g_pv.edgeTimerTicks = 1;
+    g_pv.ghostEdgeTimerActive = false;
+    g_pv.ghostEdgeTimerTicks = 1;
+    g_pv.overlapActive = false;
+    g_pv.overlapReturning = false;
+    g_pv.overlapPhaseSec = 0.0;
+    g_pv.overlapProgress = 0.0f;
+    g_pv.overlapLastEffect = GetEffectiveTheme().overlapEffect;
+    g_pv.overlapClock.init = false;
+    ResetDarkCubeOverlapState();
     g_pv.hadThemeOverride = false;
     g_pv.lastPopupFinishKind = PREVIEW_HOVER_NONE;
     g_pv.lastPopupFinishHi = -1;
@@ -1032,6 +1245,7 @@ static void* __cdecl LoadPreviewTerrainModel_Impl(
 static void __cdecl OnScreenMgrSetState_Impl(uint32_t newState) {
     if (newState != 9u) {
         g_pv.inMainGraphics = false;
+        g_pv.inMainGhost = false;
         g_pv.hoveredKind = PREVIEW_HOVER_NONE;
         g_pv.popupOpen = false;
         if (g_pv.previewLoaded || g_pv.savedMenuState) {
@@ -1277,6 +1491,9 @@ static void __declspec(naked) hk_wsUpdateTail() {
         mov ecx, 0x47f915 // run WorldScreen::updateVisuals (skip minimap)
         jmp ecx
     run_full:
+        push esi
+        call OnPbGhostUpdateTick
+        add esp, 4
         mov ecx, 0x47f90c
         jmp ecx
     done:
@@ -1389,16 +1606,51 @@ bool __cdecl IsGraphicsPreviewFileValid() {
     return ValidatePreviewLevelFile();
 }
 
+bool __cdecl IsGraphicsPreviewGhostActive() {
+    return IsGraphicsPreviewActive() && g_pv.inMainGhost;
+}
+
 bool __cdecl IsGraphicsPreviewHoveringCubeDistortion() {
     if (!IsGraphicsPreviewActive()) return false;
     if (g_pv.popupOpen) return g_pv.popupKind == PREVIEW_HOVER_CUBE_DISTORTION;
     return g_pv.hoveredKind == PREVIEW_HOVER_CUBE_DISTORTION;
 }
 
+bool __cdecl IsGraphicsPreviewHoveringOverlapEffect() {
+    if (!IsGraphicsPreviewActive()) return false;
+    return IsDirectHoverOverlapEffect() || g_pv.overlapActive;
+}
+
 bool __cdecl IsGraphicsPreviewHoveringEdgeTimer() {
     if (!IsGraphicsPreviewActive()) return false;
     if (g_pv.popupOpen) return g_pv.popupKind == PREVIEW_HOVER_EDGE_TIMER;
     return g_pv.hoveredKind == PREVIEW_HOVER_EDGE_TIMER;
+}
+
+bool __cdecl IsGraphicsPreviewHoveringGhostEdgeTimer() {
+    if (!IsGraphicsPreviewGhostActive()) return false;
+    if (g_pv.popupOpen) return g_pv.popupKind == PREVIEW_HOVER_GHOST_EDGE_TIMER;
+    return g_pv.hoveredKind == PREVIEW_HOVER_GHOST_EDGE_TIMER;
+}
+
+int32_t __cdecl GetGraphicsPreviewGhostEdgeTimerTicks() {
+    return (g_pv.ghostEdgeTimerTicks > 0) ? g_pv.ghostEdgeTimerTicks : 1;
+}
+
+uint8_t __cdecl GetEffectiveGhostSlotStyle(int slotIdx) {
+    if (IsGraphicsPreviewGhostActive() && g_pv.popupOpen && g_pv.popupSlotVisible &&
+        g_pv.popupHighlight >= 0 && g_pv.popupHighlight <= 4) {
+        if ((slotIdx == 0 && g_pv.popupKind == PREVIEW_HOVER_GHOST_PB) ||
+            (slotIdx == 1 && g_pv.popupKind == PREVIEW_HOVER_GHOST_ANY_PCT) ||
+            (slotIdx == 2 && g_pv.popupKind == PREVIEW_HOVER_GHOST_100_PCT)) {
+            return static_cast<uint8_t>(g_pv.popupHighlight);
+        }
+    }
+    uint8_t v = 0u;
+    if (slotIdx == 0) v = g_ghostPb;
+    else if (slotIdx == 1) v = g_ghostAnyPct;
+    else if (slotIdx == 2) v = g_ghost100Pct;
+    return (v <= 4u) ? v : 0u;
 }
 
 uint8_t __cdecl GetEffectiveEdgeTimerMode() {
@@ -1449,6 +1701,7 @@ void __cdecl ApplyGraphicsPreviewThemeOverrides(CustomThemeSettings* eff) {
     case PREVIEW_HOVER_HINT_TILE:         if (hi <= 2) eff->hintTile         = static_cast<uint8_t>(hi); break;
     case PREVIEW_HOVER_HINT_GHOST:        if (hi <= 2) eff->hintGhost        = static_cast<uint8_t>(hi); break;
     case PREVIEW_HOVER_CUBE_SHATTER:      if (hi <= 2) eff->cubeShatter      = static_cast<uint8_t>(hi); break;
+    case PREVIEW_HOVER_OVERLAP_EFFECT:    if (hi <= 2) eff->overlapEffect    = static_cast<uint8_t>(hi); break;
     case PREVIEW_HOVER_SHRINKERS:         if (hi <= 2) eff->shrinkers        = static_cast<uint8_t>(hi); break;
     case PREVIEW_HOVER_FINISH_PLATFORM:   if (hi <= 2) eff->finishPlatform   = static_cast<uint8_t>(hi); break;
     case PREVIEW_HOVER_FINISH_EFFECT:     if (hi <= 2) eff->finishEffect     = static_cast<uint8_t>(hi); break;
@@ -1458,10 +1711,12 @@ void __cdecl ApplyGraphicsPreviewThemeOverrides(CustomThemeSettings* eff) {
 
 void __cdecl SetGraphicsPreviewHoverState(
     bool inMainGraphics, PreviewHoverKind hoveredKind, bool popupOpen,
-    PreviewHoverKind popupKind, bool popupSlotVisible, int popupHighlight
+    PreviewHoverKind popupKind, bool popupSlotVisible, int popupHighlight,
+    bool inMainGhost
 ) {
     bool prevInGraphics = g_pv.inMainGraphics;
     g_pv.inMainGraphics   = inMainGraphics;
+    g_pv.inMainGhost      = inMainGraphics && inMainGhost;
     g_pv.hoveredKind      = hoveredKind;
     g_pv.popupOpen        = popupOpen;
     g_pv.popupKind        = popupKind;

@@ -634,6 +634,8 @@ static void ComputeHudOverlayLayoutForState(uint8_t* ws, uint32_t expectedState,
 }
 
 static void __cdecl RenderHudOverlaysWorld_Impl(uint8_t* renderer, uint8_t* ws) {
+    RenderGhostEdgeTimer2D(ws);
+    RenderOffscreenGhostIndicators(renderer, ws);
     UpdateSpeedometerTracker(renderer, ws);
     HudOverlayLayout layout{};
     ComputeHudOverlayLayoutForState(ws, 0x11u, &layout);

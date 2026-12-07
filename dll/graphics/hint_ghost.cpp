@@ -328,15 +328,20 @@ void RenderAndroidHintGhost(
     IDirect3DDevice9* dev,
     const D3DMATRIX& world,
     float minX, float maxX, float minY, float maxY, float minZ, float maxZ,
-    const uint8_t* ws, bool isPreview
+    const uint8_t* ws, bool isPreview,
+    bool useCustomRgb = false, uint32_t customRgb = 0u, float opacityMul = 1.0f
 ) {
+    float op = std::clamp(opacityMul, 0.0f, 1.0f);
+    if (op <= 0.002f) return;
     double smooth30 = 0.0;
     float alpha = 0.0f;
     UpdateSmoothGhostTime(ws, isPreview, &smooth30, &alpha);
 
     int32_t fadeIn = 0, fadeOut = 0;
     float scaleFade = 1.0f;
-    ComputeGhostFadeState(ws, isPreview, alpha, &fadeIn, &fadeOut, &scaleFade);
+    if (!useCustomRgb) {
+        ComputeGhostFadeState(ws, isPreview, alpha, &fadeIn, &fadeOut, &scaleFade);
+    }
 
     int32_t frame = static_cast<int32_t>(std::floor(smooth30));
     const uint8_t* sm = GetScreenMgr();
@@ -401,18 +406,18 @@ void RenderAndroidHintGhost(
     if (f10 < 0.0f) f10 += 10.0f;
     float tri = (f10 < 5.0f) ? f10 : (10.0f - f10); // 0..5..0
 
-    float baseAlpha = (fadeIn > 0 || fadeOut > 0)
+    float baseAlpha = ((fadeIn > 0 || fadeOut > 0)
         ? (250.0f * scaleFade / 255.0f)
-        : ((100.0f + 5.0f * tri) / 255.0f);
+        : (useCustomRgb ? ((140.0f + 7.0f * tri) / 255.0f) : ((100.0f + 5.0f * tri) / 255.0f))) * op;
 
-    uint32_t baseRgb = GetCleanHintGhostBaseRgb();
+    uint32_t baseRgb = useCustomRgb ? customRgb : GetCleanHintGhostBaseRgb();
     float br = static_cast<float>((baseRgb >> 16) & 0xffu);
     float bg = static_cast<float>((baseRgb >> 8) & 0xffu);
     float bb = static_cast<float>(baseRgb & 0xffu);
 
-    float rBase = (br * 2.0f + tri * 3.0f) / 255.0f;
-    float gBase = (bg * 2.0f + tri * 3.0f) / 255.0f;
-    float bBase = (bb * 2.1f + tri * 3.0f) / 255.0f;
+    float rBase = useCustomRgb ? ((br + tri * 3.0f) / 255.0f) : ((br * 2.0f + tri * 3.0f) / 255.0f);
+    float gBase = useCustomRgb ? ((bg + tri * 3.0f) / 255.0f) : ((bg * 2.0f + tri * 3.0f) / 255.0f);
+    float bBase = useCustomRgb ? ((bb + tri * 3.0f) / 255.0f) : ((bb * 2.1f + tri * 3.0f) / 255.0f);
 
     float f54 = static_cast<float>(std::fmod(smooth30, 54.0));
     if (f54 < 0.0f) f54 += 54.0f;
@@ -433,7 +438,8 @@ void RenderAndroidHintGhost(
         nw[0] /= len;
         nw[1] /= len;
         nw[2] /= len;
-        return (std::max)(0.0f, Dot3(nw, kLdir));
+        float d = (std::max)(0.0f, Dot3(nw, kLdir));
+        return useCustomRgb ? (0.56f + 0.44f * d) : d;
     };
 
     float dotTop   = computeFaceDot( 0.0f,  1.0f,  0.0f);
@@ -450,6 +456,40 @@ void RenderAndroidHintGhost(
     float hy = 0.5f * (maxY - minY);
     float hz = 0.5f * (maxZ - minZ);
     float sizeScale = (maxX - minX) / 30.0f;
+
+    // Front-face visibility for custom-colored alpha-blended ghosts so backfaces never double-blend/darken
+    bool visTop = true, visBot = true, visFront = true, visBack = true, visRight = true, visLeft = true;
+    if (useCustomRgb) {
+        D3DMATRIX view{}, proj{};
+        if (SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &view)) &&
+            SUCCEEDED(dev->GetTransform(D3DTS_PROJECTION, &proj))) {
+            bool isOrtho = (std::fabs(proj._44) > 0.5f);
+            float orthoToCam[3] = {view._13, view._23, view._33};
+            float camPos[3] = {
+                -(view._41 * view._11 + view._42 * view._12 + view._43 * view._13),
+                -(view._41 * view._21 + view._42 * view._22 + view._43 * view._23),
+                -(view._41 * view._31 + view._42 * view._32 + view._43 * view._33),
+            };
+            auto isFaceFront = [&](float nx, float ny, float nz, float lx, float ly, float lz) -> bool {
+                float wn[3]{};
+                TransformDir(world, nx * normalSign, ny * normalSign, nz * normalSign, wn);
+                float fc[3]{};
+                TransformPoint(world, lx, ly, lz, fc);
+                float toCam[3] = {
+                    isOrtho ? orthoToCam[0] : (camPos[0] - fc[0]),
+                    isOrtho ? orthoToCam[1] : (camPos[1] - fc[1]),
+                    isOrtho ? orthoToCam[2] : (camPos[2] - fc[2]),
+                };
+                return (wn[0] * toCam[0] + wn[1] * toCam[1] + wn[2] * toCam[2]) > 0.0f;
+            };
+            visTop   = isFaceFront( 0.0f,  1.0f,  0.0f, cx, cy + hy, cz);
+            visBot   = isFaceFront( 0.0f, -1.0f,  0.0f, cx, cy - hy, cz);
+            visFront = isFaceFront( 0.0f,  0.0f,  1.0f, cx, cy, cz + hz);
+            visBack  = isFaceFront( 0.0f,  0.0f, -1.0f, cx, cy, cz - hz);
+            visRight = isFaceFront( 1.0f,  0.0f,  0.0f, cx + hx, cy, cz);
+            visLeft  = isFaceFront(-1.0f,  0.0f,  0.0f, cx - hx, cy, cz);
+        }
+    }
 
     auto makeScaledMat = [&](float sx, float sy, float sz) -> D3DMATRIX {
         D3DMATRIX sm = world;
@@ -469,11 +509,11 @@ void RenderAndroidHintGhost(
     g_ghostVerts.clear();
     g_ghostVerts.reserve(20 * 6 * 6);
 
-    // Emit outer & inner glow boxes (passes 1 & 2, 10% alpha, uniform box)
+    // Emit outer & inner glow boxes (passes 1 & 2, uniform box)
     for (int haloPass = 0; haloPass < 2; ++haloPass) {
         float gs = (haloPass == 0) ? curHalo1 : curHalo2;
         D3DMATRIX hm = makeScaledMat(curSx * gs, curSy * scaleFade * gs, curSz * gs);
-        float haloAlpha = baseAlpha * 0.10f;
+        float haloAlpha = (useCustomRgb ? ((haloPass == 0) ? 0.08f : 0.14f) : (baseAlpha * 0.10f)) * (useCustomRgb ? op : 1.0f);
         float x0 = cx - hx, x1 = cx + hx;
         float y0 = cy - hy, y1 = cy + hy;
         float z0 = cz - hz, z1 = cz + hz;
@@ -488,13 +528,14 @@ void RenderAndroidHintGhost(
         D3DCOLOR cRight = PackArgbF(rBase * dotRight, gBase * dotRight, bBase * dotRight, haloAlpha);
         D3DCOLOR cLeft  = PackArgbF(rBase * dotLeft,  gBase * dotLeft,  bBase * dotLeft,  haloAlpha);
 
-        EmitQuadWorld(g_ghostVerts, hm, p011, p111, p110, p010, cTop);
-        EmitQuadWorld(g_ghostVerts, hm, p000, p100, p101, p001, cBot);
-        EmitQuadWorld(g_ghostVerts, hm, p001, p101, p111, p011, cFront);
-        EmitQuadWorld(g_ghostVerts, hm, p100, p000, p010, p110, cBack);
-        EmitQuadWorld(g_ghostVerts, hm, p101, p100, p110, p111, cRight);
-        EmitQuadWorld(g_ghostVerts, hm, p000, p001, p011, p010, cLeft);
+        if (visTop)   EmitQuadWorld(g_ghostVerts, hm, p011, p111, p110, p010, cTop);
+        if (visBot)   EmitQuadWorld(g_ghostVerts, hm, p000, p100, p101, p001, cBot);
+        if (visFront) EmitQuadWorld(g_ghostVerts, hm, p001, p101, p111, p011, cFront);
+        if (visBack)  EmitQuadWorld(g_ghostVerts, hm, p100, p000, p010, p110, cBack);
+        if (visRight) EmitQuadWorld(g_ghostVerts, hm, p101, p100, p110, p111, cRight);
+        if (visLeft)  EmitQuadWorld(g_ghostVerts, hm, p000, p001, p011, p010, cLeft);
     }
+    const size_t haloVertCount = g_ghostVerts.size();
 
     // Pass 3: 20 wavy horizontal slices
     D3DMATRIX mainMat = makeScaledMat(curSx, curSy * scaleFade, curSz);
@@ -594,15 +635,15 @@ void RenderAndroidHintGhost(
         D3DCOLOR cRight = PackArgbF(sr * dotRight, sg * dotRight, sb * dotRight, sa);
         D3DCOLOR cLeft  = PackArgbF(sr * dotLeft,  sg * dotLeft,  sb * dotLeft,  sa);
 
-        if (i == 0) {
+        if (i == 0 && visBot) {
             D3DCOLOR cBot = PackArgbF(sr * dotBot, sg * dotBot, sb * dotBot, sa);
             EmitQuadWorld(g_ghostVerts, mainMat, p000, p100, p101, p001, cBot);
         }
-        EmitQuadWorld(g_ghostVerts, mainMat, p001, p101, p111, p011, cFront);
-        EmitQuadWorld(g_ghostVerts, mainMat, p100, p000, p010, p110, cBack);
-        EmitQuadWorld(g_ghostVerts, mainMat, p101, p100, p110, p111, cRight);
-        EmitQuadWorld(g_ghostVerts, mainMat, p000, p001, p011, p010, cLeft);
-        if (i == 19) {
+        if (visFront) EmitQuadWorld(g_ghostVerts, mainMat, p001, p101, p111, p011, cFront);
+        if (visBack)  EmitQuadWorld(g_ghostVerts, mainMat, p100, p000, p010, p110, cBack);
+        if (visRight) EmitQuadWorld(g_ghostVerts, mainMat, p101, p100, p110, p111, cRight);
+        if (visLeft)  EmitQuadWorld(g_ghostVerts, mainMat, p000, p001, p011, p010, cLeft);
+        if (i == 19 && visTop) {
             D3DCOLOR cTop = PackArgbF(sr * dotTop, sg * dotTop, sb * dotTop, sa);
             EmitQuadWorld(g_ghostVerts, mainMat, p011, p111, p110, p010, cTop);
         }
@@ -616,13 +657,34 @@ void RenderAndroidHintGhost(
     dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
     dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
     dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
-    dev->DrawPrimitiveUP(
-        D3DPT_TRIANGLELIST,
-        static_cast<UINT>(g_ghostVerts.size() / 3u),
-        g_ghostVerts.data(),
-        sizeof(GhostVert)
-    );
+    if (useCustomRgb) {
+        // Pass 1: Alpha blend (SRCALPHA / INVSRCALPHA) so custom-colored mobile ghosts stay clearly visible on light/white terrain
+        dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        dev->DrawPrimitiveUP(
+            D3DPT_TRIANGLELIST,
+            static_cast<UINT>(g_ghostVerts.size() / 3u),
+            g_ghostVerts.data(),
+            sizeof(GhostVert)
+        );
+        // Pass 2: Additive glow on outer double halos for dark-theme hologram bloom
+        if (haloVertCount >= 3u) {
+            dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+            dev->DrawPrimitiveUP(
+                D3DPT_TRIANGLELIST,
+                static_cast<UINT>(haloVertCount / 3u),
+                g_ghostVerts.data(),
+                sizeof(GhostVert)
+            );
+        }
+    } else {
+        dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+        dev->DrawPrimitiveUP(
+            D3DPT_TRIANGLELIST,
+            static_cast<UINT>(g_ghostVerts.size() / 3u),
+            g_ghostVerts.data(),
+            sizeof(GhostVert)
+        );
+    }
 }
 
 // 2. Java Hint Ghost: 22.22 Hz interlaced scanline bands + random wave glitch + horizontal fade squash
@@ -630,8 +692,11 @@ void RenderJavaHintGhost(
     IDirect3DDevice9* dev,
     const D3DMATRIX& world,
     float minX, float maxX, float minY, float maxY, float minZ, float maxZ,
-    const uint8_t* ws, bool isPreview
+    const uint8_t* ws, bool isPreview,
+    bool useCustomRgb = false, uint32_t customRgb = 0u, float opacityMul = 1.0f
 ) {
+    float op = std::clamp(opacityMul, 0.0f, 1.0f);
+    if (op <= 0.002f) return;
     double smooth30 = 0.0;
     float alpha = 0.0f;
     UpdateSmoothGhostTime(ws, isPreview, &smooth30, &alpha);
@@ -641,7 +706,9 @@ void RenderJavaHintGhost(
 
     int32_t fadeIn = 0, fadeOut = 0;
     float scaleFade = 1.0f;
-    ComputeGhostFadeState(ws, isPreview, alpha, &fadeIn, &fadeOut, &scaleFade);
+    if (!useCustomRgb) {
+        ComputeGhostFadeState(ws, isPreview, alpha, &fadeIn, &fadeOut, &scaleFade);
+    }
 
     const uint8_t* sm = GetScreenMgr();
     uint32_t state = (sm != nullptr) ? *reinterpret_cast<const uint32_t*>(sm + 0x50) : 0u;
@@ -702,22 +769,6 @@ void RenderJavaHintGhost(
     TransformPoint(world, 0.5f * (minX + maxX), 0.5f * (minY + maxY), 0.5f * (minZ + maxZ), cWorld);
     float cR = Dot3(cWorld, R);
 
-    // Exact Java 0.spr Top/Left/Right colors + white strobe (javaTick % 5) * 2%
-    const uint8_t* lvl = GetLevel();
-    int theme = (lvl != nullptr) ? (lvl[0x6c] & 3) : 0;
-    bool isRainbow = (ws != nullptr && ws[0xb5] != 0);
-    static const int kJavaMid[4]        = { 9,  8, 11, 10};
-    static const int kJavaDeltaTop[4]   = { 5,  0, 27, 18};
-    static const int kJavaDeltaRight[4] = {-50, -60, -36, -40};
-
-    const uint32_t* pal = reinterpret_cast<const uint32_t*>(0x5f9110);
-    uint32_t midCol = pal[isRainbow ? 11 : kJavaMid[theme]];
-    int mr = static_cast<int>((midCol >> 16) & 0xffu);
-    int mg = static_cast<int>((midCol >> 8) & 0xffu);
-    int mb = static_cast<int>(midCol & 0xffu);
-    int dTop   = isRainbow ? 27  : kJavaDeltaTop[theme];
-    int dRight = isRainbow ? -42 : kJavaDeltaRight[theme];
-
     auto makeRgb = [](int r, int g, int b) -> uint32_t {
         return (static_cast<uint32_t>(std::clamp(r, 0, 255)) << 16)
              | (static_cast<uint32_t>(std::clamp(g, 0, 255)) << 8)
@@ -726,9 +777,37 @@ void RenderJavaHintGhost(
     float s5 = static_cast<float>(std::fmod(javaTime, 5.0));
     if (s5 < 0.0f) s5 += 5.0f;
     float strobeT = (s5 <= 4.0f) ? (s5 * 0.02f) : ((5.0f - s5) * 0.08f);
-    uint32_t rgbTop   = LerpRgbF(makeRgb(mr + dTop, mg + dTop, mb + dTop), 0xffffffu, strobeT);
-    uint32_t rgbLeft  = LerpRgbF(midCol, 0xffffffu, strobeT);
-    uint32_t rgbRight = LerpRgbF(makeRgb(mr + dRight, mg + dRight, mb + dRight), 0xffffffu, strobeT);
+
+    uint32_t rgbTop = 0xffffffu, rgbLeft = 0xffffffu, rgbRight = 0xffffffu;
+    if (useCustomRgb) {
+        int cr = static_cast<int>((customRgb >> 16) & 0xffu);
+        int cg = static_cast<int>((customRgb >> 8) & 0xffu);
+        int cb = static_cast<int>(customRgb & 0xffu);
+        uint32_t cLeft  = makeRgb(static_cast<int>(std::lround(cr * 0.86f)), static_cast<int>(std::lround(cg * 0.86f)), static_cast<int>(std::lround(cb * 0.86f)));
+        uint32_t cRight = makeRgb(static_cast<int>(std::lround(cr * 0.62f)), static_cast<int>(std::lround(cg * 0.62f)), static_cast<int>(std::lround(cb * 0.62f)));
+        rgbTop   = LerpRgbF(LerpRgbF(customRgb, 0xffffffu, 0.20f), 0xffffffu, strobeT);
+        rgbLeft  = LerpRgbF(cLeft,  0xffffffu, strobeT);
+        rgbRight = LerpRgbF(cRight, 0xffffffu, strobeT);
+    } else {
+        const uint8_t* lvl = GetLevel();
+        int theme = (lvl != nullptr) ? (lvl[0x6c] & 3) : 0;
+        bool isRainbow = (ws != nullptr && ws[0xb5] != 0);
+        static const int kJavaMid[4]        = { 9,  8, 11, 10};
+        static const int kJavaDeltaTop[4]   = { 5,  0, 27, 18};
+        static const int kJavaDeltaRight[4] = {-50, -60, -36, -40};
+
+        const uint32_t* pal = reinterpret_cast<const uint32_t*>(0x5f9110);
+        uint32_t midCol = pal[isRainbow ? 11 : kJavaMid[theme]];
+        int mr = static_cast<int>((midCol >> 16) & 0xffu);
+        int mg = static_cast<int>((midCol >> 8) & 0xffu);
+        int mb = static_cast<int>(midCol & 0xffu);
+        int dTop   = isRainbow ? 27  : kJavaDeltaTop[theme];
+        int dRight = isRainbow ? -42 : kJavaDeltaRight[theme];
+
+        rgbTop   = LerpRgbF(makeRgb(mr + dTop, mg + dTop, mb + dTop), 0xffffffu, strobeT);
+        rgbLeft  = LerpRgbF(midCol, 0xffffffu, strobeT);
+        rgbRight = LerpRgbF(makeRgb(mr + dRight, mg + dRight, mb + dRight), 0xffffffu, strobeT);
+    }
 
     float scaleX = (fadeIn > 0 || fadeOut > 0) ? scaleFade : 1.0f;
     float glitchPhaseDeg = static_cast<float>(std::fmod(javaTime * 15.0, 360.0));
@@ -748,6 +827,9 @@ void RenderJavaHintGhost(
         evenA = 1.0f - u;
         oddA  = 1.0f;
     }
+
+    evenA *= op;
+    oddA  *= op;
 
     float det3 = world._11 * (world._22 * world._33 - world._23 * world._32)
                - world._12 * (world._21 * world._33 - world._23 * world._31)
@@ -1169,6 +1251,24 @@ void __cdecl RenderPreviewHintGhostIfActive() {
         dev, world, -15.0f, 15.0f, -15.0f, 15.0f, -15.0f, 15.0f,
         style, ws, true
     );
+}
+
+void __cdecl RenderColoredHintGhostCube(
+    void* d3dDev, const void* worldMat4x4, float halfExtent,
+    const uint8_t* ws, uint8_t style, uint32_t customRgb,
+    float opacityMul
+) {
+    if (d3dDev == nullptr || worldMat4x4 == nullptr || halfExtent <= 0.1f) return;
+    if (opacityMul <= 0.002f) return;
+    auto* dev = static_cast<IDirect3DDevice9*>(d3dDev);
+    const D3DMATRIX& world = *static_cast<const D3DMATRIX*>(worldMat4x4);
+    float h = halfExtent;
+    bool isPreview = IsGraphicsPreviewActive();
+    if (style == 1u) {
+        RenderAndroidHintGhost(dev, world, -h, h, -h, h, -h, h, ws, isPreview, true, customRgb, opacityMul);
+    } else if (style == 2u) {
+        RenderJavaHintGhost(dev, world, -h, h, -h, h, -h, h, ws, isPreview, true, customRgb, opacityMul);
+    }
 }
 
 void __cdecl ResetHintGhostState() {

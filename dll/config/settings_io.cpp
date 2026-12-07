@@ -22,8 +22,13 @@ bool    g_inRenderCamInterp = false;
 
 uint8_t g_timeFmt     = 0;
 uint8_t g_skipIntro   = 0;
-uint8_t g_rollCancel  = 0; // 0=off, 1=on
-uint8_t g_turboMode   = 0; // 0=off, 1=on
+uint8_t g_rollCancel     = 0; // 0=off, 1=on
+uint8_t g_ghostPb        = 0; // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
+uint8_t g_ghostAnyPct    = 0; // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
+uint8_t g_ghost100Pct    = 0; // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
+uint8_t g_ghostEdgeTimer = 1; // 0=off, 1=on
+uint8_t g_ghostIndicator = 1; // 0=off, 1=on (off-screen directional arrow)
+uint8_t g_turboMode      = 0; // 0=off, 1=on
 uint8_t g_musicStart  = 0;
 uint8_t g_musicPlaylist = 0; // 0=pc, 1=java
 uint8_t g_muteUnfocused = 0; // 0=off, 1=on
@@ -584,6 +589,7 @@ static void SaveModSettings() {
     writeInt("theme_custom_hint_tile", std::clamp<int>(g_customTheme.hintTile, 0, 2));
     writeInt("theme_custom_hint_ghost", std::clamp<int>(g_customTheme.hintGhost, 0, 2));
     writeInt("theme_custom_cube_shatter", std::clamp<int>(g_customTheme.cubeShatter, 0, 2));
+    writeInt("theme_custom_overlap_effect", std::clamp<int>(g_customTheme.overlapEffect, 0, 2));
     writeInt("theme_custom_shrinkers", std::clamp<int>(g_customTheme.shrinkers, 0, 2));
     writeInt("theme_custom_finish_platform", std::clamp<int>(g_customTheme.finishPlatform, 0, 2));
     writeInt("theme_custom_finish_effect", std::clamp<int>(g_customTheme.finishEffect, 0, 2));
@@ -631,6 +637,11 @@ static void SaveModSettings() {
     writeInt("blur_mode", (g_blurMode <= 2u) ? g_blurMode : 2);
     writeInt("camera_follow", (g_camFollow <= 2u) ? g_camFollow : 0);
     writeInt("roll_cancel", (g_rollCancel != 0) ? 1 : 0);
+    writeInt("ghost_pb", (g_ghostPb <= 4u) ? g_ghostPb : 0);
+    writeInt("ghost_any_pct", (g_ghostAnyPct <= 4u) ? g_ghostAnyPct : 0);
+    writeInt("ghost_100_pct", (g_ghost100Pct <= 4u) ? g_ghost100Pct : 0);
+    writeInt("ghost_edge_timer", (g_ghostEdgeTimer != 0) ? 1 : 0);
+    writeInt("ghost_indicator", (g_ghostIndicator != 0) ? 1 : 0);
     writeInt("hud_avoid_overlap", (g_hudAutoStack != 0) ? 1 : 0);
     writeInt("timer_offset_x", std::clamp(g_timerOffX, -1000, 1000));
     writeInt("timer_offset_y", std::clamp(g_timerOffY, -1000, 1000));
@@ -763,7 +774,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
     uint64_t seenMask = 0;
     uint64_t seenMask2 = 0;
     constexpr uint64_t kAllModKeysMask = (1ull << 54) - 1ull;
-    constexpr uint64_t kAllModKeysMask2 = (1ull << 45) - 1ull;
+    constexpr uint64_t kAllModKeysMask2 = (1ull << 51) - 1ull;
     uint8_t legacyColorTheme = 0;
     bool hasThemeMode = false;
 
@@ -970,6 +981,8 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
             if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) { g_customTheme.hintGhost = static_cast<uint8_t>(iv); seenMask2 |= (1ull << 21); }
         } else if (AsciiEqIc(kP, kE, "theme_custom_cube_shatter")) {
             if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) { g_customTheme.cubeShatter = static_cast<uint8_t>(iv); seenMask2 |= (1ull << 22); }
+        } else if (AsciiEqIc(kP, kE, "theme_custom_overlap_effect")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) { g_customTheme.overlapEffect = static_cast<uint8_t>(iv); seenMask2 |= (1ull << 49); }
         } else if (AsciiEqIc(kP, kE, "theme_custom_shrinkers")) {
             if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) { g_customTheme.shrinkers = static_cast<uint8_t>(iv); seenMask2 |= (1ull << 15); }
         } else if (AsciiEqIc(kP, kE, "theme_custom_finish_platform")) {
@@ -1281,6 +1294,43 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 g_speedometerOffY = iv;
                 seenMask2 |= (1ull << 44);
             }
+        } else if (AsciiEqIc(kP, kE, "ghost_pb")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 4) {
+                g_ghostPb = static_cast<uint8_t>(iv);
+                seenMask2 |= (1ull << 45);
+            }
+        } else if (AsciiEqIc(kP, kE, "ghost_edge_timer")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_ghostEdgeTimer = (iv != 0) ? 1u : 0u;
+                seenMask2 |= (1ull << 46);
+            }
+        } else if (AsciiEqIc(kP, kE, "ghost_indicator")) {
+            if (ParseAsciiInt(vP, vE, &iv)) {
+                g_ghostIndicator = (iv != 0) ? 1u : 0u;
+                seenMask2 |= (1ull << 50);
+            }
+        } else if (AsciiEqIc(kP, kE, "ghost_any_pct")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 4) {
+                g_ghostAnyPct = static_cast<uint8_t>(iv);
+                seenMask2 |= (1ull << 47);
+            }
+        } else if (AsciiEqIc(kP, kE, "ghost_100_pct")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 4) {
+                g_ghost100Pct = static_cast<uint8_t>(iv);
+                seenMask2 |= (1ull << 48);
+            }
+        } else if (AsciiEqIc(kP, kE, "ghost_mode")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 3) {
+                if ((seenMask2 & ((1ull << 45) | (1ull << 47) | (1ull << 48))) == 0) {
+                    g_ghostPb     = (iv == 1) ? 1u : 0u;
+                    g_ghostAnyPct = (iv == 2) ? 1u : 0u;
+                    g_ghost100Pct = (iv == 3) ? 1u : 0u;
+                }
+            }
+        } else if (AsciiEqIc(kP, kE, "pb_ghost")) {
+            if (ParseAsciiInt(vP, vE, &iv) && (seenMask2 & (1ull << 45)) == 0) {
+                g_ghostPb = (iv != 0) ? 1u : 0u;
+            }
         }
     }
 
@@ -1476,8 +1526,13 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_lastIniFov    = kFovDesc.unsetFlt;
     g_timeFmt       = 0;
     g_skipIntro     = 0;
-    g_rollCancel    = 0;
-    g_turboMode     = 0;
+    g_rollCancel     = 0;
+    g_ghostPb        = 0;
+    g_ghostAnyPct    = 0;
+    g_ghost100Pct    = 0;
+    g_ghostEdgeTimer = 1;
+    g_ghostIndicator = 1;
+    g_turboMode      = 0;
     g_musicStart    = 0;
     g_musicPlaylist = 0;
     g_muteUnfocused = 0;

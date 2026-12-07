@@ -751,6 +751,7 @@ void __cdecl ResetTurboScores() {
     g_turboLastCustomCat.clear();
     g_turboCustomLastIdx.clear();
     SaveTurboScores();
+    DeleteAllPbGhosts(true);
 }
 
 void __cdecl OnTurboCustomLevelStart(int32_t levelType, int32_t levelIdx) {

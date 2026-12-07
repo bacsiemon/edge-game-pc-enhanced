@@ -492,10 +492,67 @@ static void EmitGlyph2D(
     }
 }
 
-static bool __cdecl RenderEdgeTimer2D_Impl(uint8_t* ws, int32_t slot) {
+static float ComputeEdgeTimerZoomScaleAtPos(const uint8_t* ws, const float worldPos[3]) {
+    uint8_t* sm = GetScreenMgr();
+    if (sm == nullptr || ws == nullptr) return 1.0f;
+
+    const uint8_t* cam = GetRenderCam(sm);
+    if (cam == nullptr) return 1.0f;
+
+    void** cfgHolder = reinterpret_cast<void**(__cdecl*)()>(0x4764c0)();
+    float distToCube = (cfgHolder != nullptr && *cfgHolder != nullptr)
+        ? reinterpret_cast<float(__thiscall*)(void*, int32_t)>(0x4408c0)(
+              *cfgHolder, *reinterpret_cast<const int32_t*>(ws + 0xc)
+          )
+        : 0.0f;
+    if (distToCube <= 1.0f) return 1.0f;
+
+    constexpr float kSqrt3   = 1.7320508f;
+    constexpr float kTan11   = 0.194380309f;
+    constexpr float kRefZoom = 1.875f; // config.bcfg zoom.level_1 (standard gameplay zoom)
+    float baselineHalfWorldH = kSqrt3 * distToCube * kTan11 * kRefZoom;
+
+    const float* proj = *reinterpret_cast<const float* const*>(cam + 0x304);
+    if (proj == nullptr) return 1.0f;
+
+    float m11 = std::fabs(proj[5]);
+    float m33 = std::fabs(proj[15]);
+    if (m11 < 1e-6f) return 1.0f;
+
+    float curHalfWorldH = 0.0f;
+    bool isOrtho = (m33 > 0.5f) || (*reinterpret_cast<const float*>(cam + 0x1c0) <= kOrthoSentinelRadThreshold);
+    if (isOrtho) {
+        curHalfWorldH = 1.0f / m11;
+    } else {
+        const float* eye    = reinterpret_cast<const float*>(cam + 0x108);
+        const float* lookAt = reinterpret_cast<const float*>(cam + 0x208);
+        float fx = lookAt[0] - eye[0];
+        float fy = lookAt[1] - eye[1];
+        float fz = lookAt[2] - eye[2];
+        float lookDist = std::sqrt(fx * fx + fy * fy + fz * fz);
+        if (lookDist < 1.0f) return 1.0f;
+
+        float depth = lookDist;
+        if (worldPos != nullptr) {
+            float d = ((worldPos[0] - eye[0]) * fx +
+                       (worldPos[1] - eye[1]) * fy +
+                       (worldPos[2] - eye[2]) * fz) / lookDist;
+            if (d >= 1.0f) depth = d;
+        }
+        curHalfWorldH = depth / m11;
+    }
+
+    if (curHalfWorldH < 1e-3f) return 1.0f;
+    return std::clamp(baselineHalfWorldH / curHalfWorldH, 0.25f, 4.0f);
+}
+
+static bool RenderEdgeTimer2DAtPos(
+    uint8_t* ws, const float cubePos[3], bool isNormal, int32_t dirFlag,
+    int32_t curTicks, float effTicks, float effRise, uint32_t rgb, float opacity
+) {
     uint8_t mode = GetEffectiveEdgeTimerMode();
     if (mode == 2u) return true;
-    if (ws == nullptr || slot < 0 || slot > 1) return false;
+    if (ws == nullptr || cubePos == nullptr) return false;
 
     uint8_t* renderer = GetRenderer();
     IDirect3DDevice9* dev = (renderer != nullptr)
@@ -504,10 +561,6 @@ static bool __cdecl RenderEdgeTimer2D_Impl(uint8_t* ws, int32_t slot) {
     uint8_t* sm = GetScreenMgr();
     const uint8_t* cam = GetRenderCam(sm);
     if (renderer == nullptr || dev == nullptr || sm == nullptr || cam == nullptr) return false;
-
-    const uint8_t* cube = *reinterpret_cast<const uint8_t* const*>(ws + 0x34 + slot * 4);
-    float cubePos[3]{};
-    if (!GetInterpolatedCubePos(cube, cubePos)) return false;
 
     D3DVIEWPORT9 vpRect{};
     if (FAILED(dev->GetViewport(&vpRect)) || vpRect.Width == 0 || vpRect.Height == 0) return false;
@@ -550,8 +603,6 @@ static bool __cdecl RenderEdgeTimer2D_Impl(uint8_t* ws, int32_t slot) {
     float worldUnitsPerDrawPx = halfWorldH / (drawH * 0.5f);
     if (worldUnitsPerDrawPx < 1e-5f) return false;
 
-    bool isNormal = (*reinterpret_cast<const int32_t*>(cube + 0x138) == 1);
-    int32_t dirFlag = *reinterpret_cast<const int32_t*>(ws + slot * 4 + 0x70);
     int32_t offXKey = isNormal
         ? ((dirFlag == 0) ? *reinterpret_cast<const int32_t*>(ws + 0x88) : *reinterpret_cast<const int32_t*>(ws + 0x8c))
         : ((dirFlag == 0) ? *reinterpret_cast<const int32_t*>(ws + 0x90) : *reinterpret_cast<const int32_t*>(ws + 0x94));
@@ -565,20 +616,14 @@ static bool __cdecl RenderEdgeTimer2D_Impl(uint8_t* ws, int32_t slot) {
     float offsetX = getCfgFloat(*cfgHolder, offXKey);
     float offsetY = getCfgFloat(*cfgHolder, offYKey);
 
-    float zScale = (mode == 1u) ? ComputeEdgeTimerZoomScale(ws, slot) : 1.0f;
+    float zScale = (mode == 1u) ? ComputeEdgeTimerZoomScaleAtPos(ws, cubePos) : 1.0f;
     float u = (drawH / 450.0f) * zScale;
-
-    float effTicks = 0.0f;
-    float effRise = 0.0f;
-    uint32_t rgb = 0xffffffu;
-    GetEdgeTimerSmoothState(ws, slot, &effTicks, &effRise, &rgb);
 
     sx -= offsetX / worldUnitsPerDrawPx;
     sy -= offsetY / worldUnitsPerDrawPx;
     sy -= effRise * 0.625f * u;
     sx += ((dirFlag == 0) ? -36.0f : 17.0f) * u;
 
-    int32_t curTicks = *reinterpret_cast<const int32_t*>(ws + slot * 4 + 0x78);
     float t = effTicks + 0.0001f;
     int32_t sec = static_cast<int32_t>(t / 22.0f);
     float rem = t - static_cast<float>(sec) * 22.0f;
@@ -592,9 +637,12 @@ static bool __cdecl RenderEdgeTimer2D_Impl(uint8_t* ws, int32_t slot) {
         else if (rem < 3.0f) bounceF = 7.0f - (rem - 2.0f) * 2.0f;
     }
 
-    D3DCOLOR shadowCol = D3DCOLOR_ARGB(0xaa, 0, 0, 0);
+    float op = std::clamp(opacity, 0.0f, 1.0f);
+    uint8_t shA = static_cast<uint8_t>(std::lround(170.0f * op));
+    uint8_t fgA = static_cast<uint8_t>(std::lround(255.0f * op));
+    D3DCOLOR shadowCol = D3DCOLOR_ARGB(shA, 0, 0, 0);
     D3DCOLOR fgCol = D3DCOLOR_ARGB(
-        0xff,
+        fgA,
         static_cast<uint8_t>((rgb >> 16) & 0xffu),
         static_cast<uint8_t>((rgb >> 8) & 0xffu),
         static_cast<uint8_t>(rgb & 0xffu)
@@ -657,6 +705,27 @@ static bool __cdecl RenderEdgeTimer2D_Impl(uint8_t* ws, int32_t slot) {
     return true;
 }
 
+static bool __cdecl RenderEdgeTimer2D_Impl(uint8_t* ws, int32_t slot) {
+    uint8_t mode = GetEffectiveEdgeTimerMode();
+    if (mode == 2u) return true;
+    if (ws == nullptr || slot < 0 || slot > 1) return false;
+
+    const uint8_t* cube = *reinterpret_cast<const uint8_t* const*>(ws + 0x34 + slot * 4);
+    float cubePos[3]{};
+    if (!GetInterpolatedCubePos(cube, cubePos)) return false;
+
+    bool isNormal = (*reinterpret_cast<const int32_t*>(cube + 0x138) == 1);
+    int32_t dirFlag = *reinterpret_cast<const int32_t*>(ws + slot * 4 + 0x70);
+    int32_t curTicks = *reinterpret_cast<const int32_t*>(ws + slot * 4 + 0x78);
+
+    float effTicks = 0.0f;
+    float effRise = 0.0f;
+    uint32_t rgb = 0xffffffu;
+    GetEdgeTimerSmoothState(ws, slot, &effTicks, &effRise, &rgb);
+
+    return RenderEdgeTimer2DAtPos(ws, cubePos, isNormal, dirFlag, curTicks, effTicks, effRise, rgb, 1.0f);
+}
+
 static void __declspec(naked) hk_renderHudTimerCall() {
     // At 0x47b648 & 0x47b671: replaces `call 0x47ac20` (__thiscall with 1 stack arg -> ret 4)
     __asm {
@@ -680,59 +749,25 @@ static void __declspec(naked) hk_renderHudTimerCall() {
 namespace edgemod {
 
 float __cdecl ComputeEdgeTimerZoomScale(const uint8_t* ws, int32_t slot) {
-    uint8_t* sm = GetScreenMgr();
-    if (sm == nullptr || ws == nullptr || slot < 0 || slot > 1) return 1.0f;
+    if (ws == nullptr || slot < 0 || slot > 1) return 1.0f;
+    uint8_t* cube = *reinterpret_cast<uint8_t* const*>(ws + 0x34 + slot * 4);
+    float cubePos[3]{};
+    const float* posPtr = GetInterpolatedCubePos(cube, cubePos) ? cubePos : nullptr;
+    return ComputeEdgeTimerZoomScaleAtPos(ws, posPtr);
+}
 
-    const uint8_t* cam = GetRenderCam(sm);
-    if (cam == nullptr) return 1.0f;
-
-    void** cfgHolder = reinterpret_cast<void**(__cdecl*)()>(0x4764c0)();
-    float distToCube = (cfgHolder != nullptr && *cfgHolder != nullptr)
-        ? reinterpret_cast<float(__thiscall*)(void*, int32_t)>(0x4408c0)(
-              *cfgHolder, *reinterpret_cast<const int32_t*>(ws + 0xc)
-          )
-        : 0.0f;
-    if (distToCube <= 1.0f) return 1.0f;
-
-    constexpr float kSqrt3   = 1.7320508f;
-    constexpr float kTan11   = 0.194380309f;
-    constexpr float kRefZoom = 1.875f; // config.bcfg zoom.level_1 (standard gameplay zoom)
-    float baselineHalfWorldH = kSqrt3 * distToCube * kTan11 * kRefZoom;
-
-    const float* proj = *reinterpret_cast<const float* const*>(cam + 0x304);
-    if (proj == nullptr) return 1.0f;
-
-    float m11 = std::fabs(proj[5]);
-    float m33 = std::fabs(proj[15]);
-    if (m11 < 1e-6f) return 1.0f;
-
-    float curHalfWorldH = 0.0f;
-    bool isOrtho = (m33 > 0.5f) || (*reinterpret_cast<const float*>(cam + 0x1c0) <= kOrthoSentinelRadThreshold);
-    if (isOrtho) {
-        curHalfWorldH = 1.0f / m11;
-    } else {
-        const float* eye    = reinterpret_cast<const float*>(cam + 0x108);
-        const float* lookAt = reinterpret_cast<const float*>(cam + 0x208);
-        float fx = lookAt[0] - eye[0];
-        float fy = lookAt[1] - eye[1];
-        float fz = lookAt[2] - eye[2];
-        float lookDist = std::sqrt(fx * fx + fy * fy + fz * fz);
-        if (lookDist < 1.0f) return 1.0f;
-
-        float depth = lookDist;
-        uint8_t* cube = *reinterpret_cast<uint8_t* const*>(ws + 0x34 + slot * 4);
-        float cubePos[3]{};
-        if (GetInterpolatedCubePos(cube, cubePos)) {
-            float d = ((cubePos[0] - eye[0]) * fx +
-                       (cubePos[1] - eye[1]) * fy +
-                       (cubePos[2] - eye[2]) * fz) / lookDist;
-            if (d >= 1.0f) depth = d;
-        }
-        curHalfWorldH = depth / m11;
+void __cdecl RenderGhostEdgeTimer2D(uint8_t* ws) {
+    if (GetEffectiveEdgeTimerMode() == 2u) return;
+    GhostEdgeTimerState states[3]{};
+    int cnt = GetGhostEdgeTimerStates(states);
+    for (int i = cnt - 1; i >= 0; --i) {
+        const GhostEdgeTimerState& gst = states[i];
+        if (!gst.active) continue;
+        RenderEdgeTimer2DAtPos(
+            ws, gst.worldPos, gst.isNormal, gst.dirFlag,
+            gst.curTicks, gst.effTicks, gst.effRise, gst.rgb, gst.opacity
+        );
     }
-
-    if (curHalfWorldH < 1e-3f) return 1.0f;
-    return std::clamp(baselineHalfWorldH / curHalfWorldH, 0.25f, 4.0f);
 }
 
 void __cdecl RenderEdgeTimer3D() {
@@ -768,41 +803,10 @@ void __cdecl RenderEdgeTimer3D() {
         fgVerts.reserve(256);
     }
 
-    for (int32_t slot = 0; slot < 2; ++slot) {
-        Edge3DSlotState& st = g_slotState[slot];
-        bool slotActive = (slot == 0)
-            ? (ws[0x6c] != 0u)
-            : (ws[0x6d] != 0u && ws[0x48] != 0u);
-        if (!slotActive) {
-            st.active = false;
-            continue;
-        }
-
-        uint8_t* cube = *reinterpret_cast<uint8_t* const*>(ws + 0x34 + slot * 4);
-        float cubePos[3]{};
-        if (!GetInterpolatedCubePos(cube, cubePos)) {
-            st.active = false;
-            continue;
-        }
-
-        int32_t curTicks = *reinterpret_cast<const int32_t*>(ws + slot * 4 + 0x78);
-        if (!st.active || curTicks <= 1) {
-            st.dirCode = ResolveEdgeDirCode(ws, cube, slot, 255u);
-        } else {
-            st.dirCode = ResolveEdgeDirCode(ws, cube, slot, st.dirCode);
-        }
-
-        float effTicks = 0.0f;
-        float effRise = 0.0f;
-        uint32_t rgb = 0xffffffu;
-        GetEdgeTimerSmoothState(ws, slot, &effTicks, &effRise, &rgb);
-
-        st.smoothX = cubePos[0];
-        st.smoothY = cubePos[1] + effRise - 15.0f;
-        st.smoothZ = cubePos[2];
-        st.active = true;
-
-        bool isNormal = (*reinterpret_cast<const int32_t*>(cube + 0x138) == 1);
+    auto emitTimer3D = [&](
+        const Edge3DSlotState& st, bool isNormal,
+        int32_t curTicks, float effTicks, uint32_t rgb, float opacity
+    ) {
         float originX = (st.dirCode == 1u || st.dirCode == 2u)
             ? (isNormal ? -90.0f : -60.0f)
             : (isNormal ?  60.0f :  30.0f);
@@ -823,9 +827,12 @@ void __cdecl RenderEdgeTimer3D() {
             else if (rem < 3.0f) bounceF = 7.0f - (rem - 2.0f) * 2.0f;
         }
 
-        D3DCOLOR shadowCol = D3DCOLOR_ARGB(0xaa, 0, 0, 0);
+        float op = std::clamp(opacity, 0.0f, 1.0f);
+        uint8_t shA = static_cast<uint8_t>(std::lround(170.0f * op));
+        uint8_t fgA = static_cast<uint8_t>(std::lround(255.0f * op));
+        D3DCOLOR shadowCol = D3DCOLOR_ARGB(shA, 0, 0, 0);
         D3DCOLOR fgCol = D3DCOLOR_ARGB(
-            0xff,
+            fgA,
             static_cast<uint8_t>((rgb >> 16) & 0xffu),
             static_cast<uint8_t>((rgb >> 8) & 0xffu),
             static_cast<uint8_t>(rgb & 0xffu)
@@ -874,6 +881,61 @@ void __cdecl RenderEdgeTimer3D() {
             EmitGlyph3D(shadowVerts, fgVerts, st, cs / 10, originX + 6.0f,  originY + 1.0f, 4.0f, shadowCol, fgCol);
             EmitGlyph3D(shadowVerts, fgVerts, st, cs % 10, originX + 21.0f, originY + 1.0f, 4.0f, shadowCol, fgCol);
         }
+    };
+
+    // Emit translucent Ghost 3D Edge Timers first so player/dark-cube timers draw cleanly on top
+    {
+        GhostEdgeTimerState states[3]{};
+        int cnt = GetGhostEdgeTimerStates(states);
+        for (int i = cnt - 1; i >= 0; --i) {
+            const GhostEdgeTimerState& gst = states[i];
+            if (!gst.active) continue;
+            Edge3DSlotState ghostSt{};
+            ghostSt.active  = true;
+            ghostSt.dirCode = gst.dirCode & 3u;
+            ghostSt.smoothX = gst.worldPos[0];
+            ghostSt.smoothY = gst.worldPos[1] + gst.effRise - 15.0f;
+            ghostSt.smoothZ = gst.worldPos[2];
+            emitTimer3D(ghostSt, gst.isNormal, gst.curTicks, gst.effTicks, gst.rgb, gst.opacity);
+        }
+    }
+
+    for (int32_t slot = 0; slot < 2; ++slot) {
+        Edge3DSlotState& st = g_slotState[slot];
+        bool slotActive = (slot == 0)
+            ? (ws[0x6c] != 0u)
+            : (ws[0x6d] != 0u && ws[0x48] != 0u);
+        if (!slotActive) {
+            st.active = false;
+            continue;
+        }
+
+        uint8_t* cube = *reinterpret_cast<uint8_t* const*>(ws + 0x34 + slot * 4);
+        float cubePos[3]{};
+        if (!GetInterpolatedCubePos(cube, cubePos)) {
+            st.active = false;
+            continue;
+        }
+
+        int32_t curTicks = *reinterpret_cast<const int32_t*>(ws + slot * 4 + 0x78);
+        if (!st.active || curTicks <= 1) {
+            st.dirCode = ResolveEdgeDirCode(ws, cube, slot, 255u);
+        } else {
+            st.dirCode = ResolveEdgeDirCode(ws, cube, slot, st.dirCode);
+        }
+
+        float effTicks = 0.0f;
+        float effRise = 0.0f;
+        uint32_t rgb = 0xffffffu;
+        GetEdgeTimerSmoothState(ws, slot, &effTicks, &effRise, &rgb);
+
+        st.smoothX = cubePos[0];
+        st.smoothY = cubePos[1] + effRise - 15.0f;
+        st.smoothZ = cubePos[2];
+        st.active = true;
+
+        bool isNormal = (*reinterpret_cast<const int32_t*>(cube + 0x138) == 1);
+        emitTimer3D(st, isNormal, curTicks, effTicks, rgb, 1.0f);
     }
 
     if (useAA) {

@@ -166,6 +166,7 @@ bool IsSteamApiReady() {
 }
 
 void __cdecl UploadOfficialLeaderboard_Impl(const uint8_t* ws) {
+    OnPbGhostLevelCompleted(ws);
     if (ws == nullptr || g_turboMode != 0) return;
     void* lbMgr = *reinterpret_cast<void* const*>(0x5f9f80);
     uint8_t* sm = GetScreenMgr();

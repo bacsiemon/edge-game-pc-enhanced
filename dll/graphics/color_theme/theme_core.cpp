@@ -29,6 +29,7 @@ CustomThemeSettings MakePresetThemeSettings(uint8_t preset) {
         s.hintTile         = 1;
         s.hintGhost        = 1;
         s.cubeShatter      = 1;
+        s.overlapEffect    = 1;
         s.shrinkers        = 1;
         s.finishPlatform   = 1;
         s.finishEffect     = 1;
@@ -49,6 +50,7 @@ CustomThemeSettings MakePresetThemeSettings(uint8_t preset) {
         s.hintTile         = 2;
         s.hintGhost        = 2;
         s.cubeShatter      = 2;
+        s.overlapEffect    = 2;
         s.shrinkers        = 2;
         s.finishPlatform   = 2;
         s.finishEffect     = 2;
@@ -75,6 +77,7 @@ CustomThemeSettings ClampCustomThemeSettings(CustomThemeSettings s) {
     s.hintTile         = clamp3(s.hintTile);
     s.hintGhost        = clamp3(s.hintGhost);
     s.cubeShatter      = clamp3(s.cubeShatter);
+    s.overlapEffect    = clamp3(s.overlapEffect);
     s.shrinkers        = clamp3(s.shrinkers);
     s.finishPlatform   = clamp3(s.finishPlatform);
     s.finishEffect     = clamp3(s.finishEffect);

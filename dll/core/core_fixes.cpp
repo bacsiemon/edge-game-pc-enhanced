@@ -691,6 +691,26 @@ bool __cdecl IsGameAudioMutedByFocus() {
     return IsAudioMutedByFocus();
 }
 
+// ------------------------------------------------------------------
+// 6. Winter seasonal theme override (0=auto Dec 1 - Jan 2, 1=off, 2=on)
+// ------------------------------------------------------------------
+static uint8_t __cdecl ShouldUseWinterTheme_Impl() {
+    if (g_winterTheme == 1u) return 0u;
+    if (g_winterTheme == 2u) return 1u;
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    return (st.wMonth == 12 || (st.wMonth == 1 && st.wDay < 3)) ? 1u : 0u;
+}
+
+static void __declspec(naked) hk_getLevelFilenameWinterCheck() {
+    __asm {
+        call ShouldUseWinterTheme_Impl
+        xor ebx, ebx
+        mov byte ptr [ebp - 0x3d], al
+        ret
+    }
+}
+
 } // namespace edgemod
 
 void RegisterCoreFixes() {
@@ -766,5 +786,21 @@ void RegisterCoreFixes() {
 
         static const uint8_t expSetStateUnload[5] = {0xe8, 0xac, 0xc3, 0xff, 0xff};
         RegRelCall(0x481f1f, expSetStateUnload, 5, 5, &SetStateUnloadLevel_Hook);
+    }
+
+    // 6. Winter seasonal theme override (IsWinterSeason + inlined check in GetLevelFilename)
+    {
+        static const uint8_t expIsWinter[7] = {0x55, 0x8b, 0xec, 0x51, 0x8d, 0x45, 0xfc};
+        RegRelJmp(0x474720, expIsWinter, 7, 5, &ShouldUseWinterTheme_Impl, 0x90, 0x474727);
+
+        static const uint8_t expGetLvlWinter[70] = {
+            0x8d, 0x45, 0xbc, 0x50, 0xe8, 0xae, 0xa6, 0x08, 0x00, 0x83, 0xc4, 0x04,
+            0x8d, 0x4d, 0xbc, 0xe8, 0xb3, 0xa2, 0x08, 0x00, 0x33, 0xdb, 0x83, 0xf8,
+            0x0c, 0x74, 0x1f, 0x8d, 0x4d, 0xbc, 0xe8, 0xa4, 0xa2, 0x08, 0x00, 0x83,
+            0xf8, 0x01, 0x75, 0x0d, 0x8d, 0x4d, 0xbc, 0xe8, 0xa7, 0xa2, 0x08, 0x00,
+            0x83, 0xf8, 0x03, 0x7c, 0x05, 0x88, 0x5d, 0xc3, 0xeb, 0x04, 0xc6, 0x45,
+            0xc3, 0x01, 0x8d, 0x4d, 0xbc, 0xe8, 0x51, 0xa0, 0x08, 0x00
+        };
+        RegRelCall(0x474fb9, expGetLvlWinter, 70, 70, &hk_getLevelFilenameWinterCheck, 0x90, 0x474fff);
     }
 }

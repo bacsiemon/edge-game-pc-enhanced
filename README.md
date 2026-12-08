@@ -7,6 +7,7 @@ A drop-in enhancement mod (`XINPUT1_3.dll`) for the Steam PC version of **EDGE**
 ### Graphics & Visuals
 - **Rainbow & Prism Color Fix**: Restores animated rainbow colors on prisms, platforms, and goal tiles, even with overlays like RTSS.
 - **Platform Themes (`pc`, `mobile`, `java`, `custom`)**: Switch live between PC, Android, and Java visual presets under **Options → Graphics → `theme`**, or pick **`custom`** to mix and match 20 individual elements (including Dark Cube / solid ghost **`overlap effect`**).
+- **Winter Theme (`winter theme`)**: Toggle EDGE's seasonal winter level variants (`1st contact`, `darkcube`, `hangout`, plus custom `_winter` levels) between **`auto`** (December 1 – January 2), **`off`**, and **`on`** year-round under **Options → Graphics**.
 - **Live Graphics Preview**: Opening **Options → Graphics** from the Main Menu shows an interactive 3D showcase level with live hover previews.
 - **Post-Processing & AA**: Configurable **`prism vfx`**, **`chromatic aberration`**, **`motion blur`** (camera, per-object, or both), **`anti-aliasing`** (`2x`–`16x` MSAA), and crisp pause/debrief backgrounds.
 - **Edge Timer Styles**: Choose **`2D`**, **`2D scaled`**, or Android-style **`3D`** floating edge timers.

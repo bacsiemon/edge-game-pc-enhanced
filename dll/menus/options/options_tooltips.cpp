@@ -74,6 +74,8 @@ const wchar_t* GetOptRowTooltipText(OptItem item) {
         return L"Style of the floating timer shown while balancing on a ledge.";
     case OPT_COLOR_THEME:
         return L"Sets the overall visual style.";
+    case OPT_WINTER_THEME:
+        return L"Controls winter-themed level variants (1st contact, darkcube, hangout, and custom _winter levels). Applies on next level load or restart.";
 
     // Graphics -> Customize Theme
     case OPT_THEME_TERRAIN:
@@ -221,6 +223,13 @@ const wchar_t* GetOptPopupChoiceTooltipText(OptItem item, int idx) {
         case 1: return L"Android/iOS palette and effects.";
         case 2: return L"Classic J2ME mobile palette and effects.";
         case 3: return L"Mix and match each visual element individually.";
+        default: return nullptr;
+        }
+    case OPT_WINTER_THEME:
+        switch (idx) {
+        case 0: return L"Automatically enabled from December 1 to January 2.";
+        case 1: return L"Always uses the standard versions of levels.";
+        case 2: return L"Always loads winter level variants year-round.";
         default: return nullptr;
         }
     case OPT_THEME_HINT_GHOST:

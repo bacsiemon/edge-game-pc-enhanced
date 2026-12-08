@@ -47,6 +47,7 @@ extern uint8_t g_blurMode;       // 0=camera, 1=object, 2=both
 extern uint8_t g_finishEffect;   // 0=pc, 1=mobile, 2=java
 extern uint8_t g_finishPlatform; // 0=pc, 1=mobile, 2=java
 extern uint8_t g_colorTheme;     // 0=pc, 1=mobile, 2=java, 3=custom
+extern uint8_t g_winterTheme;    // 0=auto (Dec 1 - Jan 2), 1=off, 2=on
 extern uint8_t g_cubeDistortion; // 0=off, 1=on
 extern uint8_t g_previewLevelTheme; // 0=light 1, 1=light 2, 2=dark 1, 3=dark 2
 

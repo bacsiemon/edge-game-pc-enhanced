@@ -20,6 +20,7 @@ Specification and mapping for every setting implemented across `dll/menus/option
 | **Graphics**    | `edge timer`           | `2D`, `2D scaled`, `3D`                                                          | popup             | `2D` (default), `2D scaled` (scales to camera zoom level), or `3D` (Android 3D timer); previewed on hover in Main Menu |
 | **Graphics**    | `theme`                | `pc`, `mobile`, `java`, `custom`                                                 | popup             | Unified preset (`pc` default, live switch); choosing `custom` reveals `customize theme >` below it                 |
 | **Graphics**    | `customize theme`      | *(opens **Customize Theme** submenu when `theme == custom`)*                     | submenu (`>`)     | Conditional nested 3rd-level scrollable category (20 theme/effect items + `back`)                                  |
+| **Graphics**    | `winter theme`         | `auto`, `off`, `on`                                                              | popup             | Controls seasonal `_winter` level variants (`1st contact`, `darkcube`, `hangout`, & custom `_winter` levels); `auto` enables Dec 1 – Jan 2 (`auto` default, saved under `winter_theme`; applies on next load/restart) |
 | **Graphics -> Customize Theme** | `terrain`              | `pc`, `mobile`, `java`                                             | popup             | Level floor checkerboard & wall palette (`levelwall_1..4`)                                                         |
 | **Graphics -> Customize Theme** | `wall gradient`        | `pc/java`, `mobile`                                                | toggle            | Native 4-tile gradient (`pc/java`) vs full-level height-rescaled wall gradient (`mobile`)                        |
 | **Graphics -> Customize Theme** | `planets`              | `pc`, `mobile`, `java`                                             | popup             | Background planet block palette (`planet_1..4`)                                                                    |
@@ -116,7 +117,7 @@ Specification and mapping for every setting implemented across `dll/menus/option
 - **Display:** 2 dots under the value. Lighter dot indicates the selected option.
 - **Interaction:** Click / Enter / Left / Right toggles immediately and saves, playing hover SFX (`2`).
 
-### 2. Popups (36 setting popups + 2 confirm popups)
+### 2. Popups (37 setting popups + 2 confirm popups)
 
 - **Display:**
   - Setting popups show multiple horizontal dots under the value (lighter dot indicates the selected option). Action confirm popups (`reset normal score`, `reset turbo score`) show no dots under the row.

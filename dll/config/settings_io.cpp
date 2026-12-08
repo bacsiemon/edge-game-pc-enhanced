@@ -38,6 +38,7 @@ uint8_t g_chromaAb    = 1;
 int32_t g_aaSamples   = -1; // sentinel until loaded/migrated
 uint8_t g_finishEffect   = 0; // 0=pc, 1=mobile, 2=java
 uint8_t g_finishPlatform = 0; // 0=pc, 1=mobile, 2=java
+uint8_t g_winterTheme    = 0; // 0=auto (Dec 1 - Jan 2), 1=off, 2=on
 uint8_t g_cubeDistortion = 0; // 0=off, 1=on
 uint8_t g_hudAutoStack = 1;  // 0=off, 1=on (default: on)
 uint8_t g_timerMode   = 3;    // default: both
@@ -636,6 +637,7 @@ static void SaveModSettings() {
     writeInt("window_height_ini", (g_lastIniWinH >= 0) ? g_lastIniWinH : -1);
     writeInt("motion_blur", (g_motionBlur <= 3u) ? g_motionBlur : 0);
     writeInt("blur_mode", (g_blurMode <= 2u) ? g_blurMode : 2);
+    writeInt("winter_theme", (g_winterTheme <= 2u) ? g_winterTheme : 0);
     writeInt("camera_follow", (g_camFollow <= 2u) ? g_camFollow : 0);
     writeInt("roll_cancel", (g_rollCancel != 0) ? 1 : 0);
     writeInt("checkpoint_notif", (g_checkpointNotif <= 3u) ? g_checkpointNotif : 0);
@@ -773,7 +775,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
     uint64_t seenMask = 0;
     uint64_t seenMask2 = 0;
     constexpr uint64_t kAllModKeysMask = (1ull << 54) - 1ull;
-    constexpr uint64_t kAllModKeysMask2 = (1ull << 52) - 1ull;
+    constexpr uint64_t kAllModKeysMask2 = (1ull << 53) - 1ull;
     uint8_t legacyColorTheme = 0;
     bool hasThemeMode = false;
 
@@ -1211,6 +1213,11 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
             if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) {
                 g_blurMode = static_cast<uint8_t>(iv);
                 seenMask2 |= (1ull << 29);
+            }
+        } else if (AsciiEqIc(kP, kE, "winter_theme")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) {
+                g_winterTheme = static_cast<uint8_t>(iv);
+                seenMask2 |= (1ull << 52);
             }
         } else if (AsciiEqIc(kP, kE, "camera_follow")) {
             if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 2) {

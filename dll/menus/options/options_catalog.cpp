@@ -97,6 +97,8 @@ EDGE_STATIC_WSTR(g_wstrFinishEffect,   "finish effect");
 EDGE_STATIC_WSTR(g_wstrFinishPlatform, "finish platform");
 EDGE_STATIC_WSTR(g_wstrColorTheme,     "theme");
 EDGE_STATIC_WSTR(g_wstrCustomizeTheme, "customize theme");
+EDGE_STATIC_WSTR(g_wstrWinterTheme,    "winter theme");
+EDGE_STATIC_WSTR(g_wstrAutoMode,       "auto");
 EDGE_STATIC_WSTR(g_wstrPreviewLevel,   "preview level");
 EDGE_STATIC_WSTR(g_wstrPreviewLight1,  "light 1");
 EDGE_STATIC_WSTR(g_wstrPreviewLight2,  "light 2");
@@ -257,6 +259,7 @@ int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         if (g_colorTheme == 3u) {
             outItems[n++] = OPT_CAT_BTN_CUSTOMIZE_THEME;
         }
+        outItems[n++] = OPT_WINTER_THEME;
         outItems[n++] = OPT_BACK;
         return n;
     }
@@ -404,6 +407,7 @@ bool IsOptItemAdjustable(OptItem item) {
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
     case OPT_COLOR_THEME:
+    case OPT_WINTER_THEME:
     case OPT_CUBE_DISTORTION:
     case OPT_THEME_TERRAIN:
     case OPT_THEME_WALL_GRADIENT:
@@ -524,6 +528,7 @@ const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* outFree
     case OPT_FINISH_EFFECT:           return &g_wstrFinishEffect;
     case OPT_FINISH_PLATFORM:         return &g_wstrFinishPlatform;
     case OPT_COLOR_THEME:             return &g_wstrColorTheme;
+    case OPT_WINTER_THEME:            return &g_wstrWinterTheme;
     case OPT_CUBE_DISTORTION:         return &g_wstrCubeDistortion;
     case OPT_THEME_TERRAIN:           return &g_wstrThemeTerrain;
     case OPT_THEME_WALL_GRADIENT:     return &g_wstrThemeWallGrad;
@@ -638,6 +643,7 @@ OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_CAM_FOLLOW:
     case OPT_CHECKPOINT_NOTIF:
     case OPT_COLOR_THEME:
+    case OPT_WINTER_THEME:
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
     case OPT_THEME_TERRAIN:
@@ -833,6 +839,12 @@ const EdgeWString* GetPopupChoiceWstr(OptItem item, int idx, EdgeWString* tmp, b
         if (idx == 1) return &g_wstrEdgeTimer2DScaled;
         if (idx == 2) return &g_wstrEdgeTimer3D;
         return &g_wstrEdgeTimer2D;
+    case OPT_WINTER_THEME:
+        idx = std::clamp(idx, 0, 2);
+        if (idx == 0) return &g_wstrAutoMode;
+        Game_GetLocalizedWString(tmp, (idx == 2) ? 0xb : 0xc);
+        *outFreeHeap = true;
+        return tmp;
     case OPT_MOTION_BLUR:
         idx = std::clamp(idx, 0, 3);
         if (idx == 0) {
@@ -982,6 +994,11 @@ const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* outFree
         if (g_blurMode == 0u) return &g_wstrCamera;
         if (g_blurMode == 1u) return &g_wstrObject;
         return &g_wstrTimerBoth;
+    case OPT_WINTER_THEME:
+        if (g_winterTheme == 0u) return &g_wstrAutoMode;
+        Game_GetLocalizedWString(tmp, (g_winterTheme == 2u) ? 0xb : 0xc);
+        *outFreeHeap = true;
+        return tmp;
     case OPT_AA:
         if (g_aaSamples <= 0) {
             Game_GetLocalizedWString(tmp, 0xc);

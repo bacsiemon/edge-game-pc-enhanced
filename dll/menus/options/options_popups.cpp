@@ -220,6 +220,7 @@ int GetPopupChoiceCount(OptItem item) {
     case OPT_CAM_FOLLOW:              return 3;
     case OPT_CHECKPOINT_NOTIF:        return 4;
     case OPT_COLOR_THEME:             return 4;
+    case OPT_WINTER_THEME:            return 3;
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
     case OPT_THEME_TERRAIN:
@@ -292,6 +293,7 @@ int GetPopupCurrentChoice(OptItem item) {
     case OPT_CAM_FOLLOW:         return (g_camFollow <= 2u) ? static_cast<int>(g_camFollow) : 0;
     case OPT_CHECKPOINT_NOTIF:   return (g_checkpointNotif <= 3u) ? static_cast<int>(g_checkpointNotif) : 0;
     case OPT_COLOR_THEME:        return (g_colorTheme <= 3u) ? static_cast<int>(g_colorTheme) : 0;
+    case OPT_WINTER_THEME:       return (g_winterTheme <= 2u) ? static_cast<int>(g_winterTheme) : 0;
     case OPT_PREVIEW_LEVEL:      return (g_previewLevelTheme <= 3u) ? static_cast<int>(g_previewLevelTheme) : 0;
     case OPT_MOTION_BLUR:        return (g_motionBlur <= 3u) ? static_cast<int>(g_motionBlur) : 0;
     case OPT_BLUR_MODE:          return (g_blurMode <= 2u) ? static_cast<int>(g_blurMode) : 2;
@@ -330,6 +332,7 @@ int GetPopupDefaultChoice(OptItem item) {
     case OPT_CHECKPOINT_NOTIF:   return 0; // off
     case OPT_PREVIEW_LEVEL:      return 0; // light 1
     case OPT_COLOR_THEME:        return 0; // pc
+    case OPT_WINTER_THEME:       return 0; // auto
     case OPT_FINISH_EFFECT:      return 0; // pc
     case OPT_FINISH_PLATFORM:    return 0; // pc
     case OPT_MOTION_BLUR:        return 0; // off
@@ -485,6 +488,11 @@ void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
         break;
     case OPT_EDGE_TIMER:
         g_edgeTimerMode = static_cast<uint8_t>(idx);
+        if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
+        SaveModSettings();
+        break;
+    case OPT_WINTER_THEME:
+        g_winterTheme = static_cast<uint8_t>(std::clamp(idx, 0, 2));
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;

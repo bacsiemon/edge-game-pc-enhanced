@@ -44,6 +44,7 @@ set(EDGE_MOD_SOURCES
 
     # Gameplay
     dll/gameplay/camera.cpp
+    dll/gameplay/checkpoint_notif.cpp
     dll/gameplay/misc_gameplay.cpp
     dll/gameplay/leaderboards.cpp
     dll/gameplay/turbo_mode.cpp

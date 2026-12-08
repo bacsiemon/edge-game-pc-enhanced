@@ -23,6 +23,7 @@ bool    g_inRenderCamInterp = false;
 uint8_t g_timeFmt     = 0;
 uint8_t g_skipIntro   = 0;
 uint8_t g_rollCancel     = 0; // 0=off, 1=on
+uint8_t g_checkpointNotif = 0; // 0=off, 1=flash, 2=arrow, 3=both
 uint8_t g_ghostPb        = 0; // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
 uint8_t g_ghostAnyPct    = 0; // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
 uint8_t g_ghost100Pct    = 0; // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
@@ -637,6 +638,7 @@ static void SaveModSettings() {
     writeInt("blur_mode", (g_blurMode <= 2u) ? g_blurMode : 2);
     writeInt("camera_follow", (g_camFollow <= 2u) ? g_camFollow : 0);
     writeInt("roll_cancel", (g_rollCancel != 0) ? 1 : 0);
+    writeInt("checkpoint_notif", (g_checkpointNotif <= 3u) ? g_checkpointNotif : 0);
     writeInt("ghost_pb", (g_ghostPb <= 4u) ? g_ghostPb : 0);
     writeInt("ghost_any_pct", (g_ghostAnyPct <= 4u) ? g_ghostAnyPct : 0);
     writeInt("ghost_100_pct", (g_ghost100Pct <= 4u) ? g_ghost100Pct : 0);
@@ -771,7 +773,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
     uint64_t seenMask = 0;
     uint64_t seenMask2 = 0;
     constexpr uint64_t kAllModKeysMask = (1ull << 54) - 1ull;
-    constexpr uint64_t kAllModKeysMask2 = (1ull << 51) - 1ull;
+    constexpr uint64_t kAllModKeysMask2 = (1ull << 52) - 1ull;
     uint8_t legacyColorTheme = 0;
     bool hasThemeMode = false;
 
@@ -1222,6 +1224,11 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 g_rollCancel = (iv != 0) ? 1u : 0u;
                 seenMask2 |= (1ull << 31);
             }
+        } else if (AsciiEqIc(kP, kE, "checkpoint_notif")) {
+            if (ParseAsciiInt(vP, vE, &iv) && iv >= 0 && iv <= 3) {
+                g_checkpointNotif = static_cast<uint8_t>(iv);
+                seenMask2 |= (1ull << 51);
+            }
         } else if (AsciiEqIc(kP, kE, "hud_avoid_overlap")) {
             if (ParseAsciiInt(vP, vE, &iv)) {
                 g_hudAutoStack = (iv != 0) ? 1u : 0u;
@@ -1524,6 +1531,7 @@ static void LoadModSettingsOnStartup_Impl(uint8_t* userSettings) {
     g_timeFmt       = 0;
     g_skipIntro     = 0;
     g_rollCancel     = 0;
+    g_checkpointNotif = 0;
     g_ghostPb        = 0;
     g_ghostAnyPct    = 0;
     g_ghost100Pct    = 0;

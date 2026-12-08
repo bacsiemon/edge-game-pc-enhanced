@@ -29,6 +29,7 @@ extern bool    g_inRenderCamInterp;
 extern uint8_t g_timeFmt;
 extern uint8_t g_skipIntro;
 extern uint8_t g_rollCancel;     // 0=off, 1=on
+extern uint8_t g_checkpointNotif; // 0=off, 1=flash, 2=arrow, 3=both
 extern uint8_t g_ghostPb;        // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
 extern uint8_t g_ghostAnyPct;    // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint
 extern uint8_t g_ghost100Pct;    // 0=off, 1=default, 2=solid, 3=android hint, 4=java hint

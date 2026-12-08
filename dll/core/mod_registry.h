@@ -9,6 +9,7 @@ void RegisterCustomSfxPlayer();
 void RegisterUiScaleAndRt();
 void RegisterGraphicsFxRuntime();
 void RegisterCamera();
+void RegisterCheckpointNotif();
 void RegisterMiscGameplay();
 void RegisterMenuLayout();
 void RegisterMenuLevelPanels();

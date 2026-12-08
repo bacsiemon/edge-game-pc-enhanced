@@ -166,6 +166,8 @@ const wchar_t* GetOptRowTooltipText(OptItem item) {
         return L"Skips the developer logos on launch and jumps straight to the Main Menu.";
     case OPT_ROLL_CANCEL:
         return L"Allows cancellation of early flat rolls or low wall grabs (< 45 deg) when turning 90 degrees.";
+    case OPT_CHECKPOINT_NOTIF:
+        return L"Visual cue when reaching a new checkpoint.";
     case OPT_CAT_BTN_GHOST:
         return L"Customize the ghost cubes that replay your best runs.";
     case OPT_CAM_DIST:
@@ -267,9 +269,17 @@ const wchar_t* GetOptPopupChoiceTooltipText(OptItem item, int idx) {
         return L"Fixed value. Ignores level camera effects.";
     case OPT_CAM_FOLLOW:
         switch (idx) {
-        case 0: return L"Vanilla smooth lag.";
+        case 0: return L"Default camera lag.";
         case 1: return L"Limits maximum camera lag without hard-locking.";
         case 2: return L"Fast velocity-ramped tracking.";
+        default: return nullptr;
+        }
+    case OPT_CHECKPOINT_NOTIF:
+        switch (idx) {
+        case 0: return L"No checkpoint indicator.";
+        case 1: return L"White flash on the player cube.";
+        case 2: return L"Spinning 3D rainbow arrow above the cube.";
+        case 3: return L"Both white cube flash and spinning 3D rainbow arrow.";
         default: return nullptr;
         }
     case OPT_GHOST_PB:

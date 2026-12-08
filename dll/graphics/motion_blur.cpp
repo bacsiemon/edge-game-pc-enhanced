@@ -1199,13 +1199,16 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
 
 void __cdecl RenderDeferredEdgeTimer3D(const uint8_t* renderer) {
     if (g_motionBlur == 0u || renderer == nullptr) return;
-    if (GetEffectiveEdgeTimerMode() != 2u) {
+    const bool needEdge3D    = (GetEffectiveEdgeTimerMode() == 2u);
+    const bool needCkptArrow = IsCheckpointArrowActive();
+    if (!needEdge3D && !needCkptArrow) {
         RenderEdgeTimer3D();
         return;
     }
     IDirect3DDevice9* dev = *reinterpret_cast<IDirect3DDevice9* const*>(renderer + 0xcc);
     if (dev == nullptr) {
         RenderEdgeTimer3D();
+        if (needCkptArrow) RenderCheckpointArrow3D();
         return;
     }
 
@@ -1265,6 +1268,9 @@ void __cdecl RenderDeferredEdgeTimer3D(const uint8_t* renderer) {
     }
 
     RenderEdgeTimer3D();
+    if (needCkptArrow) {
+        RenderCheckpointArrow3D();
+    }
 
     if (restoredVp) {
         dev->SetViewport(&savedVp);

@@ -136,6 +136,7 @@ static void __declspec(naked) hk_unloadLevelClear() {
         call ResetCustomShatterEffectState
         call ResetHintGhostState
         call ResetPbGhostState
+        call ResetCheckpointNotifState
         call ResetCubeDistortionState
         call ResetMinimapCache
         call ResetSpeedometerState
@@ -636,6 +637,7 @@ static void __declspec(naked) hk_renderBeforeSpark() {
         cmp BYTE PTR g_motionBlur, 0
         jne rbs_skip_et3d
         call RenderEdgeTimer3D
+        call RenderCheckpointArrow3D
     rbs_skip_et3d:
         popad
         mov eax, 0x4d0fa0

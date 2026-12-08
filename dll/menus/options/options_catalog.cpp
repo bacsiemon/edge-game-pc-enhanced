@@ -45,6 +45,9 @@ EDGE_STATIC_WSTR(g_wstrTimeFmt,   "time format");
 EDGE_STATIC_WSTR(g_wstrHudAutoStack, "avoid overlap");
 EDGE_STATIC_WSTR(g_wstrSkipIntro, "skip intro");
 EDGE_STATIC_WSTR(g_wstrRollCancel, "roll cancel");
+EDGE_STATIC_WSTR(g_wstrCheckpointNotif, "checkpoint");
+EDGE_STATIC_WSTR(g_wstrCkptFlash,       "flash");
+EDGE_STATIC_WSTR(g_wstrCkptArrow,       "arrow");
 EDGE_STATIC_WSTR(g_wstrGhost,         "ghost");
 EDGE_STATIC_WSTR(g_wstrGhostPb,       "personal best");
 EDGE_STATIC_WSTR(g_wstrGhostAnyPct,   "any% speedrun");
@@ -343,6 +346,7 @@ int GetOptItems(int cat, bool inPause, OptItem* outItems) {
         outItems[n++] = OPT_UP_KEY;
         outItems[n++] = OPT_SKIP_INTRO;
         outItems[n++] = OPT_ROLL_CANCEL;
+        outItems[n++] = OPT_CHECKPOINT_NOTIF;
         outItems[n++] = OPT_CAT_BTN_GHOST;
         outItems[n++] = OPT_CAM_DIST;
         outItems[n++] = OPT_DOLLY_ZOOM;
@@ -426,6 +430,7 @@ bool IsOptItemAdjustable(OptItem item) {
     case OPT_UP_KEY:
     case OPT_SKIP_INTRO:
     case OPT_ROLL_CANCEL:
+    case OPT_CHECKPOINT_NOTIF:
     case OPT_GHOST_PB:
     case OPT_GHOST_ANY_PCT:
     case OPT_GHOST_100_PCT:
@@ -542,6 +547,7 @@ const EdgeWString* GetOptLabelWstr(OptItem item, EdgeWString* tmp, bool* outFree
     case OPT_MUTE_UNFOCUSED:   return &g_wstrMuteUnfocused;
     case OPT_SKIP_INTRO:       return &g_wstrSkipIntro;
     case OPT_ROLL_CANCEL:      return &g_wstrRollCancel;
+    case OPT_CHECKPOINT_NOTIF: return &g_wstrCheckpointNotif;
     case OPT_GHOST_PB:         return &g_wstrGhostPb;
     case OPT_GHOST_ANY_PCT:    return &g_wstrGhostAnyPct;
     case OPT_GHOST_100_PCT:    return &g_wstrGhost100Pct;
@@ -630,6 +636,7 @@ OptCtrlKind GetOptCtrlKind(OptItem item) {
     case OPT_CAM_DIST:
     case OPT_DOLLY_ZOOM:
     case OPT_CAM_FOLLOW:
+    case OPT_CHECKPOINT_NOTIF:
     case OPT_COLOR_THEME:
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
@@ -778,6 +785,16 @@ const EdgeWString* GetPopupChoiceWstr(OptItem item, int idx, EdgeWString* tmp, b
         if (idx == 1) return &g_wstrClamped;
         if (idx == 2) return &g_wstrTight;
         return &g_wstrDefault;
+    case OPT_CHECKPOINT_NOTIF:
+        idx = std::clamp(idx, 0, 3);
+        if (idx == 0) {
+            Game_GetLocalizedWString(tmp, 0xc);
+            *outFreeHeap = true;
+            return tmp;
+        }
+        if (idx == 1) return &g_wstrCkptFlash;
+        if (idx == 2) return &g_wstrCkptArrow;
+        return &g_wstrTimerBoth;
     case OPT_COLOR_THEME:
         idx = std::clamp(idx, 0, 3);
         if (idx == 1) return &g_wstrMobile;
@@ -1063,6 +1080,15 @@ const EdgeWString* GetOptValueWstr(OptItem item, EdgeWString* tmp, bool* outFree
         Game_GetLocalizedWString(tmp, g_rollCancel ? 0xb : 0xc);
         *outFreeHeap = true;
         return tmp;
+    case OPT_CHECKPOINT_NOTIF:
+        if (g_checkpointNotif == 0u) {
+            Game_GetLocalizedWString(tmp, 0xc);
+            *outFreeHeap = true;
+            return tmp;
+        }
+        if (g_checkpointNotif == 1u) return &g_wstrCkptFlash;
+        if (g_checkpointNotif == 2u) return &g_wstrCkptArrow;
+        return &g_wstrTimerBoth;
     case OPT_GHOST_PB:
     case OPT_GHOST_ANY_PCT:
     case OPT_GHOST_100_PCT: {

@@ -1359,6 +1359,7 @@ static void __fastcall Hook_StartLevelResetPlayerCube(
 ) {
     reinterpret_cast<void(__thiscall*)(void*, const int32_t*, uint8_t)>(0x48dc30)(cube, gridPos, isLevelStart);
     OnPbGhostLevelStart();
+    ResetCheckpointNotifState();
     ResetDarkCubeOverlapState();
 
     uint8_t* ws  = GetWorldScreen();

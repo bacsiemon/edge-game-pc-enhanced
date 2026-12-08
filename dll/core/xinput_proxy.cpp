@@ -70,6 +70,7 @@ void RegisterAllPatchesOnce() {
     RegisterUiScaleAndRt();
     RegisterGraphicsFxRuntime();
     RegisterCamera();
+    RegisterCheckpointNotif();
     RegisterMiscGameplay();
     RegisterMenuLayout();
     RegisterMenuLevelPanels();

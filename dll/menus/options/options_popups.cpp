@@ -218,6 +218,7 @@ int GetPopupChoiceCount(OptItem item) {
     case OPT_CAM_DIST:                return 8;
     case OPT_DOLLY_ZOOM:              return 11;
     case OPT_CAM_FOLLOW:              return 3;
+    case OPT_CHECKPOINT_NOTIF:        return 4;
     case OPT_COLOR_THEME:             return 4;
     case OPT_FINISH_EFFECT:
     case OPT_FINISH_PLATFORM:
@@ -289,6 +290,7 @@ int GetPopupCurrentChoice(OptItem item) {
         return best;
     }
     case OPT_CAM_FOLLOW:         return (g_camFollow <= 2u) ? static_cast<int>(g_camFollow) : 0;
+    case OPT_CHECKPOINT_NOTIF:   return (g_checkpointNotif <= 3u) ? static_cast<int>(g_checkpointNotif) : 0;
     case OPT_COLOR_THEME:        return (g_colorTheme <= 3u) ? static_cast<int>(g_colorTheme) : 0;
     case OPT_PREVIEW_LEVEL:      return (g_previewLevelTheme <= 3u) ? static_cast<int>(g_previewLevelTheme) : 0;
     case OPT_MOTION_BLUR:        return (g_motionBlur <= 3u) ? static_cast<int>(g_motionBlur) : 0;
@@ -325,6 +327,7 @@ int GetPopupDefaultChoice(OptItem item) {
     case OPT_CAM_DIST:           return 4; // 1
     case OPT_DOLLY_ZOOM:         return 0; // pc (-1)
     case OPT_CAM_FOLLOW:         return 0; // default
+    case OPT_CHECKPOINT_NOTIF:   return 0; // off
     case OPT_PREVIEW_LEVEL:      return 0; // light 1
     case OPT_COLOR_THEME:        return 0; // pc
     case OPT_FINISH_EFFECT:      return 0; // pc
@@ -426,6 +429,14 @@ void ApplyPopupChoice(OptItem item, int idx, int sfxId) {
     case OPT_CAM_FOLLOW:
         g_camFollow = static_cast<uint8_t>(std::clamp(idx, 0, 2));
         ResetCamFollowState();
+        if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
+        SaveModSettings();
+        break;
+    case OPT_CHECKPOINT_NOTIF:
+        g_checkpointNotif = static_cast<uint8_t>(std::clamp(idx, 0, 3));
+        if (g_checkpointNotif != 2u && g_checkpointNotif != 3u) {
+            ResetCheckpointNotifState();
+        }
         if (sm != nullptr && sfxId > 0) Game_PlaySfx(sm, sfxId);
         SaveModSettings();
         break;

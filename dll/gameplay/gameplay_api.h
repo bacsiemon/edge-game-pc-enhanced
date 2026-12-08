@@ -10,6 +10,11 @@ namespace edgemod {
 // Camera follow reset (gameplay/camera.cpp)
 void ResetCamFollowState();
 
+// Checkpoint notification (gameplay/checkpoint_notif.cpp)
+void __cdecl ResetCheckpointNotifState();
+bool __cdecl IsCheckpointArrowActive();
+void __cdecl RenderCheckpointArrow3D();
+
 // Reset normal scores (gameplay/misc_gameplay.cpp)
 void ResetNormalScores_Impl();
 

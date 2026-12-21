@@ -153,9 +153,7 @@ void __cdecl SetSepGlyph() {
 
 namespace {
 
-// ------------------------------------------------------------------
 // 1. ScoresMenu, CreditsMenu, InstructionsMenu, LevelSelect, Exit overlays, ConfirmExitGame
-// ------------------------------------------------------------------
 static bool IsPointInScoresFlipBtn(int mx, int my) {
     int basePt[2] = {0, 0};
     GetMenuBasePt_Impl(basePt);

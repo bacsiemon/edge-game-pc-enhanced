@@ -44,6 +44,7 @@ Before **appending, editing, or consolidating** this file, any agent MUST read a
 ## Distilled Lessons Learned
 
 <!-- Record cross-phase, reusable engineering lessons and verified platform pitfalls here in single-line causal format (`P0`/`P1`, status `lesson`). -->
+- `[2026-12-21 16:08]` `[P1|lesson|Joint|#audit#build#d3d9]` **Reuse shared `dll/graphics/d3d_math_helpers.h` and check `registered_ranges.txt` for pairwise VA overlaps** `∵` pairwise interval checks on `registered_ranges.txt` exposed 5 dead `patchAddImm32` hooks in `menu_layout.cpp` sitting inside `options_main_hooks.cpp`'s replaced `[0x4b2d7b..0x4b37a3)` span, and consolidating `TransformPoint`/`TransformDir`/`Dot3`/`GetCameraEyeFromDevice`/`CubeSymTable` into `d3d_math_helpers.h` plus `RgbToRgbaOpaque` into `menus_api.h` eliminated cross-TU duplicates `∴` import `d3d_math_helpers.h` / `menus_api.h` / `music_api.h` before adding local helpers and audit `registered_ranges.txt` after replacing whole engine functions `@dll/`
 
 ---
 

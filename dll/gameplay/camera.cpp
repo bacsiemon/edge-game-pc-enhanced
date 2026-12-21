@@ -40,9 +40,7 @@ constexpr float kPiOver360 = 0.00872664626f;
 constexpr float k360OverPi = 114.591559f;
 constexpr float kRad22 = 22.0f * (3.14159265358979323846f / 180.0f);
 
-// ------------------------------------------------------------------
-// 4. Camera Angle, Vertigo FOV, Near/Far & Skybox Wrap (camera_angle.py)
-// ------------------------------------------------------------------
+// 4. Camera Angle, Vertigo FOV, Near/Far & Skybox Wrap
 static uint8_t* g_lastCamLevelPtr        = nullptr;
 static bool     g_hasLastCamState        = false;
 static float    g_lastTickPreAspectFov   = 22.0f;
@@ -526,10 +524,7 @@ static void __declspec(naked) hk_skyboxProjWrap() {
     }
 }
 
-// ------------------------------------------------------------------
-// 4b. Camera Follow presets (default / clamped / tight)
-//     & Instant Checkpoint/Reset Respawn Snap
-// ------------------------------------------------------------------
+// 4b. Camera Follow presets (default / clamped / tight) & instant respawn snap
 static int __cdecl CamSnapOnRespawn_Impl(uint8_t* ws, uint8_t smooth) {
     g_camFollowLastWs    = ws;
     g_camFollowPrevValid = false;
@@ -736,10 +731,7 @@ static void __declspec(naked) hk_camFollowStep() {
     }
 }
 
-// ------------------------------------------------------------------
-// 4b. Roll Cancel: post-tile early-roll prevention (0x49009d) &
-//     instant perpendicular early-roll cancel (0x49043f)
-// ------------------------------------------------------------------
+// 4c. Roll Cancel: post-tile early-roll prevention (0x49009d) & perpendicular early-roll cancel (0x49043f)
 static bool g_playerInWallLipCrest = false;
 
 static void MarkCubeInterpSnap(const uint8_t* cube) {
@@ -792,7 +784,7 @@ static int32_t __cdecl CubeTryRollCancelStop_Impl(uint8_t* cube) {
     // Still holding the exact same roll direction: keep vanilla continuous rollover.
     if (inputAxis == rollAxis && inputSign == rollSign) return 0;
 
-    // Input released or switched to another direction: stop cleanly in idle (state=0, vel=0, progress=0)
+    // Input released or switched to another direction: stop in idle (state=0, vel=0, progress=0)
     // via Cube::stopToIdle (0x48cf20) instead of starting a phantom early-roll in the old direction.
     reinterpret_cast<void(__thiscall*)(void*)>(0x48cf20)(cube);
     if (ShouldSnapPostTileInterp(cube)) {

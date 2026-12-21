@@ -9,10 +9,6 @@ namespace {
 
 using namespace edgemod;
 
-static inline uint32_t RgbToRgbaOpaque(uint32_t rgb) {
-    return ((rgb & 0xff0000u) >> 16) | (rgb & 0x00ff00u) | ((rgb & 0x0000ffu) << 16) | 0xff000000u;
-}
-
 static uint8_t __stdcall LevelSelectTileFlag_Impl(int mode, int idx) {
     uint8_t* sm = GetScreenMgr();
     if (sm != nullptr) {
@@ -89,7 +85,7 @@ static void __cdecl LsTileInnerQuad_Impl(
     uint32_t triRgb = *reinterpret_cast<const uint32_t*>(ebpFrame - 0x74);
 
     // If this tile is in its post-selection rainbow trail fade ([ls+4] >= 8 && [ls+8] < 0 and innerRgba != white),
-    // blend triRgb toward flashColors[tileIdx] at the same ratio as innerRgba for a seamless transition.
+    // blend triRgb toward flashColors[tileIdx] at the same ratio as innerRgba so the border fades with the tile.
     if (*reinterpret_cast<int32_t*>(ls + 0x4) >= 8 &&
         *reinterpret_cast<int32_t*>(ls + 0x8) < 0 &&
         (innerRgba[0] != 0xffu || innerRgba[1] != 0xffu || innerRgba[2] != 0xffu)) {
@@ -1182,7 +1178,7 @@ void RegisterMenuLevelPanels() {
             RegRelCall(0x4aff57, exScCardBg, 5, 5, reinterpret_cast<void*>(&hk_scoresCardOuterQuad));
             static const uint8_t exScCardHdr[5] = {0xe8, 0xaf, 0x86, 0xfd, 0xff};
             RegRelCall(0x4affbc, exScCardHdr, 5, 5, reinterpret_cast<void*>(&hk_scoresCardHeader));
-            // Fade ScoresMenu hardcoded #ffffff time/rank cells cleanly into #f4f4f4 during enter/exit.
+            // Fade ScoresMenu hardcoded #ffffff time/rank cells into #f4f4f4 during enter/exit.
             static const uint8_t exScTimeCell[5] = {0xe8, 0x79, 0x85, 0xfd, 0xff};
             RegRelCall(0x4b00f2, exScTimeCell, 5, 5, reinterpret_cast<void*>(&hk_scoresCardWhiteCell));
             static const uint8_t exScRankCell[5] = {0xe8, 0x21, 0x85, 0xfd, 0xff};

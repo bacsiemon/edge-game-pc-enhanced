@@ -578,11 +578,6 @@ uint32_t __cdecl GetCategoryButtonsScrollRevision(uint32_t vtbl) {
     return 0u;
 }
 
-void __cdecl ResetCategoryButtonsScroll(uint32_t vtbl) {
-    if (vtbl == kVtblModeSel)   ResetScrollState(g_msScroll, true);
-    if (vtbl == kVtblScoresSel) ResetScrollState(g_ssScroll, true);
-}
-
 int32_t __cdecl HitTestCategoryMenuSlot(const uint8_t* menu, uint32_t vtbl, int mx, int my) {
     if (menu == nullptr) return -1;
     const bool isScores = (vtbl == kVtblScoresSel);

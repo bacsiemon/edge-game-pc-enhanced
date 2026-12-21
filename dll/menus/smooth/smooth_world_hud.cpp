@@ -11,9 +11,7 @@ static float    g_etRemTmp       = 0.0f;
 static float    g_etTicksTmp     = 0.0f;
 static uint32_t g_hudMatOrig[16]{};
 
-// ------------------------------------------------------------------
 // WorldScreen HUD flash, rainbow triangle, Toast, Minimap
-// ------------------------------------------------------------------
 static uint8_t __cdecl HudFlashSmooth_Impl(uint8_t* ws, void* renderer, uint8_t* outRgba) {
     int32_t cur = *reinterpret_cast<int32_t*>(ws + 0x211c);
     if (cur <= 0) return 0;
@@ -159,9 +157,7 @@ static void __declspec(naked) hk_toastRenderSmooth() {
 }
 
 
-// ------------------------------------------------------------------
 // 3. WorldScreen HUD Edge Time & Instructions Demo
-// ------------------------------------------------------------------
 static void __cdecl HudTimerSetup_Impl(const uint8_t* ws, int32_t slot, int32_t xInt, int32_t yInt, float aspect, uint8_t* ebpFrame) {
     int32_t curT = *reinterpret_cast<const int32_t*>(ws + slot * 4 + 0x78);
     *reinterpret_cast<int32_t*>(ebpFrame - 0xc) = 5;

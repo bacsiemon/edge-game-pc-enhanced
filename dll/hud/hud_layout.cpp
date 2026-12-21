@@ -619,7 +619,7 @@ static void ResolveHudOverlayStackPass(
         obs[obsCnt++] = {mmOpt->x, mmOpt->y, mmOpt->w, mmOpt->h};
     }
 
-    // Precompute desired X for every active non-docked overlay so CL/CR columns can center cleanly
+    // Precompute desired X for every active non-docked overlay so CL/CR columns can center
     float desXs[HUD_WIDGET_COUNT]{};
     for (int i = 0; i < HUD_WIDGET_COUNT; ++i) {
         if (!specs[i].active || specs[i].dockBesideMenu) continue;

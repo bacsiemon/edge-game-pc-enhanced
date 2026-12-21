@@ -427,7 +427,7 @@ void __cdecl ApplyDisplayMode(uint8_t mode, bool saveSettings) {
                 }
                 AppSetFullScreen(app, 1);
                 if (AppIsFullScreen(app) == 0) {
-                    // Exclusive fullscreen transition failed; fall back cleanly to windowed.
+                    // Exclusive fullscreen transition failed; fall back to windowed.
                     g_displayMode = DISPLAY_MODE_WINDOWED;
                     int32_t w = 0, h = 0;
                     ResolveTargetWindowedClientSize(hwnd, &w, &h);

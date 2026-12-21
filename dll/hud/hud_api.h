@@ -44,7 +44,6 @@ void __cdecl ResetSpeedometerState();
 void __cdecl RenderPauseHeaderTimer(int x, int y, int width);
 
 // Floating EDGE Timer (2D/3D)
-float __cdecl ComputeEdgeTimerZoomScale(const uint8_t* ws, int32_t slot);
 void  __cdecl RenderGhostEdgeTimer2D(uint8_t* ws);
 void  __cdecl RenderEdgeTimer3D();
 void  __cdecl ReleaseEdgeTimer3DResources();

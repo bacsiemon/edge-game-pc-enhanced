@@ -149,7 +149,6 @@ bool    __cdecl IsGraphicsPreviewLoading();
 bool    __cdecl IsGraphicsPreviewFileValid();
 bool    __cdecl IsGraphicsPreviewGhostActive();
 bool    __cdecl IsGraphicsPreviewHoveringCubeDistortion();
-bool    __cdecl IsGraphicsPreviewHoveringOverlapEffect();
 bool    __cdecl IsGraphicsPreviewHoveringEdgeTimer();
 bool    __cdecl IsGraphicsPreviewHoveringGhostEdgeTimer();
 int32_t __cdecl GetGraphicsPreviewGhostEdgeTimerTicks();

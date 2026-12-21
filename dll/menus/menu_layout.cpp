@@ -404,10 +404,6 @@ using namespace edgemod;
 
 EDGE_STATIC_WSTR(g_wstrSubmenuArrow, ">");
 
-static inline uint32_t RgbToRgbaOpaque(uint32_t rgb) {
-    return ((rgb & 0xff0000u) >> 16) | (rgb & 0x00ff00u) | ((rgb & 0x0000ffu) << 16) | 0xff000000u;
-}
-
 static void __cdecl SkipMenuHeaderOutline_Impl(int, int, int, int, const uint32_t*) {}
 
 static void __cdecl DrawExpandedMenuHeaderFill_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
@@ -476,7 +472,7 @@ static void __cdecl DrawExpandedCreditsFadeBg_Impl(int x, int y, int w, int h, c
 }
 
 static void __cdecl DrawExpandedCreditsBg_Impl(int x, int y, int w, int h, const uint32_t* rgba) {
-    // Post-game black credits draw full-height (y == 0); expand to cover old 6px side strip cleanly.
+    // Post-game black credits draw full-height (y == 0); expand to cover old 6px side strip.
     // Main Menu -> Credits draws inside the front-end panel (y != 0) and uses soft off-white #f4f4f4.
     if (y == 0) {
         Game_DrawQuad(x - 6, 0, w + 12, h, rgba);
@@ -500,7 +496,7 @@ static void __cdecl DrawScoresWellHairlines_Impl(int x, int y, int w, int h, con
     if (rgba == nullptr || h <= 0) return;
     const auto* b = reinterpret_cast<const uint8_t*>(rgba);
     // Replace ScoresMenu's #a0a0a0 gray well with subtle top/bottom scroll viewport hairlines
-    // fading cleanly into the #f4f4f4 front-end panel.
+    // fading into the #f4f4f4 front-end panel.
     int mapped = std::clamp(244 - (244 - static_cast<int>(b[0])) / 3, 0, 244);
     uint8_t col[4] = {
         static_cast<uint8_t>(mapped),
@@ -1181,7 +1177,7 @@ void RegisterMenuLayout() {
                 RegRelCall(s.va, s.exp, 5, 5, reinterpret_cast<void*>(&DrawFrontEndPanelBg_Impl));
             }
             // Route front-end menu fade-to-white lerps to #f4f4f4 so buttons, headers, tiles, and score cards
-            // vanish cleanly into the off-white panel instead of flashing #ffffff during transitions.
+            // vanish into the off-white panel instead of flashing #ffffff during transitions.
             static const uint8_t exColorLerp[7] = {0x55, 0x8b, 0xec, 0x53, 0x8b, 0x5d, 0x10};
             RegRelJmp(0x488530u, exColorLerp, 7, 5, reinterpret_cast<void*>(&ColorLerp_Impl), 0x90);
             // ConfirmExitGameMenu animated panel & 2px rainbow border expanded to match outer bounds
@@ -1432,12 +1428,7 @@ void RegisterMenuLayout() {
             patchLeaSibImm32(0x4ab540, 0x84, 0x10, 0xdc, 0x10c);
             patchAddImm32(0x4ab580, 0xc2, 0xe2, 0x112);
 
-            // ScoresSelect (+0x30 right values), ExitConfirm (prompt +0x18, right btn +0x30), Credits back (+0x30), ConfirmDialog (+0x18)
-            patchAddImm32(0x4b3026, 0xc1, 0xe6, 0x116);
-            patchAddImm32(0x4b31ad, 0xc1, 0xe6, 0x116);
-            patchAddImm32(0x4b330c, 0xc2, 0xe6, 0x116);
-            patchAddImm32(0x4b3448, 0xc2, 0xe6, 0x116);
-            patchAddImm32(0x4b359d, 0xc1, 0xe6, 0x116);
+            // ExitConfirm (prompt +0x18, right btn +0x30), Credits back (+0x30), ConfirmDialog (+0x18)
             patchAddEaxImm32(0x4b56fb, 0xca, 0xfa);
             patchAddImm32(0x4b5b96, 0xc1, 0xa0, 0xb8);
             patchAddImm32(0x4b5d3a, 0xc1, 0xcf, 0xff);

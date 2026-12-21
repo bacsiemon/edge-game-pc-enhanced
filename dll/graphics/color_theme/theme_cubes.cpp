@@ -6,10 +6,8 @@
 
 namespace edgemod {
 
-// ---------------------------------------------------------------------------
 // Cube Overlap Visual Effects (PC linear fade / Mobile 3x3x3 dissolve / Java opaque)
 // Shared by Solid Dark Cube and Solid Ghost Cubes (GHOST_STYLE_SOLID).
-// ---------------------------------------------------------------------------
 namespace {
 
 struct OverlapVert {
@@ -684,7 +682,7 @@ void __cdecl RenderMobileOverlapCube(
         }
     }
 
-    // 2. Translucent full-size outer shell drawn AFTER mini-cubes so they sit cleanly inside it (a < 0.7)
+    // 2. Translucent full-size outer shell drawn AFTER mini-cubes so they sit inside it (a < 0.7)
     if (a < 0.7f) {
         float tShell = (a > 0.6f) ? ((a - 0.6f) / 0.1f) : ((0.6f - a) / 0.5f);
         float shellAlpha = (1.0f - std::clamp(tShell, 0.0f, 1.0f)) * 0.5f;

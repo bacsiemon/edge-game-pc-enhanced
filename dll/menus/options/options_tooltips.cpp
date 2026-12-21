@@ -63,7 +63,7 @@ const wchar_t* GetOptRowTooltipText(OptItem item) {
     case OPT_AA:
         return L"Smooths jagged 3D edges using MSAA. Higher values look sharper at a small GPU cost.";
     case OPT_CHROMA_AB:
-        return L"Enables slight color distortion effect near the edges of the screen.";
+        return L"Enables a slight color distortion effect near the edges of the screen.";
     case OPT_PRISM_VFX:
         return L"Controls the duration of the flash effect when collecting a prism.";
     case OPT_MOTION_BLUR:

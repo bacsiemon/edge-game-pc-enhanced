@@ -137,9 +137,7 @@ namespace {
 
 using namespace edgemod;
 
-// ------------------------------------------------------------------
 // 1. Unified INI & ttsav persistence (ui_scale_menu_ini + camera + time_fmt + skip_intro)
-// ------------------------------------------------------------------
 static bool MatchAsciiIc(const EdgeString& s, const char* literal) {
     const char* p = s.c_str();
     for (size_t i = 0;; ++i) {
@@ -289,9 +287,7 @@ static bool IsValidCamValue(const CamIniDesc& d, float x) {
     return x >= d.minFlt && x <= d.maxFlt;
 }
 
-// ------------------------------------------------------------------
 // Standalone %LocalAppData%\Two Tribes\EDGE\edgemod_settings.ini persistence
-// ------------------------------------------------------------------
 constexpr int32_t kModIniSchemaVersion = 1;
 
 static bool GetModSettingsPathW(wchar_t* outPath, size_t cap, bool createDirs) {
@@ -1224,7 +1220,7 @@ static bool LoadModSettingsFromIni(bool* outNeedsResave) {
                 g_camFollow = static_cast<uint8_t>(iv);
                 seenMask2 |= (1ull << 30);
             } else if (ParseAsciiInt(vP, vE, &iv) && iv == 3) {
-                g_camFollow = 2u; // migrate removed value -> tight (resaves cleanly)
+                g_camFollow = 2u; // migrate removed value -> tight
             }
         } else if (AsciiEqIc(kP, kE, "roll_cancel")) {
             if (ParseAsciiInt(vP, vE, &iv)) {

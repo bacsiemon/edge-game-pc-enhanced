@@ -17,11 +17,11 @@ A drop-in enhancement mod (`XINPUT1_3.dll`) for the Steam PC version of **EDGE**
 - **Display Modes & Free Resize**: Switch between **`fullscreen`**, **`windowed`** (freely resizable), and **`borderless`** (`Alt+Enter` supported), plus **`ui scale`** and **`auto scale`**.
 - **60 FPS+ Smooth UI**: High-refresh-rate animations across menus, fades, borders, minimap, pause slide-in, HUD toasts, and credits.
 - **Redesigned Menus & Mouse Support**: Categorized **Options** with row-anchored setting tooltips, Android-style category cards with progress bars, rank-time panels in Level Select, prism/score card flip, and full mouse hover highlights.
-- **Customizable HUD**: Independent **Timer** (with gold **`PB`** target), **Prism Counter**, **Speedometer** (with prism-boost meter), and **Minimap** — each with size, opacity, 3×3 anchor positioning, offsets, automatic overlap avoidance, and selectable time format (`0'00"00` / `0:00.00`).
+- **Customizable HUD**: Independent **Timer** (with gold **`PB`** target), **Prism Counter**, **Speedometer** (with prism-boost meter), and **Minimap**, each with size, opacity, 3×3 anchor positioning, offsets, automatic overlap avoidance, and selectable time format (`0'00"00` / `0:00.00`).
 
 ### Gameplay & Camera
-- **Turbo Mode**: Android's high-speed Turbo physics with its own separate scores, ranks, and PB ghosts (toggleable from **Edge Challenge** or **Scores**).
-- **Ghosts (`ghost >`)**: Independently configure **`personal best`** (gold), **`any% speedrun`** (cyan, fastest level time), and **`100% speedrun`** (magenta, fastest all-prisms time) ghosts—each selectable as **`off`**, **`default`** (translucent glow), **`solid`** (opaque cube with player-style shadow and overlap effects), **`mobile hint`** (20-slice hologram), or **`java hint`** (interlaced scanline wave), plus optional floating **`edge timer`** and **`off-view arrows`** toggles. All three tracks record automatically, stay separated by Normal/Turbo mode, and switch live in Pause Options.
+- **Turbo Mode**: Android's high-speed Turbo physics with its own separate scores, ranks, and ghosts (PB, Any%, and 100%; toggleable from **Edge Challenge** or **Scores**).
+- **Ghosts (`ghost >`)**: Independently configure `personal best` (gold), `any% speedrun` (cyan, fastest level time), and `100% speedrun` (magenta, fastest all-prisms time) ghosts. Each supports `off`, `default` (translucent glow), `solid` (opaque cube with player-style shadow and overlap effects), `mobile hint` (20-slice hologram), or `java hint` (interlaced scanline wave), plus optional floating `edge timer` and `off-view arrows` toggles. All three tracks record automatically, stay separated by Normal/Turbo mode, and switch live in Pause Options.
 - **Camera Controls**: Adjustable **`cam distance`**, **`dolly zoom`** (including true orthographic `mobile`/`0` framing), and **`cam follow`** presets (`default`, `clamped`, `tight`).
 - **Roll Cancel (`roll cancel`)**: Eliminates 90° turn lockouts on early rolls and floor-level wall grabs while preserving vanilla feel.
 - **Checkpoint Notification (`checkpoint`)**: Choose **`off`**, **`flash`** (vanilla white cube flash), **`arrow`** (spinning 3D rainbow arrow above the cube), or **`both`** whenever you reach a new checkpoint.
@@ -51,7 +51,7 @@ To uninstall, delete `XINPUT1_3.dll` (and any optional added `music/` or custom 
 ## Adding Custom Levels
 
 1. Copy your `.bin` level file into `levels/` (and matching `.eso` terrain model into `models/`, if any).
-2. Create a new `.xml` file in `levels/` or `levels/custom/` (for example `levels/my_pack.xml`)—no need to edit `levels/mapping.xml`:
+2. Create a new `.xml` file in `levels/` or `levels/custom/` (for example `levels/my_pack.xml`), with no need to edit `levels/mapping.xml`:
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>

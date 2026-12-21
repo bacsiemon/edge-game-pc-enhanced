@@ -1,4 +1,5 @@
 #include "config/mod_state.h"
+#include "graphics/d3d_math_helpers.h"
 #include "hud/hud_layout.h"
 #include <d3d9.h>
 #include <algorithm>
@@ -37,19 +38,6 @@ static D3DCOLOR MakeCubeShadedColor(uint32_t rgb, float shade, float alphaF) {
     int bi = std::clamp(static_cast<int>(std::lround(b * shade)), 0, 255);
     int ai = std::clamp(static_cast<int>(std::lround(alphaF * 255.0f)), 0, 255);
     return D3DCOLOR_ARGB(ai, ri, gi, bi);
-}
-
-static void GetCameraEyeFromDevice(IDirect3DDevice9* dev, float outEye[3]) {
-    D3DMATRIX v{};
-    if (SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &v))) {
-        outEye[0] = -(v._41 * v._11 + v._42 * v._12 + v._43 * v._13);
-        outEye[1] = -(v._41 * v._21 + v._42 * v._22 + v._43 * v._23);
-        outEye[2] = -(v._41 * v._31 + v._42 * v._32 + v._43 * v._33);
-    } else {
-        outEye[0] = 1000.0f;
-        outEye[1] = 1000.0f;
-        outEye[2] = 1000.0f;
-    }
 }
 
 static bool GetInterpolatedCubePos(const uint8_t* cube, float outPos[3]) {

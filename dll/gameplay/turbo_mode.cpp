@@ -159,9 +159,7 @@ static bool ParseCsvScoreLine(const char* p, const char* end, TurboLevelSaveInfo
     return true;
 }
 
-// ------------------------------------------------------------------
 // Android Turbo Mode Cube Physics (EDGE-v4.0.1-full.apk libcgame.so)
-// ------------------------------------------------------------------
 
 static bool IsPlayerTurboActive(const uint8_t* cube) {
     return (g_turboMode != 0) &&
@@ -281,9 +279,7 @@ static void __declspec(naked) hk_cubeApplySpeedFwd() {
     }
 }
 
-// ------------------------------------------------------------------
 // Turbo Save / History Routing
-// ------------------------------------------------------------------
 
 static TurboLevelSaveInfo* __cdecl GetTurboLevelSaveInfo_Impl(int32_t levelId) {
     EnsureTurboScoresLoaded();
@@ -467,9 +463,7 @@ static void __declspec(naked) hk_recordCompletionSave() {
     }
 }
 
-// ------------------------------------------------------------------
 // Loading Screen "turbo" Indicator (Android RenderInitLevel parity)
-// ------------------------------------------------------------------
 
 static inline void SetFontColorRgbAlpha(uint32_t rgb, uint8_t alpha) {
     uint8_t rgba[4] = {

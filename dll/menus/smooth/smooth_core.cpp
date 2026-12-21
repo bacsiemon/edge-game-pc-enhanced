@@ -293,9 +293,7 @@ namespace {
 
 using namespace edgemod;
 
-// ------------------------------------------------------------------
 // Float trackers & frame savePrev / interpolate hooks
-// ------------------------------------------------------------------
 static float* ResolveSmEntry(uint8_t* sm, uint16_t baseOff, uint16_t valOff) {
     if (baseOff == 0) {
         return reinterpret_cast<float*>(sm + valOff);

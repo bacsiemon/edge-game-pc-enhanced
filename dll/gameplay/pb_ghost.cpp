@@ -1,4 +1,5 @@
 #include "config/mod_state.h"
+#include "graphics/d3d_math_helpers.h"
 #include "menus/smooth/smooth_shared.h"
 #include <d3d9.h>
 #include <algorithm>
@@ -138,39 +139,6 @@ bool     g_cubeBoundsCached  = false;
 float    g_cubeLocalCenter[3] = {0.0f, 0.0f, 0.0f};
 float    g_cubeLocalHalf     = 0.5f;
 
-// 24 proper cube rotation matrices SO(3)_cube (det = +1) for wrap-free 90-degree alignment
-struct CubeSymTable {
-    float m[24][3][3];
-};
-
-const CubeSymTable& GetCubeSymTable() {
-    static CubeSymTable tbl{};
-    static bool inited = false;
-    if (!inited) {
-        int idx = 0;
-        static const int kPerms[6][3] = {
-            {0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}
-        };
-        static const int kPermSign[6] = {1, -1, -1, 1, 1, -1};
-        for (int p = 0; p < 6; ++p) {
-            for (int s0 = -1; s0 <= 1; s0 += 2) {
-                for (int s1 = -1; s1 <= 1; s1 += 2) {
-                    for (int s2 = -1; s2 <= 1; s2 += 2) {
-                        if (kPermSign[p] * s0 * s1 * s2 != 1) continue;
-                        float (&mat)[3][3] = tbl.m[idx++];
-                        std::memset(mat, 0, sizeof(mat));
-                        mat[0][kPerms[p][0]] = static_cast<float>(s0);
-                        mat[1][kPerms[p][1]] = static_cast<float>(s1);
-                        mat[2][kPerms[p][2]] = static_cast<float>(s2);
-                    }
-                }
-            }
-        }
-        inited = true;
-    }
-    return tbl;
-}
-
 double GetPbGhostClockSec() {
     static LARGE_INTEGER s_freq{};
     static LARGE_INTEGER s_t0{};
@@ -182,12 +150,6 @@ double GetPbGhostClockSec() {
     QueryPerformanceCounter(&now);
     if (s_freq.QuadPart <= 0) return 0.0;
     return static_cast<double>(now.QuadPart - s_t0.QuadPart) / static_cast<double>(s_freq.QuadPart);
-}
-
-inline void TransformPoint(const D3DMATRIX& m, float x, float y, float z, float out[3]) {
-    out[0] = x * m._11 + y * m._21 + z * m._31 + m._41;
-    out[1] = x * m._12 + y * m._22 + z * m._32 + m._42;
-    out[2] = x * m._13 + y * m._23 + z * m._33 + m._43;
 }
 
 inline void TransformRot3(const float r[3][3], float x, float y, float z, float out[3]) {
@@ -2082,7 +2044,7 @@ int __cdecl GetGhostEdgeTimerStates(GhostEdgeTimerState outStates[3]) {
             out.worldPos[2] = kPreviewGhostPos[slotIdx][2];
             out.isNormal    = true;
             out.dirFlag     = (slotIdx == 0) ? 0 : 1;
-            out.dirCode     = 2u; // XY plane facing camera cleanly
+            out.dirCode     = 2u; // XY plane facing camera
             out.curTicks    = curTicks;
             out.effTicks    = effTicks;
             out.effRise     = (slotIdx == 1 && midHasNeighbor) ? 62.0f : 30.0f;

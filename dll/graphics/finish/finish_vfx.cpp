@@ -1,3 +1,4 @@
+#include "graphics/d3d_math_helpers.h"
 #include "graphics/finish/finish_shared.h"
 
 namespace {
@@ -64,9 +65,7 @@ inline int ShatterRandInt(uint32_t* st, int lo, int hi) {
 
 // Mobile finish platform color tables from Android EDGE-v4.0.1-full.apk (libcgame.so)
 
-// ------------------------------------------------------------------
 // 2. Win State Snapshot / Cleanup / Vanilla Suppression
-// ------------------------------------------------------------------
 static void SnapshotWinStart(uint8_t* game, uint8_t* cube) {
     if (game == nullptr) return;
     if (cube != nullptr && *reinterpret_cast<int32_t*>(cube) != 0) {
@@ -250,22 +249,7 @@ static void __declspec(naked) hk_playerCubeRender() {
     }
 }
 
-// ------------------------------------------------------------------
 // 3. Mobile (1) & Java (2) 3D Finish Effect Renderers (0x47b418)
-// ------------------------------------------------------------------
-static void GetCameraEyeFromDevice(IDirect3DDevice9* dev, float* outEye) {
-    D3DMATRIX v{};
-    if (SUCCEEDED(dev->GetTransform(D3DTS_VIEW, &v))) {
-        outEye[0] = -(v._41 * v._11 + v._42 * v._12 + v._43 * v._13);
-        outEye[1] = -(v._41 * v._21 + v._42 * v._22 + v._43 * v._23);
-        outEye[2] = -(v._41 * v._31 + v._42 * v._32 + v._43 * v._33);
-    } else {
-        outEye[0] = 1000.0f;
-        outEye[1] = 1000.0f;
-        outEye[2] = 1000.0f;
-    }
-}
-
 static void EmitBoxSlabsMobile(
     std::vector<FinishVert>& out, const float eye[3],
     float cx, float cyBottom, float cz, float w, float h, float rotY,

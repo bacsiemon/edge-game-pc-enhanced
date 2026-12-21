@@ -6,10 +6,6 @@
 
 namespace edgemod {
 
-static inline IDirect3DDevice9* GetD3DDevice() {
-    return GetThemeD3DDevice();
-}
-
 struct BumperAnimState {
     bool roofActive = false;
     float roofElapsed = 0.0f;
@@ -608,7 +604,7 @@ static void __fastcall Hook_BumperRender(uint8_t* bumper) {
     g_wallDrawTarget = WALL_TARGET_BUMPER;
 
     {
-        ScopedDepthBias bumperDepthGuard(GetD3DDevice(), kBumperDepthBias);
+        ScopedDepthBias bumperDepthGuard(GetThemeD3DDevice(), kBumperDepthBias);
 
         for (int i = 0; i < 4; ++i) {
             uint8_t* sideMesh = *reinterpret_cast<uint8_t**>(bumper + 0x54 + i * 8);

@@ -4,9 +4,7 @@ namespace {
 
 using namespace edgemod;
 
-// ------------------------------------------------------------------
 // 1. Mobile Finish Platform Renderer (0x47b283)
-// ------------------------------------------------------------------
 static float Hash01(uint32_t frame, int idx, uint32_t ch) {
     uint32_t h = frame * 747796405u
                + static_cast<uint32_t>(idx + 16) * 2891336453u
@@ -152,9 +150,7 @@ static void __cdecl RenderMobileFinishPlatform_Impl(const uint8_t* finish) {
     }
 }
 
-// ------------------------------------------------------------------
 // 1b. Java Finish Platform Renderer (galaxia.spr, 0x47b283)
-// ------------------------------------------------------------------
 static void __cdecl RenderJavaFinishPlatform_Impl(const uint8_t* finish) {
     if (finish == nullptr) return;
     IDirect3DDevice9* dev = GetD3DDevice();

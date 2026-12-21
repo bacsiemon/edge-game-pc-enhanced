@@ -14,11 +14,6 @@ int GetLevelHeightTiles() {
     return (h >= 1) ? static_cast<int>(h) : 4;
 }
 
-static IDirect3DDevice9* GetD3DDevice() {
-    uint8_t* renderer = GetRenderer();
-    return (renderer != nullptr) ? *reinterpret_cast<IDirect3DDevice9**>(renderer + 0xcc) : nullptr;
-}
-
 struct CachedWallSubMesh {
     uint8_t*                sm          = nullptr;
     IDirect3DVertexBuffer9* vb          = nullptr;
@@ -921,7 +916,7 @@ static void __fastcall Hook_StaticLevelRender(uint8_t* model, void*, int arg) {
         return;
     }
 
-    IDirect3DDevice9* dev = GetD3DDevice();
+    IDirect3DDevice9* dev = GetThemeD3DDevice();
     ReleaseCachedTexturesOnDeviceChange(dev);
 
     int heightTiles = GetLevelHeightTiles();

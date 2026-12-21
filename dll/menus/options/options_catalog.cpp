@@ -160,9 +160,7 @@ static const EdgeWString* GetTimerSizeValWstr(float v) {
 
 
 
-// ------------------------------------------------------------------
 // 3. Nested Options & Pause Page 1 state, dispatch, hitTest & rendering
-// ------------------------------------------------------------------
 int GetOptTargetCategory(OptItem item) {
     switch (item) {
     case OPT_CAT_BTN_DISPLAY:         return OPT_CAT_DISPLAY;

@@ -121,9 +121,6 @@ def _resolve_func_bounds(conn: sqlite3.Connection, addr: int) -> tuple[int, int]
                 break
         else:
             last_real_va = va
-    if prev_rows and prev_rows[-1][1].strip().lower() != "int3" and func_start == prev_rows[-1][0]:
-        # No int3 hit within lo..addr unless prev_rows stopped inside padding; keep default if uncertain
-        pass
 
     hi = min(BAK_INDEX_STOP, func_start + FUNC_SEARCH_FWD)
     next_rows = conn.execute(

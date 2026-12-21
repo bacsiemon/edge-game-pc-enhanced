@@ -600,9 +600,7 @@ static void __cdecl PrepareScoresMenuForEntry_Impl(uint8_t* scoresMenu) {
     *reinterpret_cast<uint8_t**>(scoresMenu + 0x54) = arrBase;
 }
 
-// ------------------------------------------------------------------
 // Naked Hook Stubs
-// ------------------------------------------------------------------
 
 static void __declspec(naked) hk_levelListPostLoad() {
     // At 0x4a4e75: esi = [ebp - 0xe0] = LevelList*, returns to 0x4a4e7b

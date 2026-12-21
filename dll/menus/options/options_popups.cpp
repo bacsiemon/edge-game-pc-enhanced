@@ -5,9 +5,7 @@
 
 namespace edgemod {
 
-// ------------------------------------------------------------------
 // 2. Options toggle actions
-// ------------------------------------------------------------------
 void ApplyOptionScaleChange(int sfxId) {
     uint8_t* sm = GetScreenMgr();
     if (sm != nullptr) {

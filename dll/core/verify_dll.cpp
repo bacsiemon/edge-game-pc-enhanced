@@ -42,10 +42,21 @@ int main(int argc, char** argv) {
     }
     std::fseek(f, 0, SEEK_END);
     long sz = std::ftell(f);
+    if (sz <= 0) {
+        std::fprintf(stderr, "Failed to determine size of %s\n", argv[2]);
+        std::fclose(f);
+        FreeLibrary(hDll);
+        return 6;
+    }
     std::fseek(f, 0, SEEK_SET);
     std::vector<uint8_t> buf(static_cast<size_t>(sz));
-    std::fread(buf.data(), 1, buf.size(), f);
+    size_t nRead = std::fread(buf.data(), 1, buf.size(), f);
     std::fclose(f);
+    if (nRead != buf.size()) {
+        std::fprintf(stderr, "Short read on %s (%zu / %zu bytes)\n", argv[2], nRead, buf.size());
+        FreeLibrary(hDll);
+        return 6;
+    }
 
     int total = pCount();
     int mismatches = pVerify(buf.data(), buf.size());

@@ -50,9 +50,7 @@ static std::wstring Utf8ToWide(const std::string& s) {
     return out;
 }
 
-// ------------------------------------------------------------------
 // 5. Loose sfx/ Level Voice Fallback Player (for custom levels)
-// ------------------------------------------------------------------
 
 struct SharedCuePtr {
     void* ptr;

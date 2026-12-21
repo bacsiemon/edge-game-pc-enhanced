@@ -850,14 +850,6 @@ static void __declspec(naked) hk_renderHudTimerCall() {
 
 namespace edgemod {
 
-float __cdecl ComputeEdgeTimerZoomScale(const uint8_t* ws, int32_t slot) {
-    if (ws == nullptr || slot < 0 || slot > 1) return 1.0f;
-    uint8_t* cube = *reinterpret_cast<uint8_t* const*>(ws + 0x34 + slot * 4);
-    float cubePos[3]{};
-    const float* posPtr = GetInterpolatedCubePos(cube, cubePos) ? cubePos : nullptr;
-    return ComputeEdgeTimerZoomScaleAtPos(ws, posPtr);
-}
-
 void __cdecl RenderGhostEdgeTimer2D(uint8_t* ws) {
     if (GetEffectiveEdgeTimerMode() == 2u) return;
     GhostEdgeTimerState states[3]{};
@@ -1005,7 +997,7 @@ void __cdecl RenderEdgeTimer3D() {
         }
     };
 
-    // Emit translucent Ghost 3D Edge Timers first so player/dark-cube timers draw cleanly on top
+    // Emit translucent Ghost 3D Edge Timers first so player/dark-cube timers draw on top
     {
         for (int i = ghostCnt - 1; i >= 0; --i) {
             const GhostEdgeTimerState& gst = ghostStates[i];

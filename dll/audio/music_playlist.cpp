@@ -226,12 +226,6 @@ static std::string TrimAscii(const std::string& s) {
     return s.substr(b, e - b);
 }
 
-static bool EndsWithNoCase(const std::string& s, const char* suffix) {
-    size_t slen = std::strlen(suffix);
-    if (s.size() < slen) return false;
-    return _stricmp(s.c_str() + (s.size() - slen), suffix) == 0;
-}
-
 static bool StartsWithNoCase(const std::string& s, const char* prefix) {
     size_t plen = std::strlen(prefix);
     if (s.size() < plen) return false;

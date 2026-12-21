@@ -1,4 +1,5 @@
 #include "config/mod_state.h"
+#include "graphics/d3d_math_helpers.h"
 #include "shaders/motion_blur_shaders.h"
 #include <d3d9.h>
 #include <algorithm>
@@ -347,41 +348,6 @@ bool ProjectPointNdc(const float p[3], const D3DMATRIX& m, float outNdc[2]) {
     outNdc[0] = x / w;
     outNdc[1] = y / w;
     return true;
-}
-
-struct CubeSymTable {
-    float m[24][3][3]{};
-    CubeSymTable() {
-        static constexpr float kAxes[6][3] = {
-            { 1.f, 0.f, 0.f}, {-1.f, 0.f, 0.f},
-            { 0.f, 1.f, 0.f}, { 0.f,-1.f, 0.f},
-            { 0.f, 0.f, 1.f}, { 0.f, 0.f,-1.f},
-        };
-        int idx = 0;
-        for (int a = 0; a < 6; ++a) {
-            for (int b = 0; b < 6; ++b) {
-                if ((a / 2) == (b / 2)) continue;
-                const float* r0 = kAxes[a];
-                const float* r1 = kAxes[b];
-                float r2[3] = {
-                    r0[1] * r1[2] - r0[2] * r1[1],
-                    r0[2] * r1[0] - r0[0] * r1[2],
-                    r0[0] * r1[1] - r0[1] * r1[0],
-                };
-                for (int c = 0; c < 3; ++c) {
-                    m[idx][0][c] = r0[c];
-                    m[idx][1][c] = r1[c];
-                    m[idx][2][c] = r2[c];
-                }
-                ++idx;
-            }
-        }
-    }
-};
-
-const CubeSymTable& GetCubeSymTable() {
-    static const CubeSymTable tbl;
-    return tbl;
 }
 
 bool ExtractNormalizedRot3(const D3DMATRIX& mat, float outR[3][3], float* outDetSign) {
@@ -892,9 +858,7 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
         return;
     }
 
-    // ------------------------------------------------------------------
     // Pass 1: Velocity + Linear Depth
-    // ------------------------------------------------------------------
     dev->SetRenderTarget(0, s_res.velDepthSurf);
     dev->SetDepthStencilSurface(s_res.velDepthDs);
     SetViewportFull(dev, physW, physH);
@@ -1083,9 +1047,7 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
         dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, d.numVerts, 0, d.primCount);
     }
 
-    // ------------------------------------------------------------------
     // Pass 2..4: Separable TileMaxH -> TileMaxV -> NeighborMax
-    // ------------------------------------------------------------------
     dev->SetDepthStencilSurface(nullptr);
     dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
     dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
@@ -1153,9 +1115,7 @@ void __cdecl MotionBlur_EndWorldFrameAndApply(const uint8_t* renderer) {
     }
     DrawFullscreenQuad(dev, tileW, tileH, 1.0f, 1.0f);
 
-    // ------------------------------------------------------------------
     // Pass 5: Depth-Aware Reconstruction Gather -> savedRt
-    // ------------------------------------------------------------------
     dev->SetRenderTarget(0, savedRt);
     SetViewportFull(dev, physW, physH);
     dev->SetTexture(0, s_res.sceneCopyTex);

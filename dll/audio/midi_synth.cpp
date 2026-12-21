@@ -24,9 +24,7 @@ namespace {
 
 using namespace edgemod;
 
-// ------------------------------------------------------------------
 // Shared SoundFont Cache + MIDI Decoder (TinySoundFont + TinyMidiLoader)
-// ------------------------------------------------------------------
 static std::mutex g_sfMutex;
 static tsf*       g_cachedSf = nullptr;
 static std::string g_cachedSfPath;
@@ -120,9 +118,7 @@ static std::string BuildFileTimestampTag(const char* path) {
     return norm;
 }
 
-// ------------------------------------------------------------------
 // music/midi.ini Configuration Loader / Auto-Generator
-// ------------------------------------------------------------------
 static std::mutex       g_midiCfgMutex;
 static MidiTuningConfig g_midiCfg{};
 static FILETIME         g_midiIniTime{};
@@ -524,9 +520,7 @@ static double MeasureMidiRawRmsDb(const char* midiPath, const char* sfPath, cons
     return rmsDb;
 }
 
-// ------------------------------------------------------------------
 // MIDI DSP Effects: DC Blocker, Stereo Chorus, Freeverb, Soft Limiter
-// ------------------------------------------------------------------
 class StereoDcBlocker {
 public:
     void init(uint32_t sampleRate) {

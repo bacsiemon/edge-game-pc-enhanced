@@ -262,10 +262,6 @@ inline OptScrollState& GetOptScrollState(bool inPause) {
     return inPause ? g_pauseOptScroll : g_mainOptScroll;
 }
 
-inline uint32_t RgbToRgbaOpaque(uint32_t rgb) {
-    return ((rgb & 0xff0000u) >> 16) | (rgb & 0x00ff00u) | ((rgb & 0x0000ffu) << 16) | 0xff000000u;
-}
-
 inline uint32_t LerpRgb(uint32_t rgbA, uint32_t rgbB, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     int r0 = static_cast<int>((rgbA >> 16) & 0xffu);

@@ -7,7 +7,11 @@
 
 namespace edgemod {
 
-// Scoped 2D UI scissor guard (respects active MatrixStack transform and nests cleanly)
+inline uint32_t RgbToRgbaOpaque(uint32_t rgb) {
+    return ((rgb & 0xff0000u) >> 16) | (rgb & 0x00ff00u) | ((rgb & 0x0000ffu) << 16) | 0xff000000u;
+}
+
+// Scoped 2D UI scissor guard (respects active MatrixStack transform and supports nesting)
 struct ScopedUiScissor {
     void* dev = nullptr;
     HRESULT(__stdcall* setRS)(void*, uint32_t, uint32_t) = nullptr;
@@ -149,7 +153,6 @@ void     __cdecl DrawSmoothRainbowSprite(
 // Menu hover state & helpers (menus/menu_hover.cpp)
 uint32_t __cdecl ApplyMenuSlotRainbowStyle(uint32_t rainbowRgb);
 bool     __cdecl IsCurrentMenuSlotVisible();
-bool     __cdecl IsCurrentMenuSlotPressed();
 int32_t  __cdecl GetLevelSelectHoveredTile();
 bool     __cdecl IsMenuInputKeyboardMode();
 void     __cdecl SetMenuInputKeyboardMode(bool isKeyboard);
@@ -195,6 +198,5 @@ bool        __cdecl IsModeSelectRowVisible(const uint8_t* menu, int row);
 bool        __cdecl DrawHoveredCategoryMenuBorder(const uint8_t* menu, uint32_t vtbl, int sel, int frame);
 uint32_t    __cdecl GetCategoryButtonsScrollRevision(uint32_t vtbl);
 int32_t     __cdecl HitTestCategoryMenuSlot(const uint8_t* menu, uint32_t vtbl, int mx, int my);
-void        __cdecl ResetCategoryButtonsScroll(uint32_t vtbl);
 
 } // namespace edgemod

@@ -6,9 +6,7 @@ namespace {
 
 using namespace edgemod;
 
-// ------------------------------------------------------------------
 // PauseMenu, EndLevel, PauseConfirm, ModelNode, Scroll & Submenu helpers
-// ------------------------------------------------------------------
 constexpr int32_t kPauseOpenTicks        = 8;
 constexpr int32_t kPauseCloseTicks       = 7;
 constexpr float   kPauseMenuBaseVisibleH = 280.0f;
@@ -524,7 +522,7 @@ static void __fastcall RenderMenuFooter_Impl(
     const int menuW = *reinterpret_cast<const int*>(0x589ddc);
 
     // Keep footer content inside the 2px rainbow border ([bx - 4, bx + menuW + 4) x [virtH - 15, virtH - 2)),
-    // raised 2px so the bottom rainbow bar sits cleanly underneath the footer text.
+    // raised 2px so the bottom rainbow bar sits underneath the footer text.
     // On ConfirmExitGameMenu (whose rainbow box shrinks to the top dialog), span the full [bx - 6, bx + menuW + 6)
     // background down to virtH so the floating footer aligns with the dialog above it.
     const uint8_t* sub = GetRenderingMenuSubmenu();
@@ -582,9 +580,7 @@ static void __fastcall RenderMenuFooter_Impl(
 }
 
 
-// ------------------------------------------------------------------
 // Rainbow Rect Border, PauseConfirm fade2/bars, State 0x17 Loading, OptionsMenu RB
-// ------------------------------------------------------------------
 static void __cdecl Game_DrawRainbowRectBorder_Impl(
     int frame, int x, int y, int w, int h, int thickness, int alpha
 ) {
@@ -750,9 +746,7 @@ static void __declspec(naked) hk_optRb_4b2cb9() {
     }
 }
 
-// ------------------------------------------------------------------
 // Submenu fade pct & 21 rainbow site wrappers
-// ------------------------------------------------------------------
 #define DEFINE_SUB_FADE_SIMPLE_HOOK(Name, ModeImm, RegName, ResumeImm) \
     static void __declspec(naked) Name() { \
         __asm { push ModeImm } \

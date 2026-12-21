@@ -849,10 +849,6 @@ bool __cdecl IsCurrentMenuSlotVisible() {
     return g_hover.slotVisible;
 }
 
-bool __cdecl IsCurrentMenuSlotPressed() {
-    return g_hover.slotPressed;
-}
-
 int32_t __cdecl GetLevelSelectHoveredTile() {
     return g_hover.lsHoveredTile;
 }

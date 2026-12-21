@@ -10,9 +10,7 @@ using namespace edgemod;
 
 EDGE_STATIC_WSTR(g_wstrDot, ".");
 
-// ------------------------------------------------------------------
-// 5. Time Format hooks (time_format.py)
-// ------------------------------------------------------------------
+// Time Format hooks
 static const char kFmtLvlModern[] = "%d:%.2d.%.2d";
 static const char kFmtEdgeNeg[]   = "-%d.%.2d";
 static const char kFmtEdgePos[]   = "%d.%.2d";
@@ -84,9 +82,7 @@ static void __declspec(naked) hk_sep2WstrPush() {
     }
 }
 
-// ------------------------------------------------------------------
-// 6. Skip Intro hooks (skip_intro.py)
-// ------------------------------------------------------------------
+// Skip Intro hooks
 static void __cdecl InitSkipIntro_Impl(uint8_t* ms) {
     if (!g_skipIntro) return;
     constexpr float kFrame253 = 253.0f;
@@ -193,9 +189,7 @@ static void RegIntroGate(uint32_t siteVa, uint8_t rmModRm, uint32_t runVa, uint3
     RegBytes(siteVa, exp, rep, 37);
 }
 
-// ------------------------------------------------------------------
-// 7. Music Start hook (Cube::update 0x490302: bypass cube->state==3 wait when "fall")
-// ------------------------------------------------------------------
+// Music Start hook (Cube::update 0x490302: bypass cube->state==3 wait when "fall")
 static void __declspec(naked) hk_musicStartGate() {
     __asm {
         cmp BYTE PTR g_musicStart, 0
@@ -216,9 +210,7 @@ static void __declspec(naked) hk_musicStartGate() {
 
 namespace edgemod {
 
-// ------------------------------------------------------------------
-// 8. Reset Score helpers (used by in-place Reset Normal/Turbo Score confirm popups)
-// ------------------------------------------------------------------
+// Reset Score helpers (used by in-place Reset Normal/Turbo Score confirm popups)
 void ResetNormalScores_Impl() {
     uint8_t* sm = GetScreenMgr();
     if (sm == nullptr) return;
@@ -268,7 +260,7 @@ void RegisterMiscGameplay() {
         RegRelCall(0x4aa96f, exB, 5, 5, &hk_timeFmtPush);
 
         const uint8_t exEdge[14] = {0x7e, 0x07, 0x68, 0x70, 0xcc, 0x58, 0x00, 0xeb, 0x05, 0x68, 0x80, 0xcc, 0x58, 0x00};
-        // Wait: after calling hk_fmtSelEdge, original flow needs `push ecx`! Put call at +0 (5B), push ecx (1B, 0x51), pad 8 NOPs!
+        // Call hk_fmtSelEdge (5B), push ecx (1B, 0x51) for original flow, then pad 8 NOPs.
         std::vector<uint8_t> repEdge(14, 0x90);
         repEdge[0] = 0xe8;
         int32_t relEdge = static_cast<int32_t>(reinterpret_cast<uint32_t>(&hk_fmtSelEdge)) - static_cast<int32_t>(0x4aa5e6 + 5);

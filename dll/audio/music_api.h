@@ -1,9 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 namespace edgemod {
+
+inline bool EndsWithNoCase(const std::string& s, const char* suffix) {
+    size_t slen = std::strlen(suffix);
+    if (s.size() < slen) return false;
+    return _stricmp(s.c_str() + (s.size() - slen), suffix) == 0;
+}
 
 struct MidiTuningConfig {
     std::string soundFontPath;

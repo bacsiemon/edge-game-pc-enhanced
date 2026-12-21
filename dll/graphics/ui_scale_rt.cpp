@@ -125,9 +125,7 @@ namespace {
 
 using namespace edgemod;
 
-// ------------------------------------------------------------------
-// Offscreen uiRT sharpening state & helpers (ui_rt_sharpening.py)
-// ------------------------------------------------------------------
+// Offscreen uiRT sharpening state & helpers
 void* g_uiRtPtr  = nullptr;
 void* g_uiRtCtrl = nullptr;
 void* g_savedRt  = nullptr;
@@ -173,11 +171,11 @@ void SyncSepAlpha(const uint8_t* renderer, bool force = false) {
     if (!force && mode == g_lastSepAlphaMode) return;
     g_lastSepAlphaMode = mode;
     if (mode == 1) {
-        DevSetRS(dev, 0xcf /* SRCBLENDALPHA */, 1 /* ONE */);
-        DevSetRS(dev, 0xd0 /* DESTBLENDALPHA */, 2 /* ZERO -> wait: orig pushed 2 then 1 -> eax=0xcf edx=1, eax=0xd0 edx=2! */);
+        DevSetRS(dev, 0xcf /* SRCBLENDALPHA */, 1 /* D3DBLEND_ZERO */);
+        DevSetRS(dev, 0xd0 /* DESTBLENDALPHA */, 2 /* D3DBLEND_ONE */);
     } else {
-        DevSetRS(dev, 0xcf /* SRCBLENDALPHA */, 2 /* SRCALPHA */);
-        DevSetRS(dev, 0xd0 /* DESTBLENDALPHA */, 6 /* INVSRCALPHA */);
+        DevSetRS(dev, 0xcf /* SRCBLENDALPHA */, 2 /* D3DBLEND_ONE */);
+        DevSetRS(dev, 0xd0 /* DESTBLENDALPHA */, 6 /* D3DBLEND_INVSRCALPHA */);
     }
 }
 
@@ -373,9 +371,7 @@ void __cdecl End2D_Impl(uint8_t* renderer) {
     }
 }
 
-// ------------------------------------------------------------------
 // Naked hooks
-// ------------------------------------------------------------------
 static void __declspec(naked) hk_getPhysWidth() {
     __asm {
         mov eax, DWORD PTR [ecx + 0xb8]

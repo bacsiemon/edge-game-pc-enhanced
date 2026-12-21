@@ -53,12 +53,6 @@ static const GUID kMF_MT_AUDIO_BITS_PER_SAMPLE = {
     0xf2deb57f, 0x40fa, 0x4764, {0xaa, 0x33, 0xed, 0x4f, 0x2d, 0x1f, 0xf6, 0x69}
 };
 
-static bool EndsWithNoCase(const std::string& s, const char* suffix) {
-    size_t slen = std::strlen(suffix);
-    if (s.size() < slen) return false;
-    return _stricmp(s.c_str() + (s.size() - slen), suffix) == 0;
-}
-
 static std::wstring AcpToWide(const char* s) {
     if (s == nullptr || s[0] == '\0') return {};
     int needed = MultiByteToWideChar(CP_ACP, 0, s, -1, nullptr, 0);
@@ -246,9 +240,7 @@ bool EdgeAudioDecoder::rewind() {
 
 namespace {
 
-// ------------------------------------------------------------------
 // Multi-channel to Stereo downmix helper for dr_mp3 / dr_wav / dr_flac
-// ------------------------------------------------------------------
 static void DownmixToStereo(const float* src, float* dst, uint32_t frames, uint32_t srcCh) {
     for (uint32_t f = 0; f < frames; ++f) {
         const float* s = src + static_cast<size_t>(f) * srcCh;
@@ -264,9 +256,7 @@ static void DownmixToStereo(const float* src, float* dst, uint32_t frames, uint3
     }
 }
 
-// ------------------------------------------------------------------
 // MP3 Decoder (dr_mp3)
-// ------------------------------------------------------------------
 class Mp3Decoder final : public EdgeAudioDecoder {
 public:
     explicit Mp3Decoder(const drmp3& dec) : m_mp3(dec) {
@@ -300,9 +290,7 @@ private:
     std::vector<float> m_rawTmp;
 };
 
-// ------------------------------------------------------------------
 // WAV Decoder (dr_wav)
-// ------------------------------------------------------------------
 class WavDecoder final : public EdgeAudioDecoder {
 public:
     explicit WavDecoder(const drwav& dec) : m_wav(dec) {
@@ -336,9 +324,7 @@ private:
     std::vector<float> m_rawTmp;
 };
 
-// ------------------------------------------------------------------
 // FLAC Decoder (dr_flac)
-// ------------------------------------------------------------------
 class FlacDecoder final : public EdgeAudioDecoder {
 public:
     explicit FlacDecoder(drflac* dec) : m_flac(dec) {
@@ -374,9 +360,7 @@ private:
     std::vector<float> m_rawTmp;
 };
 
-// ------------------------------------------------------------------
 // Windows Media Foundation Fallback (.m4a/.aac/.wma/.aif/.aiff/.opus/abs .ogg)
-// ------------------------------------------------------------------
 struct MfApi {
     using FnMFStartup = HRESULT(STDAPICALLTYPE*)(ULONG, DWORD);
     using FnMFCreateMediaType = HRESULT(STDAPICALLTYPE*)(IMFMediaType**);

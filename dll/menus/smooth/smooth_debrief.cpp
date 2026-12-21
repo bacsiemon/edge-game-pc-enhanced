@@ -16,9 +16,7 @@ static inline void StoreRgbaBytes(uint8_t* dst, uint32_t rgb) {
     dst[3] = 0xff;
 }
 
-// ------------------------------------------------------------------
 // 2. DebriefMenu (Stages 1..15)
-// ------------------------------------------------------------------
 static float GetDebEff44(const uint8_t* deb) {
     return (g_extSubPtr == deb) ? g_extEffA : static_cast<float>(*reinterpret_cast<const int32_t*>(deb + 0x44));
 }

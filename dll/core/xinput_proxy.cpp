@@ -180,7 +180,7 @@ void __cdecl EdgeMod_GetPatchRange(int idx, uint32_t* outStartVa, uint32_t* outE
 
 } // extern "C"
 
-BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
     if (fdwReason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinstDLL);
         if (GetProcAddress(GetModuleHandleW(nullptr), "EdgeMod_VerifierHost") == nullptr) {
@@ -196,7 +196,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID) {
             }
         }
     } else if (fdwReason == DLL_PROCESS_DETACH) {
-        if (g_realXInput != nullptr) {
+        if (lpvReserved == nullptr && g_realXInput != nullptr) {
             FreeLibrary(g_realXInput);
             g_realXInput = nullptr;
         }

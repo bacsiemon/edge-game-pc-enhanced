@@ -690,7 +690,7 @@ static void ExecuteTriggerFinishEffect(uint8_t* ws) {
     if (g_pv.shatterActive && g_pv.shatterHideCube) {
         SetCubeInterpVisible(*reinterpret_cast<uint8_t**>(ws + 0x34), false);
     }
-    *reinterpret_cast<int32_t*>(playerCube + 0x04) = 0; // idle so Cube::onWin animates cleanly
+    *reinterpret_cast<int32_t*>(playerCube + 0x04) = 0; // idle before Cube::onWin
     auto** vt = *reinterpret_cast<void***>(ws);
     reinterpret_cast<void(__thiscall*)(void*, float)>(vt[4])(ws, 1.0f);
 
@@ -1058,7 +1058,7 @@ static void StepPreviewOverlapPhase(uint8_t* ws) {
             ResetDarkCubeOverlapState();
             ResetMotionBlurEntity(*reinterpret_cast<void**>(ws + 0x38));
         } else if (g_pv.overlapReturning) {
-            // Seamlessly resume roll-in from current return progress
+            // Resume roll-in from current return progress
             g_pv.overlapReturning = false;
             g_pv.overlapLastEffect = curEff;
             constexpr double kPi = 3.14159265358979323846;
@@ -1300,7 +1300,7 @@ static void __cdecl ApplyPreviewCamera_Impl(uint8_t* ws, uint8_t* cam, float* pF
     float tanHalf = std::tan(fovyRad * 0.5f);
     if (tanHalf < 0.001f) tanHalf = 0.001f;
 
-    // Showcase area in level309 zoomed out slightly to frame top planets, moving platforms, and SW switches cleanly.
+    // Showcase area in level309 zoomed out slightly to frame top planets, moving platforms, and SW switches.
     float halfWorldH = (std::max)(245.0f, 260.0f / (openFrac * aspect));
     float halfWorldW = halfWorldH * aspect;
 
@@ -1627,11 +1627,6 @@ bool __cdecl IsGraphicsPreviewHoveringCubeDistortion() {
     if (!IsGraphicsPreviewActive()) return false;
     if (g_pv.popupOpen) return g_pv.popupKind == PREVIEW_HOVER_CUBE_DISTORTION;
     return g_pv.hoveredKind == PREVIEW_HOVER_CUBE_DISTORTION;
-}
-
-bool __cdecl IsGraphicsPreviewHoveringOverlapEffect() {
-    if (!IsGraphicsPreviewActive()) return false;
-    return IsDirectHoverOverlapEffect() || g_pv.overlapActive;
 }
 
 bool __cdecl IsGraphicsPreviewHoveringEdgeTimer() {

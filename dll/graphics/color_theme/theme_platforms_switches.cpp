@@ -7,11 +7,6 @@
 
 namespace edgemod {
 
-static inline IDirect3DDevice9* GetD3DDevice() {
-    return GetThemeD3DDevice();
-}
-
-
 struct BumperOccCache {
     const uint8_t*        lvl = nullptr;
     const uint8_t* const* bumpersPtr = nullptr;
@@ -535,7 +530,7 @@ static void __fastcall Hook_MovingPlatformRender(uint8_t* plat) {
     }
 
     float bias = static_cast<float>(1u + plan.layer) * kPlatformDepthBiasStep;
-    ScopedDepthBias depthGuard(GetD3DDevice(), bias);
+    ScopedDepthBias depthGuard(GetThemeD3DDevice(), bias);
 
     int32_t state = *reinterpret_cast<const int32_t*>(plat + 0x6c);
     ScopedWorldBoxPad platPad;
@@ -1061,7 +1056,7 @@ static void __fastcall Hook_ShrinkerRender(uint8_t* shrinker) {
         return;
     }
 
-    IDirect3DDevice9* dev = GetD3DDevice();
+    IDirect3DDevice9* dev = GetThemeD3DDevice();
     if (dev == nullptr) {
         orig(shrinker);
         return;
@@ -1084,7 +1079,7 @@ static void __fastcall Hook_FallingPlatformRender(uint8_t* plat) {
         return;
     }
 
-    ScopedDepthBias depthGuard(GetD3DDevice(), kFallingPlatformDepthBias);
+    ScopedDepthBias depthGuard(GetThemeD3DDevice(), kFallingPlatformDepthBias);
     if (GetEffectiveTheme().fallingPlatforms != 1u) {
         orig(plat);
         return;

@@ -9,9 +9,7 @@ namespace {
 
 using namespace edgemod;
 
-// ------------------------------------------------------------------
-// 1. D3D9 texture-transform color fix (d3d9_color_fix.py)
-// ------------------------------------------------------------------
+// D3D9 texture-transform color fix
 static void __stdcall MaterialApplyTexTransform_Impl(
     void* devFromEax, uint32_t stage, const void* matFromEcx, void* devFromEbp
 ) {
@@ -97,9 +95,7 @@ static void __declspec(naked) hk_RendererBeginSceneTexFlags() {
     }
 }
 
-// ------------------------------------------------------------------
-// 2. Audio Volume 0..100 (step 10) + XACT "Default" category (audio_volume.py)
-// ------------------------------------------------------------------
+// Audio Volume 0..100 + XACT "Default" category
 static int ClampVol(int v) {
     if (v < 0) return 0;
     if (v > 100) return 100;
@@ -207,9 +203,7 @@ static void __cdecl ApplyVolOnLoad_Impl(uint8_t* sm) {
     }
 }
 
-// ------------------------------------------------------------------
-// 4. Hint Ghost SFX volume reduction & infinite loop fix
-// ------------------------------------------------------------------
+// Hint Ghost SFX volume reduction & infinite loop fix
 static uint16_t ReadLe16(const uint8_t* p, size_t off) {
     return static_cast<uint16_t>(p[off]) | (static_cast<uint16_t>(p[off + 1]) << 8);
 }
@@ -556,7 +550,7 @@ static void __fastcall DebriefRestartLevel_Hook(uint8_t* deb, void*, uint32_t /*
         return;
     }
     // Stop debrief or ongoing level music immediately and cancel any active fade
-    // so level music restarts cleanly from the beginning when the restarted level begins.
+    // so level music restarts from the beginning when the restarted level begins.
     *reinterpret_cast<float*>(sm + 0x94) = 0.0f;
     *reinterpret_cast<float*>(sm + 0x98) = 0.0f;
     reinterpret_cast<void(__thiscall*)(void*, int, float)>(0x481560)(sm, 0, 0.0f);
@@ -691,9 +685,7 @@ bool __cdecl IsGameAudioMutedByFocus() {
     return IsAudioMutedByFocus();
 }
 
-// ------------------------------------------------------------------
-// 6. Winter seasonal theme override (0=auto Dec 1 - Jan 2, 1=off, 2=on)
-// ------------------------------------------------------------------
+// Winter seasonal theme override (0=auto Dec 1 - Jan 2, 1=off, 2=on)
 static uint8_t __cdecl ShouldUseWinterTheme_Impl() {
     if (g_winterTheme == 1u) return 0u;
     if (g_winterTheme == 2u) return 1u;
@@ -746,8 +738,7 @@ void RegisterCoreFixes() {
             0xf3, 0x0f, 0x10, 0x45, 0x0c, 0x8b, 0x4e, 0x08, 0x0f, 0x5a, 0xc0, 0xf2, 0x0f, 0x59,
             0x05, 0x90, 0x54, 0x58, 0x00, 0x66, 0x0f, 0x5a, 0xc0, 0xf3, 0x0f, 0x11, 0x46, 0x10
         };
-        // call hk_scaleMusicVol (5B) + jmp 0x4744bf (5B -> offset +5 = 0x4744af, target 0x4744bf = +0x15? No! Wait: 0x4744a3 + 28 = 0x4744bf!)
-        // Wait: if we pad 0x4744a3..0x4744bf with NOPs after the 5-byte call, execution simply falls through 23 NOPs directly into 0x4744bf!
+        // 5-byte call + 23 NOPs falls through directly into 0x4744bf.
         RegRelCall(0x4744a3, expSetVol, 28, 28, &hk_scaleMusicVol, 0x90, 0x4744bf);
 
         static const uint8_t expLoad[5] = {0xe8, 0x4c, 0x03, 0x01, 0x00};
